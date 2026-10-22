@@ -10,12 +10,12 @@ Work the milestones in order. Each one ends with a running app, passing tests, t
 - [x] The prototype's recipes and preset JSON (v1) load into the engine model.
 
 ## M1: Desktop app with stills parity
-- [ ] Electron shell with the prototype's UI rebuilt in React: sources, base mix, chain, monitor, seed, variations, resample (add / replace all / replace #1), recipes, presets, background, aspect, long side.
-- [ ] UI panels generated from the effect schemas.
-- [ ] Rendering runs in a worker pool, and the UI never blocks.
-- [ ] Native open and save of `.mosh` projects. PNG export up to 8K with alpha.
-- [ ] Undo and redo for every edit.
-- [ ] Packaged builds for macOS (arm64 and x64) and Windows x64.
+- [x] Electron shell with the prototype's UI rebuilt in React: sources, base mix, chain, monitor, seed, variations, resample (add / replace all / replace #1), recipes, presets, background, aspect, long side.
+- [x] UI panels generated from the effect schemas.
+- [x] Rendering runs in a worker pool, and the UI never blocks.
+- [x] Native open and save of `.mosh` projects. PNG export up to 8K with alpha.
+- [x] Undo and redo for every edit.
+- [x] Packaged builds for macOS (arm64 and x64) and Windows x64. Windows x64 is built and smoke-tested locally. The macOS builds are set up in CI (`.github/workflows/desktop.yml`) but have **not yet run**, because the repo has no GitHub remote yet.
 
 ## M2: Video in, video out
 - [ ] Bundled LGPL ffmpeg. Video import with probe, thumbnails and an optional proxy transcode.

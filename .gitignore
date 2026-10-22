@@ -4,3 +4,4 @@ out/
 .vitest-attachments/
 test-results/
 *.log
+release/

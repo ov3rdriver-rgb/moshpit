@@ -1,0 +1,70 @@
+// Engine worker: decodes media once, renders stills off the UI thread.
+import { flatten, renderStill, type Frame } from '@moshpit/engine';
+import { offscreenRaster } from '@moshpit/engine/host-offscreen';
+import type { FromWorker, RenderRequest, ToWorker } from './protocol';
+
+const scope = self as unknown as {
+  onmessage: ((e: MessageEvent<ToWorker>) => void) | null;
+  postMessage(m: FromWorker, transfer?: Transferable[]): void;
+};
+
+const media = new Map<string, ArrayBuffer>();
+/** Decoded frames by `hash@cap`, least recently used first. */
+const frames = new Map<string, Frame>();
+const FRAME_CACHE = 12;
+
+async function decode(hash: string, cap: number): Promise<Frame> {
+  const key = `${hash}@${cap}`,
+    hit = frames.get(key);
+  if (hit) {
+    frames.delete(key);
+    frames.set(key, hit);
+    return hit;
+  }
+  const bytes = media.get(hash);
+  if (!bytes) throw new Error(`Media ${hash.slice(0, 8)} is not loaded.`);
+  const bm = await createImageBitmap(new Blob([bytes]));
+  const sc = Math.min(1, cap / Math.max(bm.width, bm.height));
+  const c = new OffscreenCanvas(Math.round(bm.width * sc), Math.round(bm.height * sc));
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  x.drawImage(bm, 0, 0, c.width, c.height);
+  bm.close();
+  const d = x.getImageData(0, 0, c.width, c.height),
+    f = { width: d.width, height: d.height, data: d.data };
+  frames.set(key, f);
+  while (frames.size > FRAME_CACHE) frames.delete(frames.keys().next().value!);
+  return f;
+}
+
+async function render(req: RenderRequest) {
+  const t0 = performance.now();
+  const srcs = await Promise.all(req.sources.map((h) => decode(h, req.sourceCap)));
+  const { frame, notes } = await renderStill(req.still, srcs, offscreenRaster, req.longSide);
+  const out = req.flatten ? flatten(frame, req.still.background) : frame;
+  let data: ArrayBuffer;
+  if (req.png) {
+    const c = offscreenRaster.fromFrame(out) as unknown as OffscreenCanvas;
+    data = await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
+  } else {
+    const d = out.data;
+    data =
+      d.byteOffset === 0 && d.byteLength === d.buffer.byteLength
+        ? (d.buffer as ArrayBuffer)
+        : d.slice().buffer;
+  }
+  return { width: out.width, height: out.height, data, notes, ms: performance.now() - t0 };
+}
+
+scope.onmessage = async (e) => {
+  const m = e.data;
+  if (m.t === 'media') {
+    media.set(m.hash, m.bytes);
+    return;
+  }
+  try {
+    const r = await render(m.req);
+    scope.postMessage({ t: 'done', id: m.id, ...r }, [r.data]);
+  } catch (err) {
+    scope.postMessage({ t: 'error', id: m.id, message: err instanceof Error ? err.message : String(err) });
+  }
+};

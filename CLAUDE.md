@@ -53,4 +53,7 @@ docs/
   - `pnpm goldens`: re-render the golden PNGs and `schema.json` from `prototype/moshpit.html` with Playwright. Only re-run this when the prototype changes.
   - `pnpm bench`: still-render timings against the ARCHITECTURE.md budgets.
   - `pnpm typecheck`, `pnpm lint`, `pnpm format`.
-  - Still to come: `pnpm dev` and `pnpm build` (M1), `pnpm moshpit render <project> -o <out>` (M7).
+  - `pnpm dev`: run the desktop app with hot reload. `pnpm build`: build it into `apps/desktop/out`.
+  - `pnpm dist`: package installers for the current OS into `apps/desktop/release/`. macOS builds come from `.github/workflows/desktop.yml`.
+  - `pnpm e2e`: build, then drive the app with Playwright (render, undo, 8K export, save, reopen). Set `MOSHPIT_EXE` to test a packaged build.
+  - Still to come: `pnpm moshpit render <project> -o <out>` (M7).

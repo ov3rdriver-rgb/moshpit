@@ -1,11 +1,23 @@
 # Changelog
 
 ## Prototype (2026-10-22)
+
 Single-file browser prototype in prototype/moshpit.html. This is the reference behaviour for M0 parity.
 
 ## M0: Engine port and parity harness (2026-10-22)
+
 - pnpm monorepo (TypeScript 5.9 strict, Vitest 5 browser mode, ESLint, Prettier). `packages/engine` holds all 15 prototype effects and all 6 base-mix modes behind `defineEffect` and typed param schemas (`num`/`enumP`/`bool`/`color`/`text`/`source`, with `animatable` and `visibleWhen`).
 - `pnpm goldens` drives the prototype in headless Chromium and writes 44 goldens: every effect alone, every base-mix mode, 18 extra mode cases and all 6 recipes, at seed 4417 and 512px. It also writes the prototype's param schemas.
 - Golden parity: 42 of 44 cases are pixel-exact. Face swap and face ghost are within 0.02 mean delta (canvas resampling), and every case has SSIM of 0.999 or better. The engine's schemas match the prototype's (keys, kinds, defaults, ranges, options). Total: 67 tests passing.
 - v1 presets and recipes import into the engine's `Still` model, with legacy seed keys so they render the same as in the prototype.
 - Bench (`pnpm bench`, this laptop): the default chain at 1024px takes about 158 ms against the 120 ms budget. About 25 ms of every render is source fitting and canvas readback, which the per-stage cache (M5) removes. The gap is left open until M5, as the roadmap plans.
+
+## M1: Desktop app with stills parity (2026-10-22)
+
+- `apps/desktop`: Electron 45 + electron-vite + React 19 + Zustand, with sandboxed, context-isolated renderers and a typed preload bridge. The prototype's UI is rebuilt: sources (add, drop, paste, reorder, remove, relink), base mix, effect chain, monitor with colour picking, seed and reseed (R), variations (6 seeds), resample (S) with add / replace all / replace #1, recipes, presets, background, aspect and long side. There are also native menus and keyboard shortcuts.
+- Every param control is generated from the engine schemas (`components/Params.tsx`), including base mix and `visibleWhen`.
+- Rendering runs in a worker pool (cores − 1, at most 6). Previews skip ahead of other jobs, only the newest pending preview is kept, and they render at half size while a slider is dragged. The worst UI frame gap during a 2048px render is about 6 ms.
+- `.mosh` project v1 with a migration registry, relative media paths and content hashes, plus native open, save and save-as, a dirty-state title and a close prompt, recent documents, and the `.mosh` file association. PNG export goes up to 8192px with alpha.
+- Undo and redo cover every document edit. A slider drag or a typing burst is one step, and history is limited to 200 steps.
+- The Windows x64 NSIS installer and portable exe are built and smoke-tested here. The macOS arm64 and x64 builds are set up in GitHub Actions but haven't run yet, because there's no remote. Nothing is code-signed.
+- Tests: 19 desktop tests (project format, paths, undo and edits in Node, the worker pool in Chromium), an Electron smoke test (`pnpm e2e`), and the 67 engine tests, all passing.

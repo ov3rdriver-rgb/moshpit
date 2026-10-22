@@ -1,0 +1,42 @@
+# Builds and smoke-tests the desktop app on macOS (arm64 + x64) and Windows x64.
+# macOS builds cannot be produced on Windows, so CI is where they are made and verified.
+name: desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, args: --mac --arm64 } # Apple silicon runner
+          - { os: macos-13, args: --mac --x64 } # Intel runner
+          - { os: windows-latest, args: --win --x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - run: pnpm typecheck && pnpm lint
+      - run: pnpm test
+      - run: pnpm --filter @moshpit/desktop build
+      - run: pnpm --filter @moshpit/desktop exec electron-builder ${{ matrix.args }} --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Smoke-test the packaged app
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then exe=$(ls -d release/*/mac*/Moshpit.app)/Contents/MacOS/Moshpit; else exe=release/0.1.0/win-unpacked/Moshpit.exe; fi
+          MOSHPIT_EXE="$PWD/$exe" node e2e/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moshpit-${{ matrix.os }}
+          path: |
+            apps/desktop/release/*/*.dmg
+            apps/desktop/release/*/*.zip
+            apps/desktop/release/*/*.exe

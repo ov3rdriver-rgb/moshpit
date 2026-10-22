@@ -1,3 +1,5 @@
+// Web Crypto exists in every engine host (workers, Electron, Chromium); the engine lib has no DOM types.
+declare const crypto: { randomUUID(): string };
 import { BASE_PARAMS, type BaseParams } from './basemix';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
@@ -40,8 +42,15 @@ export interface PresetV1 {
   stack: { type: string; on?: boolean; p?: Record<string, unknown> }[];
 }
 
-let uid = 0;
-export const newInstanceId = () => `fx${++uid}`;
+/** Globally unique, so ids stay distinct across loaded projects (they are also the default seed key). */
+export const newInstanceId = () => `fx_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+
+/** A new effect instance with default params, keyed by its own id. */
+export function makeInstance(type: string, params: Record<string, unknown> = {}): EffectInstance {
+  const def = EFFECTS[type];
+  if (!def) throw new Error(`Unknown effect: ${type}`);
+  return { id: newInstanceId(), type, on: true, params: resolveParams(def.params, params), seedMode: { kind: 'fixed' } };
+}
 
 function legacyChain(stack: { type: string; on?: boolean; p?: Record<string, unknown> }[]): EffectInstance[] {
   return stack

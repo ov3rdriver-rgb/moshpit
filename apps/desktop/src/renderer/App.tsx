@@ -1,0 +1,228 @@
+import { RECIPES } from '@moshpit/engine';
+import { useEffect } from 'react';
+import type { MenuCommand } from '../shared/api';
+import { Rack } from './components/Rack';
+import { Stage } from './components/Stage';
+import {
+  addBrowserFiles,
+  addImagesDialog,
+  boot,
+  exportPng,
+  exportPreset,
+  importPreset,
+  MAX_EXPORT,
+  newProject,
+  openProjectDialog,
+  openProjectPath,
+  reseed,
+  resample,
+  saveProject,
+  setStatus,
+} from './controller';
+import { actions, store, useApp } from './store';
+
+const ASPECTS = ['first image', '1:1', '4:5', '16:9', '9:16'];
+const LONG_SIDES = [512, 768, 1024, 1600, 2048];
+const EXPORT_SIZES = [0, 2048, 4096, 6144, MAX_EXPORT];
+
+const isTextField = (t: EventTarget | null) =>
+  t instanceof HTMLElement && !!t.closest('input,select,textarea');
+
+function undoRedo(redo: boolean) {
+  // In a text field, undo edits the text; elsewhere it undoes the last document edit.
+  if (isTextField(document.activeElement) && (document.activeElement as HTMLInputElement).type === 'text') {
+    document.execCommand(redo ? 'redo' : 'undo');
+    return;
+  }
+  if (!(redo ? actions.redo() : actions.undo())) setStatus(redo ? 'Nothing to redo' : 'Nothing to undo');
+}
+
+export const COMMANDS: Record<MenuCommand, () => unknown> = {
+  new: newProject,
+  open: openProjectDialog,
+  save: () => saveProject(),
+  saveAs: () => saveProject(true),
+  addImages: addImagesDialog,
+  exportPng,
+  importPreset,
+  exportPreset,
+  undo: () => undoRedo(false),
+  redo: () => undoRedo(true),
+  variations: () => store.setState({ variations: true }),
+  resample,
+  reseed,
+};
+
+function TopBar() {
+  const still = useApp((s) => s.doc.still);
+  const exportSize = useApp((s) => s.exportSize);
+  const canUndo = useApp((s) => s.past.length > 0);
+  const canRedo = useApp((s) => s.future.length > 0);
+  return (
+    <div className="top">
+      <div className="logo">
+        moshpit<small>image glitch rack</small>
+      </div>
+      <div className="ctl">
+        <button
+          type="button"
+          className="btn"
+          disabled={!canUndo}
+          onClick={COMMANDS.undo}
+          title="Undo (Ctrl/Cmd+Z)"
+        >
+          Undo
+        </button>
+        <button type="button" className="btn" disabled={!canRedo} onClick={COMMANDS.redo} title="Redo">
+          Redo
+        </button>
+      </div>
+      <div className="ctl">
+        <label htmlFor="seed">seed</label>
+        <input
+          id="seed"
+          type="number"
+          min={0}
+          max={999999}
+          key={still.seed}
+          defaultValue={still.seed}
+          onBlur={(e) => {
+            const v = Math.min(999999, Math.max(0, Math.floor(+e.target.value) || 0));
+            if (v !== still.seed) actions.setSeed(v);
+            else e.target.value = String(v);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+        <button type="button" className="btn" onClick={reseed} title="New random seed (R)">
+          Reseed
+        </button>
+      </div>
+      <div className="ctl">
+        <label htmlFor="aspect">frame</label>
+        <select id="aspect" value={still.aspect} onChange={(e) => actions.setAspect(e.target.value)}>
+          {ASPECTS.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+      </div>
+      <div className="ctl">
+        <label htmlFor="recipe">recipe</label>
+        <select
+          id="recipe"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) {
+              actions.applyRecipe(e.target.value);
+              setStatus('Loaded recipe ' + e.target.value);
+            }
+          }}
+        >
+          <option value="">Load a recipe…</option>
+          {Object.keys(RECIPES).map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      </div>
+      <div className="ctl">
+        <label htmlFor="bg">background</label>
+        <select id="bg" value={still.background} onChange={(e) => actions.setBackground(e.target.value)}>
+          {['transparent', 'white', 'black'].map((b) => (
+            <option key={b}>{b}</option>
+          ))}
+        </select>
+      </div>
+      <div className="ctl">
+        <label htmlFor="size">long side</label>
+        <select id="size" value={still.longSide} onChange={(e) => actions.setLongSide(+e.target.value)}>
+          {LONG_SIDES.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </div>
+      <button type="button" className="btn" onClick={resample} title="Add the current render to Sources (S)">
+        Resample
+      </button>
+      <button type="button" className="btn" onClick={COMMANDS.variations}>
+        Variations
+      </button>
+      <button type="button" className="btn" onClick={exportPreset}>
+        Save preset
+      </button>
+      <button type="button" className="btn" onClick={importPreset}>
+        Load preset
+      </button>
+      <div className="ctl">
+        <select
+          aria-label="Export size"
+          value={exportSize}
+          onChange={(e) => store.setState({ exportSize: +e.target.value })}
+        >
+          {EXPORT_SIZES.map((n) => (
+            <option key={n} value={n}>
+              {n ? `${n}px` : 'at long side'}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn primary" id="export" onClick={exportPng}>
+          Export PNG
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  useEffect(() => {
+    boot();
+    const offMenu = window.moshpit.onMenu((cmd) => COMMANDS[cmd]?.());
+    const offOpen = window.moshpit.onOpenPath(openProjectPath);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && store.getState().picking) {
+        store.setState({ picking: null });
+        setStatus('Colour pick cancelled');
+        return;
+      }
+      if (e.key === 'Escape' && store.getState().variations) {
+        store.setState({ variations: false });
+        return;
+      }
+      if (isTextField(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'r' || e.key === 'R') reseed();
+      else if (e.key === 's' || e.key === 'S') resample();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const fs = [...(e.clipboardData?.files ?? [])];
+      if (fs.length) addBrowserFiles(fs);
+    };
+    const onDragOver = (e: DragEvent) => e.preventDefault();
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer?.files.length) addBrowserFiles(e.dataTransfer.files);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('paste', onPaste);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('drop', onDrop);
+    return () => {
+      offMenu();
+      offOpen();
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('paste', onPaste);
+      document.removeEventListener('dragover', onDragOver);
+      document.removeEventListener('drop', onDrop);
+    };
+  }, []);
+  return (
+    <div className="app">
+      <TopBar />
+      <div className="main">
+        <Rack />
+        <Stage />
+      </div>
+    </div>
+  );
+}

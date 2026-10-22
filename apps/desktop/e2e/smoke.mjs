@@ -1,0 +1,137 @@
+// End-to-end smoke test of the built app (run `pnpm e2e`): launch, render, edit, undo, export, save, reopen.
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-'));
+const shots = process.env.MOSHPIT_SHOTS;
+
+// MOSHPIT_EXE runs the test against a packaged build instead of out/.
+const exe = process.env.MOSHPIT_EXE;
+const launch = (args = []) =>
+  electron.launch({
+    ...(exe ? { executablePath: exe } : {}),
+    args: exe ? args : [root, ...args],
+    env: { ...process.env, MOSHPIT_E2E_DIR: dir },
+  });
+const rendered = (page) =>
+  page.waitForFunction(
+    () => /^Rendered in/.test(document.querySelector('#status')?.textContent ?? ''),
+    null,
+    { timeout: 30000 },
+  );
+const status = (page) => page.textContent('#status');
+const menu = (app, cmd) =>
+  app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), cmd);
+
+function pngInfo(b) {
+  assert.equal(b.subarray(1, 4).toString(), 'PNG');
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20), colorType: b[25] };
+}
+
+const t0 = Date.now();
+let app = await launch();
+try {
+  const page = await app.firstWindow();
+  await rendered(page);
+  assert.equal(await page.locator('.th').count(), 3, 'three sample sources');
+  assert.equal(await page.locator('.fx').count(), 6, 'default chain');
+  if (shots) await page.screenshot({ path: join(shots, 'boot.png') });
+
+  // The UI thread stays responsive during a heavy render: measure the worst gap between animation frames.
+  await page.selectOption('#size', '2048');
+  const gap = await page.evaluate(
+    () =>
+      new Promise((res) => {
+        let last = performance.now(),
+          worst = 0;
+        const t = performance.now();
+        const f = (now) => {
+          worst = Math.max(worst, now - last);
+          last = now;
+          if (now - t < 1500) requestAnimationFrame(f);
+          else res(worst);
+        };
+        requestAnimationFrame(f);
+      }),
+  );
+  console.log(`worst frame gap during a 2048px render: ${gap.toFixed(1)} ms`);
+  assert.ok(gap < 100, `UI blocked for ${gap} ms`);
+  await rendered(page);
+
+  // Recipe, then undo restores the previous chain.
+  await page.selectOption('#recipe', 'Mosaic drip portrait');
+  await rendered(page);
+  assert.equal(await page.locator('.fx').count(), 6);
+  assert.equal(await page.locator('.fx').first().getAttribute('data-fx'), 'cutout');
+  if (shots) await page.screenshot({ path: join(shots, 'recipe.png') });
+  await menu(app, 'undo');
+  await page.waitForFunction(() => document.querySelector('.fx')?.getAttribute('data-fx') === 'face');
+  await menu(app, 'redo');
+  await page.waitForFunction(() => document.querySelector('.fx')?.getAttribute('data-fx') === 'cutout');
+  await rendered(page);
+
+  // Schema-driven controls: a slider edit is one undo step.
+  const before = await page.locator('.fx').nth(1).locator('input[type=range]').first().inputValue();
+  await page.locator('.fx').nth(1).locator('input[type=range]').first().fill('20');
+  await menu(app, 'undo');
+  assert.equal(await page.locator('.fx').nth(1).locator('input[type=range]').first().inputValue(), before);
+  await menu(app, 'redo');
+
+  // Export a transparent 8K PNG.
+  await page.selectOption('#bg', 'transparent');
+  await page.selectOption('[aria-label="Export size"]', '8192');
+  await page.click('#export');
+  await page.waitForFunction(
+    () => /^Exported|failed/.test(document.querySelector('#status')?.textContent ?? ''),
+    null,
+    { timeout: 120000 },
+  );
+  const exported = await status(page);
+  assert.match(exported, /^Exported/, exported);
+  const png = (await readdir(dir)).find((f) => f.endsWith('.png'));
+  const info = pngInfo(await readFile(join(dir, png)));
+  console.log(`export: ${info.width}×${info.height}, colour type ${info.colorType}`);
+  assert.equal(Math.max(info.width, info.height), 8192);
+  assert.equal(info.colorType, 6, 'RGBA PNG');
+
+  // Resample adds a source.
+  await page.keyboard.press('s');
+  await page.waitForFunction(() => document.querySelectorAll('.th').length === 4, null, { timeout: 30000 });
+
+  // Save the project; samples and the resample are written next to it.
+  await menu(app, 'save');
+  await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
+  const media = await readdir(join(dir, 'Untitled.media'));
+  assert.equal(media.length, 4);
+  const project = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
+  assert.equal(project.version, 1);
+  assert.ok(project.media.every((m) => m.path.startsWith('Untitled.media/')));
+  assert.match(
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()),
+    /^Untitled\.mosh — Moshpit/,
+  );
+} finally {
+  await app.close();
+}
+
+// Reopen from the command line, as a file association would.
+app = await launch([join(dir, 'Untitled.mosh')]);
+try {
+  const page = await app.firstWindow();
+  await page.waitForFunction(() => document.querySelectorAll('.th').length === 4, null, { timeout: 30000 });
+  await rendered(page);
+  assert.equal(await page.locator('.fx').first().getAttribute('data-fx'), 'cutout');
+  assert.equal(await page.inputValue('#size'), '2048');
+  if (shots) await page.screenshot({ path: join(shots, 'reopened.png') });
+} finally {
+  await app.close();
+}
+
+assert.ok((await stat(join(dir, 'Untitled.mosh'))).size > 0);
+await rm(dir, { recursive: true, force: true });
+console.log(`smoke test passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);

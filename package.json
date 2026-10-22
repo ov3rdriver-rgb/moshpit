@@ -9,7 +9,11 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "goldens": "node tools/goldens/generate.mjs",
-    "bench": "pnpm --filter @moshpit/engine bench"
+    "bench": "pnpm --filter @moshpit/engine bench",
+    "dev": "pnpm --filter @moshpit/desktop dev",
+    "build": "pnpm --filter @moshpit/desktop build",
+    "dist": "pnpm --filter @moshpit/desktop dist",
+    "e2e": "pnpm --filter @moshpit/desktop e2e"
   },
   "devDependencies": {
     "eslint": "^10.13.0",

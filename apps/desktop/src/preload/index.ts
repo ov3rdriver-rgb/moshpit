@@ -33,6 +33,7 @@ const api: MoshpitApi = {
   },
   pickExportPath: (name, ext) => ipcRenderer.invoke('export:pick', name, ext),
   resamplePath: (name) => ipcRenderer.invoke('resample:path', name),
+  codecMosh: (name, o) => ipcRenderer.invoke('mosh:codec', name, o),
   exportStart: (id, o) => ipcRenderer.invoke('export:start', id, o),
   exportFrame: (id, rgba) => ipcRenderer.invoke('export:frame', id, rgba),
   exportEnd: (id) => ipcRenderer.invoke('export:end', id),

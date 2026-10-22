@@ -1,5 +1,5 @@
 // The typed bridge between the renderer and the main process (exposed as window.moshpit).
-import type { AudioAnalysis, AudioInfo, EncodeOptions, VideoInfo } from '@moshpit/media/types';
+import type { AudioAnalysis, AudioInfo, CodecMoshParams, EncodeOptions, VideoInfo } from '@moshpit/media/types';
 
 /** An image comes with its bytes; a video is probed in main and stays on disk. */
 export type PickedFile =
@@ -86,6 +86,8 @@ export interface MoshpitApi {
   pickExportPath(suggestedName: string, ext: string): Promise<string | null>;
   /** A fresh path for a resampled range in the app's cache (copied next to the project on save). */
   resamplePath(name: string): Promise<string>;
+  /** Render a codec datamosh (@moshpit/media's codecMosh) into the app's cache; resolves to the file's path. */
+  codecMosh(name: string, o: CodecMoshParams): Promise<string>;
   exportStart(id: number, o: EncodeOptions): Promise<void>;
   exportFrame(id: number, rgba: Uint8Array): Promise<void>;
   exportEnd(id: number): Promise<void>;

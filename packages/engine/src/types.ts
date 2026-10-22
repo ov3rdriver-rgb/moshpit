@@ -74,9 +74,31 @@ export interface Gpu {
   release(img: GpuImage): void;
 }
 
+/** A face found by the host's landmarker: its 478-point mesh (pixels), the face outline and a box. */
+export interface FaceMesh {
+  points: [number, number][];
+  /** The face oval, in order (a closed polygon). */
+  outline: [number, number][];
+  box: { x: number; y: number; w: number; h: number };
+}
+
+/** Segmentation classes (MediaPipe's multiclass selfie model). */
+export const SEG_CLASSES = ['background', 'hair', 'body skin', 'face skin', 'clothes', 'others'] as const;
+
+/** Vision models a host can run (MediaPipe in workers). Absent: effects fall back to their classic finders. */
+export interface Vision {
+  faces(f: Frame): Promise<FaceMesh[]>;
+  /** The mesh's edges (pairs of point indices), the same for every face. */
+  meshEdges: [number, number][];
+  /** One byte per pixel: the index into SEG_CLASSES (at the frame's size). */
+  segment(f: Frame): Promise<Uint8Array>;
+}
+
 export interface Raster {
   /** Present when the host can run effects on the GPU. */
   gpu?: Gpu;
+  /** Present when the host can run vision models (face mesh, segmentation). */
+  vision?: Vision;
   canvas(w: number, h: number): Canvas;
   ctx(c: Canvas): Ctx2D;
   /** Same semantics as putImageData onto a fresh canvas. */

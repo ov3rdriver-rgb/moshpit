@@ -29,6 +29,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install autoconf automake libtool nasm pkg-config
       - run: node tools/ffmpeg/fetch.mjs
+      - run: node tools/models/fetch.mjs
       - run: pnpm exec playwright install chromium
       - run: pnpm typecheck && pnpm lint
       - run: pnpm test
@@ -47,6 +48,7 @@ jobs:
           MOSHPIT_EXE="$PWD/$exe" node e2e/automation.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/editing.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/animate.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/vision.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: moshpit-${{ matrix.os }}

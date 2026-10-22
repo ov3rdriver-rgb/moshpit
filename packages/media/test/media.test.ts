@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analyze, decodeMono, decodeFrame, Encoder, FORMATS, FrameReader, ffmpegBin, filmstrip, makePlaybackCopy, makeProxy, peaks, probe, probeAudio, quickHash, runToEnd, type ExportFormat } from '../src';
+import { analyze, codecMosh, decodeMono, decodeFrame, Encoder, FORMATS, FrameReader, ffmpegBin, filmstrip, makePlaybackCopy, makeProxy, peaks, probe, probeAudio, quickHash, runToEnd, type ExportFormat } from '../src';
 
 let dir: string, clip: string;
 
@@ -164,5 +164,26 @@ describe('audio', () => {
     const a = await probeAudio(out);
     expect(a.duration).toBeGreaterThan(1.9);
     expect(a.duration).toBeLessThan(2.15);
+  });
+});
+
+describe('codec mosh', () => {
+  it('splices B onto A with the keyframe dropped, the same every time', async () => {
+    const b = join(dir, 'b.mp4');
+    await runToEnd(ffmpegBin(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'mandelbrot=s=320x240:r=25', '-t', '1', '-c:v', 'mpeg4', '-q:v', '2', b]);
+    const o = { pieces: [{ path: clip, in: 0, duration: 1 }, { path: b, in: 0, duration: 1 }], width: 160, height: 120, fps: 25, quality: 4 };
+    const out1 = join(dir, 'm1.mov'), out2 = join(dir, 'm2.mov');
+    await codecMosh(o, out1);
+    await codecMosh(o, out2);
+    const info = await probe(out1);
+    expect(info).toMatchObject({ width: 160, height: 120 });
+    expect(info.frames).toBeGreaterThanOrEqual(48);
+    const at = (f: string) => decodeFrame(f, { width: 160, height: 120, fps: 25, start: 37 });
+    const [m, again] = await Promise.all([at(out1), at(out2)]);
+    expect(Buffer.from(m).equals(Buffer.from(again))).toBe(true);
+    // Half a second into B, the moshed frame is not B's own picture.
+    const clean = await decodeFrame(b, { width: 160, height: 120, fps: 25, start: 12 });
+    const diff = m.reduce((s, v, i) => s + Math.abs(v - clean[i]), 0) / m.length;
+    expect(diff).toBeGreaterThan(10);
   });
 });

@@ -14,6 +14,8 @@ export default defineConfig({
         },
       },
       {
+        // Pre-bundled, so Vite doesn't discover it mid-run and reload (which kills the render workers).
+        optimizeDeps: { include: ['@moshpit/engine > @mediapipe/tasks-vision'] },
         test: {
           name: 'browser',
           include: ['test/**/*.browser.test.ts'],

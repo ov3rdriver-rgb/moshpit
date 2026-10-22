@@ -1,7 +1,7 @@
 // Effects that draw through the host Raster (Canvas 2D), ported from prototype/moshpit.html.
 import { bool, color, defineEffect, enumP, num, source, text } from '../params';
 import { mulberry32 } from '../rng';
-import type { Frame, Raster } from '../types';
+import type { FaceMesh, Frame, Raster } from '../types';
 import { clamp, COLOR_NAMES, COLORS, components, hex2rgb, hsv, isSkin, lumOf, rgb2hex, u32, wrap } from '../util';
 import { sortRuns } from './pixel';
 
@@ -115,22 +115,68 @@ export function detectFaces(img: Frame): { how: string; boxes: Box[] } {
   return { how: 'skin-tone finder', boxes };
 }
 
+/** Put back the original pixels outside the faces' outlines (the 'face mesh' region shape). */
+function keepOutlines(img: Frame, before: Uint8ClampedArray, meshes: FaceMesh[], raster: Raster): Frame {
+  const c = raster.canvas(img.width, img.height), x = raster.ctx(c);
+  x.fillStyle = '#fff';
+  for (const m of meshes) {
+    x.beginPath();
+    m.outline.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+    x.fill();
+  }
+  const mask = raster.toFrame(c).data, d = img.data;
+  for (let i = 0; i < d.length; i += 4) if (mask[i + 3] < 128) { d[i] = before[i]; d[i + 1] = before[i + 1]; d[i + 2] = before[i + 2]; d[i + 3] = before[i + 3]; }
+  return img;
+}
+
+/** The tracker's 'face mesh' mode: MediaPipe's 478-point mesh, its edges and a label per face. */
+async function drawFaceMesh(img: Frame, raster: Raster, col: string, lw: number, fs: number, labels: boolean, note: (m: string) => void) {
+  if (!raster.vision) {
+    note('face mesh needs the app (no vision model here)');
+    return img;
+  }
+  const meshes = await raster.vision.faces(img).catch((e: unknown) => {
+    note(`face model unavailable: ${e instanceof Error ? e.message : e}`);
+    return null;
+  });
+  if (!meshes) return img;
+  const edges = raster.vision.meshEdges;
+  note(`${meshes.length} face${meshes.length === 1 ? '' : 's'} · face mesh`);
+  const c = raster.fromFrame(img), x = raster.ctx(c);
+  x.strokeStyle = col; x.fillStyle = col; x.lineWidth = lw;
+  x.font = `500 ${fs}px "IBM Plex Mono", ui-monospace, monospace`;
+  x.textBaseline = 'top';
+  meshes.forEach((m, n) => {
+    x.beginPath();
+    for (const [a, b] of edges) { x.moveTo(m.points[a][0], m.points[a][1]); x.lineTo(m.points[b][0], m.points[b][1]); }
+    x.stroke();
+    for (const [px, py] of m.points) x.fillRect(px - lw, py - lw, lw * 2, lw * 2);
+    if (labels) x.fillText(`FACE ${String(n).padStart(2, '0')}`, m.box.x, m.box.y - fs - 2);
+  });
+  return raster.toFrame(c);
+}
+
 /* --- face glitch --- */
 export const face = defineEffect({
   type: 'face', label: 'Face glitch', backend: 'cpu', analysis: ['faces'],
   params: {
-    method: enumP('Detector', ['auto', 'skin tone'], 'auto'),
+    method: enumP('Detector', ['auto', 'skin tone', 'face mesh'], 'auto'),
     action: enumP('Action', ['pixelate', 'melt', 'sort', 'swap', 'invert', 'ghost'], 'melt'),
     size: num('Strength', 2, 120, 40),
     pad: num('Padding %', 0, 80, 15),
     src: source('Swap source', 1, false, { when: (p) => p.action === 'swap' }),
     outline: bool('Show boxes', false),
   },
-  run(img, p, { rng, k, sources, raster, note }) {
+  async run(img, p, { rng, k, sources, raster, note }) {
     const W = img.width, H = img.height;
-    const { how, boxes } = detectFaces(img);
-    note(`${boxes.length} face${boxes.length === 1 ? '' : 's'} · ${how}`);
+    // MediaPipe's face mesh where the host has it ('auto', as the prototype used a native detector where present);
+    // 'face mesh' also limits the glitch to the face outline. Otherwise the skin-tone finder.
+    // A model that can't load (no app resources) falls back to the skin-tone finder.
+    const meshes = p.method !== 'skin tone' && raster.vision ? await raster.vision.faces(img).catch(() => null) : null;
+    const { how, boxes } = meshes ? { how: 'face mesh', boxes: meshes.map((m) => m.box) } : detectFaces(img);
+    note(`${boxes.length} face${boxes.length === 1 ? '' : 's'} · ${how}${p.method === 'face mesh' && !meshes ? ' (no face mesh here)' : ''}`);
     if (!boxes.length) return img;
+    const before = p.method === 'face mesh' && meshes ? img.data.slice() : null;
     let u = u32(img);
     const strength = Math.max(2, Math.round(p.size * k));
     const B = boxes.map((b) => {
@@ -205,6 +251,7 @@ export const face = defineEffect({
       for (const b of B) x.strokeRect(b.x0 + 0.5, b.y0 + 0.5, b.x1 - b.x0, b.y1 - b.y0);
       img = raster.toFrame(c);
     }
+    if (before && meshes) img = keepOutlines(img, before, meshes, raster);
     return img;
   },
 });
@@ -285,7 +332,7 @@ function delaunay(P: { x: number; y: number }[]) {
 export const tracker = defineEffect({
   type: 'tracker', label: 'Tracking overlay', backend: 'cpu', analysis: ['faces'],
   params: {
-    mode: enumP('Mode', ['mesh', 'blobs', 'points + lines'], 'mesh'),
+    mode: enumP('Mode', ['mesh', 'blobs', 'points + lines', 'face mesh'], 'mesh'),
     region: enumP('Region', ['whole frame', 'faces only', 'cut-out only'], 'whole frame'),
     points: num('Points', 8, 300, 90, 1, { when: (p) => p.mode !== 'blobs' }),
     link: num('Max line length', 20, 700, 170, 1, { when: (p) => p.mode !== 'blobs' }),
@@ -302,10 +349,11 @@ export const tracker = defineEffect({
     width: num('Line width', 0.5, 6, 1.5, 0.1),
     labels: bool('ID labels', true),
   },
-  run(img, p, { k, raster, note }) {
+  async run(img, p, { k, raster, note }) {
     const W = img.width, H = img.height, d = img.data;
     const col: string = p.color === 'blob colour' ? '#39ff6a' : COLORS[p.color];
     const lw = Math.max(0.5, p.width * k), fs = Math.max(9, Math.round(12 * k));
+    if (p.mode === 'face mesh') return drawFaceMesh(img, raster, col, lw, fs, p.labels, note);
     let boxes: Box[] | null = null;
     if (p.region === 'faces only') {
       boxes = detectFaces(img).boxes;

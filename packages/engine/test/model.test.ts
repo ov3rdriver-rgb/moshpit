@@ -11,14 +11,24 @@ const urls = import.meta.glob('./goldens/**/*.png', { query: '?url', import: 'de
 
 type ProtoParam = { k: string; t: string; min?: number; max?: number; step?: number; d: unknown; o?: string[] };
 const KIND: Record<string, ParamDef['kind']> = { range: 'number', select: 'enum', check: 'bool', color: 'color', text: 'text', source: 'source' };
-function expectSchemaMatches(proto: ProtoParam[], ours: Record<string, ParamDef>) {
-  expect(Object.keys(ours)).toEqual(proto.map((p) => p.k));
+/**
+ * Changes the SPEC makes to prototype effects (its "New" column): params added after the prototype's, and enum
+ * options appended after the prototype's. Defaults stay the prototype's, so goldens are unchanged.
+ */
+const EXTENSIONS: Record<string, { params?: string[]; options?: Record<string, string[]> }> = {
+  face: { options: { method: ['face mesh'] } },
+  tracker: { options: { mode: ['face mesh'] } },
+  cutout: { params: ['smooth'], options: { key: ['person (AI)', 'face (AI)', 'hair (AI)', 'clothes (AI)'] } },
+};
+
+function expectSchemaMatches(proto: ProtoParam[], ours: Record<string, ParamDef>, ext: (typeof EXTENSIONS)[string] = {}) {
+  expect(Object.keys(ours)).toEqual([...proto.map((p) => p.k), ...(ext.params ?? [])]);
   for (const p of proto) {
     const d = ours[p.k];
     expect(d.kind, p.k).toBe(KIND[p.t]);
     expect(d.default, p.k).toEqual(p.d);
     if (d.kind === 'number') expect([d.min, d.max, d.step], p.k).toEqual([p.min, p.max, p.step]);
-    if (d.kind === 'enum') expect(d.options, p.k).toEqual(p.o);
+    if (d.kind === 'enum') expect(d.options, p.k).toEqual([...(p.o ?? []), ...(ext.options?.[p.k] ?? [])]);
   }
 }
 
@@ -31,7 +41,7 @@ describe('schemas match the prototype', () => {
     test(e.type, () => {
       const p = (schema.effects as Record<string, { label: string; params: ProtoParam[] }>)[e.type];
       expect(e.label).toBe(p.label);
-      expectSchemaMatches(p.params, e.params);
+      expectSchemaMatches(p.params, e.params, EXTENSIONS[e.type]);
     });
 });
 

@@ -6,4 +6,5 @@ test-results/
 *.log
 release/
 apps/desktop/resources/ffmpeg/
+apps/desktop/resources/models/
 packages/*/.vitest/

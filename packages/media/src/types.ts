@@ -66,3 +66,27 @@ export interface EncodeOptions {
   audio?: AudioInput[];
 }
 
+// Codec datamosh (mosh.ts).
+export interface MoshPiece {
+  path: string;
+  /** Seconds into the file. */
+  in: number;
+  /** Seconds of it to use. */
+  duration: number;
+}
+
+export interface CodecMoshParams {
+  /** One piece drops keyframes within it; two pieces splice the second's motion onto the first's picture. */
+  pieces: MoshPiece[];
+  width: number;
+  height: number;
+  fps: number;
+  /** Encoder quantiser, 2 (clean) to 31 (blocky): coarser makes chunkier blocks. */
+  quality: number;
+  /**
+   * Single piece: also put a keyframe (to be dropped) at these seconds, besides the encoder's own scene cuts.
+   * Splices always cut where the second piece starts.
+   */
+  cuts?: number[];
+}
+

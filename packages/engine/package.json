@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./host-offscreen": "./host/offscreen.ts",
-    "./host-webgl": "./host/webgl.ts"
+    "./host-webgl": "./host/webgl.ts",
+    "./host-vision": "./host/vision.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -19,5 +20,8 @@
     "playwright": "^1.64.1",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.1.1"
   }
 }

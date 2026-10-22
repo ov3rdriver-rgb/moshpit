@@ -93,3 +93,20 @@ export function fillHoles(m: Uint8Array, W: number, H: number) {
   }
   for (let i = 0; i < m.length; i++) m[i] = out[i] ? 0 : 1;
 }
+
+const prints = new WeakMap<Frame, string>();
+
+/** A quick content fingerprint: size plus ~4k sampled pixels (copies of a frame get the same one). */
+export function fingerprint(f: Frame) {
+  let fp = prints.get(f);
+  if (fp) return fp;
+  const u = new Uint32Array(f.data.buffer, f.data.byteOffset, f.width * f.height), step = Math.max(1, Math.floor(u.length / 4096));
+  let h1 = 2166136261, h2 = 5381;
+  for (let i = 0; i < u.length; i += step) {
+    h1 = Math.imul(h1 ^ u[i], 16777619);
+    h2 = (Math.imul(h2, 33) + u[i]) | 0;
+  }
+  fp = `${f.width}x${f.height}:${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+  prints.set(f, fp);
+  return fp;
+}

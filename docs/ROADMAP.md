@@ -66,9 +66,9 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 - [x] Budgets met, or the gaps documented with profiles. All met on an RTX 3060 laptop; see the M5 CHANGELOG entry.
 
 ## M6: Vision upgrades
-- [ ] MediaPipe Face Landmarker (478-point mesh) as a tracker mesh source and as a face-glitch region.
-- [ ] Segmentation model as a cut-out key mode, with temporal matte smoothing.
-- [ ] Codec datamosh clip operation through ffmpeg (I-frame removal and splice), reproducible from its params.
+- [x] MediaPipe Face Landmarker (478-point mesh) as a tracker mesh source and as a face-glitch region.
+- [x] Segmentation model as a cut-out key mode, with temporal matte smoothing.
+- [x] Codec datamosh clip operation through ffmpeg (I-frame removal and splice), reproducible from its params.
 
 ## M7: Automation surfaces and performance mode
 - [ ] CLI: `render`, `batch` (recipe × folder × N variations), `variations`, and watch-folder mode.

@@ -51,6 +51,8 @@ export interface EffectDef<P extends ParamSchema = ParamSchema> {
   temporal?: boolean;
   /** Temporal effects: the most frames back they ever read (hosts pre-decode video that far back). */
   maxHistory?: number;
+  /** Temporal effects: how far back these settings read (default: the `frames` param, capped by maxHistory). */
+  historyFor?: (p: Record<string, unknown>) => number;
   analysis?: string[];
   /**
    * Optional GPU version: a shader and the uniforms (and data rows) for one run. Used when the host has a GPU;

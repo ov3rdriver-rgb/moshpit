@@ -1,7 +1,7 @@
 // Video I/O for the renderer: probing, frames (single and streamed), proxies and export encoders.
 import {
-  decodeFrame, Encoder, filmstrip, FrameReader, makeProxy, probe, quickHash, setFfmpegDir,
-  type DecodeOptions, type EncodeOptions,
+  codecMosh, decodeFrame, Encoder, filmstrip, FrameReader, makeProxy, probe, quickHash, setFfmpegDir,
+  type CodecMoshParams, type DecodeOptions, type EncodeOptions,
 } from '@moshpit/media';
 import { app, ipcMain, type MessagePortMain, type WebContents } from 'electron';
 import { existsSync } from 'node:fs';
@@ -132,6 +132,14 @@ export function registerVideoIpc() {
     const dir = join(app.getPath('userData'), 'resamples');
     await mkdir(dir, { recursive: true });
     return join(dir, `${name.replace(/[^\w.-]+/g, '_')}-${Date.now().toString(36)}.mov`);
+  });
+  // Codec datamosh into the app's cache (copied next to the project on save, like resamples).
+  ipcMain.handle('mosh:codec', async (_e, name: string, o: CodecMoshParams) => {
+    const dir = join(app.getPath('userData'), 'moshes');
+    await mkdir(dir, { recursive: true });
+    const out = join(dir, `${name.replace(/[^\w.-]+/g, '_')}-${Date.now().toString(36)}.mov`);
+    await codecMosh(o, out);
+    return out;
   });
   ipcMain.handle('export:start', (_e, id: number, o: EncodeOptions) => {
     encoders.set(id, new Encoder(o));

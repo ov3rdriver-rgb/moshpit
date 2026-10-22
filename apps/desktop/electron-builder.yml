@@ -35,3 +35,6 @@ portable:
 extraResources:
   - from: resources/ffmpeg/${platform}-${arch}
     to: ffmpeg
+  # MediaPipe models and WASM (Apache-2.0), fetched by tools/models/fetch.mjs.
+  - from: resources/models
+    to: models

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { Popup } from './Popup';
 import { tryRun } from '../controller';
 import { toggleEnabled } from '../edits';
+import { canCodecMosh, codecMoshClip, spliceTarget } from '../moshes';
 import { actions, currentComp, store, useApp } from '../store';
 import { breakApartSelected, combineSelected, copySelected, deleteSelectedClip, duplicateSelected } from './Timeline';
 
@@ -47,6 +48,8 @@ export function ClipMenu() {
       {clip.kind === 'media'
         ? item('Make mosh clip', 'Turn it into a mosh clip: several sources and a base mix', () => tryRun('clip.convert', { clip: clip.id }))
         : item('Break apart', 'Split a mosh clip into media clips on stacked tracks', breakApartSelected)}
+      {canCodecMosh(clip) && item('Codec mosh: drop keyframes', 'A real broken-codec mosh: re-encodes the clip and drops its keyframes (at scene cuts and markers), so motion smears over old pictures. Adds the result to the bin', () => void codecMoshClip(clip.id, false))}
+      {canCodecMosh(clip) && item('Codec mosh into next clip', 'Splices the motion of the next clip onto the picture of this one (its keyframe dropped), and joins the two into one moshed clip', () => void codecMoshClip(clip.id, true), !spliceTarget(clip.id))}
       {item('Combine selected', 'Combine the selected clips into one mosh clip (Ctrl/Cmd+G)', combineSelected, store.getState().selected.length < 1)}
       <div className="swatches" title="Clip colour">
         <button

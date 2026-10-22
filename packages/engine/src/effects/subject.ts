@@ -3,19 +3,50 @@ import { bool, defineEffect, enumP, num } from '../params';
 import { components, fillHoles, isSkin, lumOf, u32 } from '../util';
 
 /* --- cut-out: key the background away to transparency --- */
+/** The AI keys: the segmentation class each keeps (−1: everything but the background). */
+const AI_KEYS: Record<string, number | undefined> = { 'person (AI)': -1, 'face (AI)': 3, 'hair (AI)': 1, 'clothes (AI)': 4 };
+
 export const cutout = defineEffect({
   type: 'cutout', label: 'Cut-out subject', backend: 'cpu',
+  // Temporal only for the AI keys with smoothing: the matte averages over earlier frames.
+  temporal: true, maxHistory: 8,
+  historyFor: (p) => (AI_KEYS[p.key as string] !== undefined ? Number(p.smooth) || 0 : 0),
   params: {
-    key: enumP('Remove', ['background colour', 'brights', 'darks', 'non-skin', 'dull colours'], 'background colour'),
+    key: enumP('Remove', ['background colour', 'brights', 'darks', 'non-skin', 'dull colours', 'person (AI)', 'face (AI)', 'hair (AI)', 'clothes (AI)'], 'background colour'),
     thr: num('Tolerance', 0, 255, 60),
     keep: enumP('Keep', ['largest shape', 'largest 3', 'everything'], 'largest shape'),
     holes: bool('Fill holes', true),
     block: num('Blocky edge', 1, 48, 1),
     inv: bool('Invert', false),
+    smooth: num('Matte smoothing', 0, 8, 2, 1, { when: (p) => AI_KEYS[p.key as string] !== undefined }),
   },
-  run(img, p, { k }) {
+  async run(img, p, { k, raster, history, note }) {
     const W = img.width, H = img.height, d = img.data, m = new Uint8Array(W * H), thr = p.thr;
-    if (p.key === 'background colour') {
+    const ai = AI_KEYS[p.key];
+    if (ai !== undefined) {
+      if (!raster.vision) {
+        note('the AI keys need the app (no segmentation model here)');
+        return img;
+      }
+      // Keep the chosen classes; average the matte over the last `smooth` frames so it doesn't flicker.
+      const frames = [img];
+      for (let n = 1; n <= p.smooth && history; n++) {
+        const f = await history(n);
+        if (f) frames.push(f);
+      }
+      const votes = new Uint8Array(W * H);
+      for (const f of frames) {
+        let seg: Uint8Array;
+        try {
+          seg = await raster.vision.segment(f);
+        } catch (e) {
+          note(`segmentation unavailable: ${e instanceof Error ? e.message : e}`);
+          return img;
+        }
+        for (let j = 0; j < votes.length; j++) if (ai === -1 ? seg[j] !== 0 : seg[j] === ai) votes[j]++;
+      }
+      for (let j = 0; j < m.length; j++) m[j] = votes[j] * 2 >= frames.length ? 1 : 0;
+    } else if (p.key === 'background colour') {
       let R = 0, G = 0, B = 0, n = 0;
       const sp = Math.max(1, Math.round(Math.min(W, H) / 60));
       for (let x = 0; x < W; x += sp) for (const y of [0, 1, H - 2, H - 1]) { const i = (y * W + x) * 4; R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; }
@@ -52,7 +83,9 @@ export const cutout = defineEffect({
           for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * W + x] = v;
         }
     }
-    for (let j = 0; j < m.length; j++) if (!m[j]) d[j * 4 + 3] = 0;
+    let kept = 0;
+    for (let j = 0; j < m.length; j++) if (!m[j]) d[j * 4 + 3] = 0; else kept++;
+    if (ai !== undefined) note(`kept ${Math.round((kept / m.length) * 100)}% · ${p.key.replace(' (AI)', '')}`);
     return img;
   },
 });

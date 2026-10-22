@@ -2,6 +2,7 @@
 import { flatten, makeSampler, renderComp, StageCache, type FeatureData, type Frame } from '@moshpit/engine';
 import { offscreenRaster } from '@moshpit/engine/host-offscreen';
 import { createWebglGpu } from '@moshpit/engine/host-webgl';
+import { createMediapipeVision } from '@moshpit/engine/host-vision';
 import type { FromWorker, RenderRequest, ToWorker } from './protocol';
 
 const scope = self as unknown as {
@@ -14,8 +15,9 @@ const analyses = new Map<string, FeatureData>();
 /** Decoded frames by `hash@cap`, least recently used first. */
 const frames = new Map<string, Frame>();
 const FRAME_CACHE = 12;
-/** The canvas host, plus the GPU when WebGL2 is available (per-pixel effects then run as shaders). */
-const raster = { ...offscreenRaster, gpu: createWebglGpu() ?? undefined };
+/** The canvas host, plus the GPU when WebGL2 is available (per-pixel effects then run as shaders) and vision. */
+// Vision models (face mesh, segmentation) load from the app's model files on first use.
+const raster = { ...offscreenRaster, gpu: createWebglGpu() ?? undefined, vision: createMediapipeVision('moshpit-media://models') };
 /** Render stages kept between jobs (sized by the pool's 'config' message). */
 const stages = new StageCache(256 * 1024 ** 2);
 

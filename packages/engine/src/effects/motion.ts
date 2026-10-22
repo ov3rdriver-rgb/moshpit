@@ -3,7 +3,7 @@
 import { defineEffect, enumP, num } from '../params';
 import { hashStr, mulberry32 } from '../rng';
 import type { Frame, Raster } from '../types';
-import { makeFrame, wrap } from '../util';
+import { fingerprint, makeFrame, wrap } from '../util';
 
 /* --- transform: move, zoom and rotate the frame --- */
 export const transform = defineEffect({
@@ -128,23 +128,6 @@ function smallLuma(f: Frame, s: number) {
  * in `a`. Memoised by the frames' content, so replaying a window only searches the newest pair.
  */
 const fields = new Map<string, Int16Array>();
-const prints = new WeakMap<Frame, string>();
-
-/** A quick content fingerprint: size plus ~4k sampled pixels (copies of a frame get the same one). */
-function fingerprint(f: Frame) {
-  let fp = prints.get(f);
-  if (fp) return fp;
-  const u = new Uint32Array(f.data.buffer, f.data.byteOffset, f.width * f.height), step = Math.max(1, Math.floor(u.length / 4096));
-  let h1 = 2166136261, h2 = 5381;
-  for (let i = 0; i < u.length; i += step) {
-    h1 = Math.imul(h1 ^ u[i], 16777619);
-    h2 = (Math.imul(h2, 33) + u[i]) | 0;
-  }
-  fp = `${f.width}x${f.height}:${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
-  prints.set(f, fp);
-  return fp;
-}
-
 function motionField(a: Frame, b: Frame, B: number, R: number, s: number) {
   const key = `${fingerprint(a)}>${fingerprint(b)}:${B}:${R}:${s}`;
   const hit = fields.get(key);

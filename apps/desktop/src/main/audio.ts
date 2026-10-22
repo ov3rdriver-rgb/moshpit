@@ -19,10 +19,23 @@ const dir = (name: string) => join(app.getPath('userData'), name);
 const flacPath = (hash: string) => join(dir('audio'), `${hash.slice(0, 24)}.flac`);
 const dataPath = (hash: string) => join(dir('analysis'), `${hash.slice(0, 24)}.json`);
 
-/** Serve moshpit-media://audio/<hash> from the playback cache. */
+/** The MediaPipe models and WASM (tools/models/fetch.mjs): bundled resources when packaged, else the repo's. */
+const modelsDir = () => (app.isPackaged ? join(process.resourcesPath, 'models') : join(app.getAppPath(), 'resources/models'));
+const MODEL_TYPES: Record<string, string> = { '.task': 'application/octet-stream', '.tflite': 'application/octet-stream', '.wasm': 'application/wasm', '.js': 'text/javascript' };
+
+/** Serve moshpit-media://audio/<hash> from the playback cache, and moshpit-media://models/<file> (vision models). */
 export function handleMediaScheme() {
   protocol.handle(MEDIA_SCHEME, async (req) => {
     const u = new URL(req.url);
+    if (u.host === 'models') {
+      const rel = decodeURIComponent(u.pathname.replace(/^\//, ''));
+      const ext = rel.slice(rel.lastIndexOf('.'));
+      if (!/^(wasm\/)?[\w.-]+$/.test(rel) || !MODEL_TYPES[ext]) return new Response('Not found', { status: 404 });
+      const f = join(modelsDir(), rel);
+      if (!existsSync(f)) return new Response('Model missing: run `pnpm models`', { status: 404 });
+      const res = await net.fetch(pathToFileURL(f).toString());
+      return new Response(res.body, { status: res.status, headers: { 'content-type': MODEL_TYPES[ext], 'access-control-allow-origin': '*' } });
+    }
     const hash = u.pathname.replace(/^\//, '');
     if (u.host !== 'audio' || !/^[\w-]+$/.test(hash)) return new Response('Not found', { status: 404 });
     const f = flacPath(hash);

@@ -58,7 +58,7 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     glow: 'Add a soft glow around the text.',
   },
   face: {
-    method: 'How faces are found (the skin-tone finder until M6 brings a face model).',
+    method: 'How faces are found: auto uses the face model in the app, skin tone the colour finder; face mesh also keeps the glitch inside the face outline.',
     action: 'What happens to each face region.',
     size: 'How strong the action is: block size, melt length, and so on.',
     pad: 'Grow each face box by this much, as a percentage of its size.',
@@ -66,7 +66,7 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     outline: 'Draw the detected face boxes.',
   },
   tracker: {
-    mode: 'Mesh joins feature points with a triangle mesh; blobs boxes regions; points + lines links nearby points.',
+    mode: 'Mesh joins feature points with a triangle mesh; blobs boxes regions; points + lines links nearby points; face mesh draws the 478-point mesh of the face model.',
     region: 'Where to look for features.',
     points: 'How many feature points to track.',
     link: 'Longest line drawn between points (at 1024 px).',
@@ -134,12 +134,13 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     mono: 'Grey grain instead of coloured.',
   },
   cutout: {
-    key: 'What gets removed.',
+    key: 'What gets removed. The AI keys use a segmentation model to keep a person, face, hair or clothes.',
     thr: 'How close to the key still gets removed.',
     keep: 'Which shapes survive the key.',
     holes: 'Fill holes inside kept shapes.',
     block: 'Blocky, pixel-stepped edges (1 is smooth).',
     inv: 'Keep the background instead of the subject.',
+    smooth: 'AI keys: average the matte over this many earlier frames, so edges do not flicker.',
   },
   quad: {
     min: 'Smallest block size.',

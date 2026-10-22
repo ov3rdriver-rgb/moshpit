@@ -19,7 +19,7 @@ export interface VideoMeta {
   hasAudio: boolean;
 }
 
-export type MediaOrigin = 'file' | 'sample' | 'resample';
+export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh';
 
 export interface MediaItem {
   id: string;
@@ -36,6 +36,8 @@ export interface MediaItem {
   audio?: { duration: number; sampleRate: number; channels: number };
   /** How a resampled range was made, so it can be re-rendered. */
   resample?: { comp: string; from: number; to: number; seed: number };
+  /** How a codec mosh was made (media pieces in seconds, encoder quality), so it can be remade. */
+  codecMosh?: { pieces: { media: string; in: number; duration: number }[]; quality: number; cuts?: number[] };
 }
 
 /**
@@ -282,8 +284,9 @@ export function historyNeeded(chain: EffectInstance[]) {
     const def = EFFECTS[fx.type];
     if (!fx.on || !def?.temporal) continue;
     // Their "frames" setting is how far back they read, unless something animates it.
-    const most = def.maxHistory ?? 0, set = Number(fx.params.frames);
-    n = Math.max(n, fx.anim?.frames || !Number.isFinite(set) ? most : Math.min(most, set));
+    const most = def.maxHistory ?? 0, set = def.historyFor ? def.historyFor(fx.params) : Number(fx.params.frames);
+    const animated = fx.anim && Object.keys(fx.anim).length > 0 && def.historyFor ? true : fx.anim?.frames;
+    n = Math.max(n, animated || !Number.isFinite(set) ? most : Math.min(most, set));
   }
   return n;
 }

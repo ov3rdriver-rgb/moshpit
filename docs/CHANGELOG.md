@@ -118,3 +118,18 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
   - Final 1600px H.264 of the default chain: 1.3–1.4× real time (budget 2×; was 1.70×).
   - Still at 1024, default chain: 103 ms (budget 120). Editing the last effect with a warm cache: 20 ms.
 - Remaining cost: about 20 ms (1024) to 59 ms (1920) of source fitting and base mixing on every uncached render, which the cache skips for stills and edits. Video playback is capped by the comp's own frame rate, not by rendering.
+
+## M6: Vision upgrades (2026-10-23)
+
+- **Codec datamosh** (`@moshpit/media` `codecMosh`), on a video clip's right-click menu:
+  - "Drop keyframes" re-encodes the clip to MPEG-4 Part 2 with no B-frames, with keyframes at scene cuts and any markers. It drops every keyframe after the first at the packet level (`noise=drop` bitstream filter) and decodes the broken stream to ProRes.
+  - "Into next clip" splices the next clip's motion onto this one's picture, and joins them.
+  - The result is a new `mosh` media item with its params recorded, saved next to the project like resamples. It is all LGPL ffmpeg (native `mpeg4` encoder).
+- **MediaPipe** (Apache-2.0) runs in every render worker (`host/vision.ts`, module-worker WASM build, CPU delegate). Models load on first use from the app's resources over `moshpit-media://models/`, so nothing touches the network. Results are memoised by frame content. `pnpm models` fetches the models and their pinned checksums.
+  - **Tracking overlay → face mesh:** the 478-point mesh, its edges and a label per face.
+  - **Face glitch:** "auto" uses the face model in the app (the skin-tone finder elsewhere). "face mesh" also keeps the glitch inside the face outline.
+  - **Cut-out:** AI keys (person, face, hair, clothes) from the multiclass selfie segmenter, with matte smoothing that votes over up to 8 earlier frames through `ctx.history`.
+- The schema-parity test now allows the SPEC's additions to prototype effects (appended enum options and the new `smooth` param) while still checking every prototype param and default. The goldens are unchanged.
+- Tests: codec mosh (repeatable, actually moshed) in `packages/media`, and `e2e/vision.mjs` (face mesh, face-outline glitch, AI cut-out, splice and drop-keyframes moshes, undo).
+- Not verified here: segmentation and face mesh quality on real photos and video. The tests use the generated cartoon portrait: the face is found, but the AI key keeps only about 10% (face, hair, skin), since the model is trained on photos.
+- If a vision model can't load, the effects fall back: face glitch to the skin-tone finder, and the tracker and AI cut-out leave the frame as it is and say why in their note.

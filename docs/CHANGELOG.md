@@ -168,3 +168,11 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - **How it runs:** the launcher starts the app with `--cli`. The app opens a hidden, unthrottled window that loads the project the normal way and renders with the app's own workers, GPU path, vision models and ffmpeg encoders, so output matches the app exactly. Progress goes to stdout, and the exit code is 0 for done, 1 for a failed job and 2 for a usage error.
 - CLI runs use their own profile (`<userData>-cli`), so they work beside an open app. They exit when the launcher goes, which they check by watching its pid.
 - Tests: `e2e/cli.mjs` covers PNG and H.264 range (frame count checked with ffprobe), variations, batch, watch, and errors with exit codes.
+
+## M7b: Control API and MCP (2026-10-23)
+
+- **Control API:** WebSocket JSON-RPC 2.0 in the app, on 127.0.0.1. The port and a random token go in `~/.moshpit/control.json`; the file is removed on quit. Browser origins are refused.
+  - Methods: `commands`, `run` (any project command, undoable), `state`, `effects`, `recipes`, the SPEC's `setParam`, `loadRecipe`, `trigger` and `render` (PNG as base64, or to a file), plus `seek`, `play`, `pause`, `undo`, `redo`, `open` and `save`.
+  - Calls run in the renderer through the same command layer as the UI.
+- **MCP server** (`packages/cli/bin/moshpit-mcp.mjs`, stdio): 100 tools. That's every project command, generated from the registry with JSON Schema from its ArgSpecs, plus state, render (returned as an image), params, recipes, triggers, seek, undo/redo and open/save. It connects to the running app over the control API and says so when the app isn't open.
+- Tests: `e2e/control.mjs` covers a wrong token and a browser origin (both refused), every method family, undo of API edits, errors, and the MCP server through a real MCP client (tool list, schema, command, image render, error).

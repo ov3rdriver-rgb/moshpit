@@ -120,4 +120,7 @@ export interface MoshpitApi {
   cliImages(dir: string): Promise<string[]>;
   cliWaitChange(paths: string[]): Promise<string>;
   cliDone(code: number, message?: string): void;
+  /** The control API (main/control.ts): calls in, replies out. */
+  onControlCall(fn: (id: number, method: string, params: Record<string, unknown>) => void): () => void;
+  controlReply(id: number, ok: boolean, value: unknown): void;
 }

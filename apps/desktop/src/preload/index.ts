@@ -55,6 +55,12 @@ const api: MoshpitApi = {
   cliImages: (dir) => ipcRenderer.invoke('cli:images', dir),
   cliWaitChange: (paths) => ipcRenderer.invoke('cli:wait-change', paths),
   cliDone: (code, message) => ipcRenderer.send('cli:done', code, message),
+  onControlCall: (fn) => {
+    const h = (_e: unknown, id: number, method: string, params: Record<string, unknown>) => fn(id, method, params);
+    ipcRenderer.on('control:call', h);
+    return () => ipcRenderer.off('control:call', h);
+  },
+  controlReply: (id, ok, value) => ipcRenderer.send('control:reply', id, ok, value),
 };
 
 contextBridge.exposeInMainWorld('moshpit', api);

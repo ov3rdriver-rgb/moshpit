@@ -3,6 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The moshpit command: render, variations and batch, run by the desktop app's engine in a hidden window.",
-  "bin": { "moshpit": "./bin/moshpit.mjs" }
+  "description": "The moshpit command (render, variations, batch) and moshpit-mcp, an MCP server that drives the running app.",
+  "bin": {
+    "moshpit": "./bin/moshpit.mjs",
+    "moshpit-mcp": "./bin/moshpit-mcp.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1"
+  }
 }

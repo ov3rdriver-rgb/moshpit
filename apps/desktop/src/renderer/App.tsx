@@ -1,4 +1,5 @@
 import { runCliJob } from './cli';
+import { listenForControl } from './control';
 import { InfoView } from './components/InfoView';
 import { RECIPES } from '@moshpit/engine';
 import { useEffect } from 'react';
@@ -233,6 +234,7 @@ export function App() {
     boot();
     // Command-line mode (a hidden window): run the job instead of waiting for the user.
     void window.moshpit.cliJob().then((job) => job && runCliJob(job));
+    const offControl = listenForControl();
     const offMenu = window.moshpit.onMenu((cmd) => COMMANDS[cmd]?.());
     const offOpen = window.moshpit.onOpenPath(openProjectPath);
     const onKey = (e: KeyboardEvent) => {
@@ -346,6 +348,7 @@ export function App() {
     return () => {
       offMenu();
       offOpen();
+      offControl();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('paste', onPaste);
       document.removeEventListener('copy', onCopy);

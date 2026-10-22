@@ -85,8 +85,8 @@ Added on request before M7; the design is in DECISIONS.md.
 - [x] CLI: `render`, `batch` (recipe × folder × N variations), `variations`, and watch mode (re-renders when the project or its media change).
 
 ### M7b: Control API and MCP
-- [ ] WebSocket JSON-RPC control API (`setParam`, `trigger`, `loadRecipe`, `render`), plus every project command.
-- [ ] MCP server on top of it, its tools generated from the command registry.
+- [x] WebSocket JSON-RPC control API (`setParam`, `trigger`, `loadRecipe`, `render`), plus every project command.
+- [x] MCP server on top of it, its tools generated from the command registry.
 
 ### M7c: MIDI and OSC
 - [ ] MIDI-learn on any control. OSC input mapping. MIDI notes and OSC messages as trigger sources.

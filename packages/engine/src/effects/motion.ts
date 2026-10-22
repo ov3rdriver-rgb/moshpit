@@ -123,6 +123,63 @@ function smallLuma(f: Frame, s: number) {
   return { w, h, o };
 }
 
+/**
+ * Block motion from frame `a` to `b`: for each B×B block of `b`, the offset (in steps of `s` px) of its best match
+ * in `a`. Memoised by the frames' content, so replaying a window only searches the newest pair.
+ */
+const fields = new Map<string, Int16Array>();
+const prints = new WeakMap<Frame, string>();
+
+/** A quick content fingerprint: size plus ~4k sampled pixels (copies of a frame get the same one). */
+function fingerprint(f: Frame) {
+  let fp = prints.get(f);
+  if (fp) return fp;
+  const u = new Uint32Array(f.data.buffer, f.data.byteOffset, f.width * f.height), step = Math.max(1, Math.floor(u.length / 4096));
+  let h1 = 2166136261, h2 = 5381;
+  for (let i = 0; i < u.length; i += step) {
+    h1 = Math.imul(h1 ^ u[i], 16777619);
+    h2 = (Math.imul(h2, 33) + u[i]) | 0;
+  }
+  fp = `${f.width}x${f.height}:${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+  prints.set(f, fp);
+  return fp;
+}
+
+function motionField(a: Frame, b: Frame, B: number, R: number, s: number) {
+  const key = `${fingerprint(a)}>${fingerprint(b)}:${B}:${R}:${s}`;
+  const hit = fields.get(key);
+  if (hit) {
+    fields.delete(key);
+    fields.set(key, hit);
+    return hit;
+  }
+  const W = b.width, H = b.height, la = smallLuma(a, s), lb = smallLuma(b, s);
+  const bw = Math.max(1, Math.round(B / s)), r = Math.max(1, Math.round(R / s));
+  const field = new Int16Array(Math.ceil(W / B) * Math.ceil(H / B) * 2);
+  let bi = 0;
+  for (let by = 0; by < H; by += B)
+    for (let bx = 0; bx < W; bx += B, bi++) {
+      const cx = Math.floor(bx / s), cy = Math.floor(by / s);
+      let best = Infinity, vx = 0, vy = 0;
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          let e = 0;
+          for (let y = 0; y < bw && e < best; y++)
+            for (let x = 0; x < bw; x++) {
+              const px = cx + x, py = cy + y;
+              if (px >= lb.w || py >= lb.h) continue;
+              e += Math.abs(lb.o[py * lb.w + px] - la.o[wrap(py + dy, la.h) * la.w + wrap(px + dx, la.w)]);
+            }
+          if (e < best || (e === best && dx * dx + dy * dy < vx * vx + vy * vy)) { best = e; vx = dx; vy = dy; }
+        }
+      field[bi * 2] = vx;
+      field[bi * 2 + 1] = vy;
+    }
+  fields.set(key, field);
+  if (fields.size > 64) fields.delete(fields.keys().next().value!);
+  return field;
+}
+
 /* --- datamosh bleed: the previous output moves along the new frame's motion, without the new picture --- */
 export const bleed = defineEffect({
   type: 'bleed', label: 'Datamosh bleed', backend: 'cpu', temporal: true, maxHistory: 16,
@@ -137,34 +194,29 @@ export const bleed = defineEffect({
     const W = img.width, H = img.height, steps = await inputs(img, p.frames, history);
     const B = Math.max(2, Math.round(p.block * k)), R = Math.max(1, Math.round(p.search * k)), s = Math.max(1, Math.round(B / 4));
     const seed = Math.floor(rng() * 2 ** 31);
-    let out = new Uint32Array(steps[0].data.buffer.slice(0));
+    let out = new Uint32Array(steps[0].data.buffer.slice(steps[0].data.byteOffset, steps[0].data.byteOffset + W * H * 4));
     for (let j = 1; j < steps.length; j++) {
-      const a = smallLuma(steps[j - 1], s), b = smallLuma(steps[j], s), cur = new Uint32Array(steps[j].data.buffer.slice(0));
-      const bw = Math.max(1, Math.round(B / s)), r = Math.max(1, Math.round(R / s));
+      const cur = new Uint32Array(steps[j].data.buffer, steps[j].data.byteOffset, W * H);
+      const field = motionField(steps[j - 1], steps[j], B, R, s);
       // Seeded by the absolute frame, so the same step refreshes the same blocks whichever frame replays it.
       const pick = mulberry32(hashStr(`${seed}:${frame - (steps.length - 1 - j)}`));
       const next = new Uint32Array(W * H);
+      let bi = 0;
       for (let by = 0; by < H; by += B)
-        for (let bx = 0; bx < W; bx += B) {
-          // Where did this block come from? Search the previous input for the best match (sum of differences).
-          const cx = Math.floor(bx / s), cy = Math.floor(by / s);
-          let best = Infinity, vx = 0, vy = 0;
-          for (let dy = -r; dy <= r; dy++)
-            for (let dx = -r; dx <= r; dx++) {
-              let e = 0;
-              for (let y = 0; y < bw && e < best; y++)
-                for (let x = 0; x < bw; x++) {
-                  const px = cx + x, py = cy + y, qx = px + dx, qy = py + dy;
-                  if (px >= b.w || py >= b.h) continue;
-                  e += Math.abs(b.o[py * b.w + px] - a.o[wrap(qy, a.h) * a.w + wrap(qx, a.w)]);
-                }
-              if (e < best || (e === best && dx * dx + dy * dy < vx * vx + vy * vy)) { best = e; vx = dx; vy = dy; }
-            }
+        for (let bx = 0; bx < W; bx += B, bi++) {
           const fresh = pick() < p.refresh;
-          const mx = Math.round(vx * s * p.boost), my = Math.round(vy * s * p.boost);
-          for (let y = by; y < Math.min(H, by + B); y++)
-            for (let x = bx; x < Math.min(W, bx + B); x++)
-              next[y * W + x] = fresh ? cur[y * W + x] : out[wrap(y + my, H) * W + wrap(x + mx, W)];
+          const mx = Math.round(field[bi * 2] * s * p.boost), my = Math.round(field[bi * 2 + 1] * s * p.boost);
+          const bw = Math.min(B, W - bx), sx = wrap(bx + mx, W), split = Math.min(bw, W - sx);
+          // Whole block rows at a time: a fresh block copies the new frame, the rest move the old output.
+          for (let y = by; y < Math.min(H, by + B); y++) {
+            const d = y * W + bx;
+            if (fresh) next.set(cur.subarray(d, d + bw), d);
+            else {
+              const row = wrap(y + my, H) * W;
+              next.set(out.subarray(row + sx, row + sx + split), d);
+              if (split < bw) next.set(out.subarray(row, row + bw - split), d + split);
+            }
+          }
         }
       out = next;
     }

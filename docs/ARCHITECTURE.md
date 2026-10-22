@@ -47,9 +47,13 @@ CLI: launches Electron headless (hidden window) and runs the same engine.
 - **Shared analyses:** face boxes and landmarks, optical flow, segmentation masks and feature points are computed once per source frame, cached by `(mediaHash, frameIndex, analysisParams)`, and reused by every effect that asks for them.
 - **Temporal effects** force sequential rendering from the nearest keyframe or cache point. The renderer keeps a ring buffer of the last N output frames per effect instance. Scrubbing a temporal chain backward re-renders from a pre-roll point; show "pre-rolling" in the UI.
 - **Caching:** an LRU frame cache at each stage boundary, keyed by a hash of the upstream params. Changing effect #5 in the chain does not re-run effects #1–#4.
+  - As built (M5): `StageCache` in each render worker (2 GB split across workers). Keys chain the clip's source identity (media hash or video frame key), size and base mix, then each step's type, params, seed index and, for temporal steps, the frame and a signature of the comp. Playback of temporal comps pins runs of 4 frames to one worker so its cache holds their history.
+  - As built (M5): temporal effects replay a fixed window through `ctx.history` instead of a ring buffer of outputs (DECISIONS.md), so there's no pre-roll: history comes from the stage cache when it can.
 - **RNG:** mulberry32, seeded as `hash(projectSeed, instanceId, seedIndex)`. `seedIndex` comes from the instance's seed mode (fixed, every frame, every N, every beat, on trigger).
 
 ## GPU versus CPU split
+
+As built (M5): `Raster.gpu` is a WebGL2 host (`host/webgl.ts`) in each worker. An effect adds a `gpu` shader beside its CPU `run`, and consecutive GPU effects stay on the GPU. The CPU `run` remains the reference and prototype-parity path, and GPU results are tested against it with a tolerance.
 
 | GPU (WebGL2 shader) | CPU worker (later: WASM SIMD) |
 |---|---|

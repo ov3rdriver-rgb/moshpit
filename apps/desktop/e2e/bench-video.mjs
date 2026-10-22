@@ -26,25 +26,51 @@ try {
   await page.selectOption('#size', '1600'); // nearest long side to 1920 in the prototype's list
   await page.waitForFunction(() => !document.querySelector('.transport .tag'), null, { timeout: 120000 });
 
+  const gpu = await page.evaluate(() => {
+    const gl = new OffscreenCanvas(1, 1).getContext('webgl2'), ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return gl && ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'none';
+  });
+  console.log(`GPU: ${gpu}`);
   const playFor = async (label, budget) => {
     await page.keyboard.press('Home');
     await page.waitForTimeout(500);
     await page.click('#play');
-    const t = Date.now();
+    // Steady playback: skip the first second (start-up: first decodes, worker warm-up), then measure 3 s.
+    await page.waitForTimeout(1000);
+    const read = () => page.evaluate(() => {
+      const st = window.__moshpitPlayer();
+      return { f: window.__moshpitState().frame, d: window.__moshpitState().dropped, t: performance.now(), ms: st.workMs, n: st.rendered, h: st.cacheHits, m: st.cacheMisses };
+    });
+    const a = await read();
     await page.waitForTimeout(3000);
+    const b = await read();
     await page.keyboard.press(' ');
-    const secs = (Date.now() - t) / 1000;
-    const shown = Number((await page.textContent('#timecode')).match(/(\d+)\/\d+/)[1]);
-    const dropped = Number((await page.textContent('#dropped').catch(() => '0')).match(/\d+/)?.[0] ?? 0);
-    const fps = (shown - dropped) / secs;
-    results.push({ case: label, value: `${fps.toFixed(1)} fps shown (${dropped} dropped)`, budget: `≥ ${budget} fps`, ok: fps >= budget });
+    const dropped = b.d - a.d, fps = (b.f - a.f - dropped) / ((b.t - a.t) / 1000), per = (b.ms - a.ms) / Math.max(1, b.n - a.n), hit = (b.h - a.h) / Math.max(1, b.h - a.h + b.m - a.m);
+    // The comp plays at 30 fps: no drops at ~30 fps is full speed (the rest is timer jitter).
+    results.push({ case: label, value: `${fps.toFixed(1)} fps shown (${dropped} dropped), ${per.toFixed(0)} ms/frame in a worker, cache ${(hit * 100).toFixed(0)}% hits`, budget: budget ? `≥ ${budget} fps` : '(no budget)', ok: fps >= budget || (dropped === 0 && fps >= budget - 0.5) });
   };
 
   // Light chain: only effects the ARCHITECTURE.md split puts on the GPU (RGB split, grain).
   for (let i = 0; i < 6; i++) await page.locator('.fx button[aria-label="Remove"]').first().click();
+  await page.waitForTimeout(300);
   await page.selectOption('[aria-label="Add effect"]', 'rgb');
   await page.selectOption('[aria-label="Add effect"]', 'noise');
-  await playFor('1/2 preview, GPU-suitable chain (CPU for now)', 30);
+  await playFor('1/2 preview, GPU-suitable chain', 30);
+  await page.selectOption('#proxy', '1');
+  await playFor('full preview, GPU-suitable chain', 0);
+  await page.selectOption('#proxy', '2');
+
+  // Temporal effects on the video: Transform then Feedback, then Datamosh bleed (memory 8).
+  const clearChain = async () => {
+    while (await page.locator('.fx button[aria-label="Remove"]').count()) await page.locator('.fx button[aria-label="Remove"]').first().click();
+  };
+  for (const [type, label] of [['feedback', 'Feedback'], ['bleed', 'Datamosh bleed']]) {
+    await clearChain();
+    await page.selectOption('[aria-label="Add effect"]', 'transform');
+    await page.selectOption('[aria-label="Add effect"]', type);
+    await playFor(`1/2 preview, ${label} (memory 8)`, 0);
+  }
+  await clearChain();
 
   // The default chain (face, datamosh, JPEG, pixel sort, RGB, grain).
   await page.selectOption('#recipe', 'Classic mosh');

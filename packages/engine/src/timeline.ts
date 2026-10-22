@@ -3,6 +3,7 @@ import { applyAutomation, type AutoTrack, type FeatureSampler, type Pattern } fr
 import { BASE_PARAMS, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
 import { RESAMPLE_DEPTH, type Trigger } from './triggers';
+import { stageKey, type StageCache } from './cache';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
 import { fitSources, frameSize, renderStill, runChain, type ChainHistory, type RenderResult } from './pipeline';
@@ -320,6 +321,10 @@ export interface SourceProvider {
   video(key: string): Frame | undefined;
   /** Audio features for audio-driven automation and onset seeds (absent: those don't apply). */
   features?: FeatureSampler;
+  /** A stage cache kept between renders (one per worker). Absent: nothing is cached. */
+  cache?: StageCache;
+  /** Anything else that changes what `image()` returns for the same media (e.g. a decode size cap). */
+  cacheTag?: string;
 }
 
 /** Options for a render: run the final chain only up to a step (temporal history), and share memoised frames. */
@@ -344,6 +349,9 @@ export async function renderComp(
   const at = (f: number) => applyAutomation(found, f, t.patterns ?? {}, t.tempo, provider.features, t.markers);
   const comp = at(frame);
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
+  // What earlier frames depend on (the comp as authored, its automation, tempo, markers and audio), for keys
+  // of temporal steps and resample sources.
+  const sig = provider.cache ? stageKey('sig', found, t.patterns, t.tempo, t.markers, depth) : '';
 
   /** One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). */
   const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0): Promise<Frame | null> => {
@@ -352,6 +360,9 @@ export async function renderComp(
     if (!clip || f < clip.start || f >= clip.start + clip.length) return null;
     const local = f - clip.start;
     const frames: Frame[] = [];
+    // The stage-cache key of this clip's input: its sources' identity. Only media sources can be keyed.
+    const ids: unknown[] = [provider.cacheTag ?? '', clip.kind, W, H];
+    let cacheable = !!provider.cache;
     for (const s of clip.sources) {
       if ('below' in s) {
         // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
@@ -359,10 +370,14 @@ export async function renderComp(
       } else if ('media' in s) {
         const m = findMedia(t, s.media);
         if (!m) continue;
-        if (!m.video) frames.push(await provider.image(m));
-        else {
+        if (!m.video) {
+          frames.push(await provider.image(m));
+          ids.push(m.hash);
+        } else {
           const [w, h] = coverSize(m.width, m.height, W, H);
-          const v = provider.video(videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h));
+          const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h);
+          ids.push(m.hash, vk);
+          const v = provider.video(vk);
           // History can reach past what the host decoded (automation on Memory): that frame is just skipped.
           if (!v && f !== frame) return null;
           if (!v) throw new Error(`Video frame for ${m.name} was not supplied.`);
@@ -374,7 +389,9 @@ export async function renderComp(
         const [nw, nh] = nestedSize(t, n, { comp: c, W, H });
         const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
         frames.push(r.frame);
+        cacheable = false;
       }
+      if ('below' in s) cacheable = false;
     }
     // A resample trigger feeds the clip's own output at its last hit back in as a source (a few hits deep).
     if (clip.resampleFrom !== undefined && rdepth < RESAMPLE_DEPTH && cut === undefined) {
@@ -382,6 +399,7 @@ export async function renderComp(
       if (!memo.has(key)) memo.set(key, clipImage(clipId, clip.resampleFrom, undefined, below, rdepth + 1));
       const r = await memo.get(key)!;
       if (r) frames.push(r);
+      ids.push('resample', clip.resampleFrom, sig);
     }
     // Each clip renders as a still at exactly the comp's size; its seed modes count from the clip start.
     // A media clip is its one source fitted to the frame, then its chain.
@@ -395,7 +413,8 @@ export async function renderComp(
       if (!memo.has(key)) memo.set(key, clipImage(clipId, f - n, i, below));
       return memo.get(key)!;
     };
-    const r = await renderStill(still, clip.kind === 'media' ? frames.slice(0, 1) : frames, raster, Math.max(W, H), local, history);
+    const cache = cacheable ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig } : undefined;
+    const r = await renderStill(still, clip.kind === 'media' ? frames.slice(0, 1) : frames, raster, Math.max(W, H), local, history, cache);
     if (f === frame && cut === undefined) Object.assign(notes, r.notes);
     return r.frame;
   };

@@ -11,3 +11,4 @@ export * from './help';
 export * from './automation';
 export * from './lfo';
 export * from './triggers';
+export * from './cache';

@@ -1,6 +1,7 @@
 // Engine worker: decodes media once, renders stills off the UI thread.
-import { flatten, makeSampler, renderComp, type FeatureData, type Frame } from '@moshpit/engine';
+import { flatten, makeSampler, renderComp, StageCache, type FeatureData, type Frame } from '@moshpit/engine';
 import { offscreenRaster } from '@moshpit/engine/host-offscreen';
+import { createWebglGpu } from '@moshpit/engine/host-webgl';
 import type { FromWorker, RenderRequest, ToWorker } from './protocol';
 
 const scope = self as unknown as {
@@ -13,6 +14,10 @@ const analyses = new Map<string, FeatureData>();
 /** Decoded frames by `hash@cap`, least recently used first. */
 const frames = new Map<string, Frame>();
 const FRAME_CACHE = 12;
+/** The canvas host, plus the GPU when WebGL2 is available (per-pixel effects then run as shaders). */
+const raster = { ...offscreenRaster, gpu: createWebglGpu() ?? undefined };
+/** Render stages kept between jobs (sized by the pool's 'config' message). */
+const stages = new StageCache(256 * 1024 ** 2);
 
 async function decode(hash: string, cap: number): Promise<Frame> {
   const key = `${hash}@${cap}`,
@@ -38,12 +43,14 @@ async function decode(hash: string, cap: number): Promise<Frame> {
 }
 
 async function render(req: RenderRequest) {
-  const t0 = performance.now();
+  const t0 = performance.now(), h0 = stages.hits, m0 = stages.misses;
   const videos = new Map(Object.entries(req.videos).map(([k, v]) => [k, { width: v.width, height: v.height, data: new Uint8ClampedArray(v.data) }]));
-  const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, offscreenRaster, {
+  const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, raster, {
     image: (m) => decode(m.hash, req.sourceCap),
     video: (key) => videos.get(key),
     features: makeSampler(req.timeline.comps, req.timeline.media, (h) => analyses.get(h)),
+    cache: stages,
+    cacheTag: String(req.sourceCap),
   }, req.longSide);
   const bg = req.timeline.comps.find((c) => c.id === req.comp)?.background ?? 'transparent';
   const out = req.flatten ? flatten(frame, bg) : frame;
@@ -52,19 +59,20 @@ async function render(req: RenderRequest) {
     const c = offscreenRaster.fromFrame(out) as unknown as OffscreenCanvas;
     data = await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
   } else {
-    const d = out.data;
-    data =
-      d.byteOffset === 0 && d.byteLength === d.buffer.byteLength
-        ? (d.buffer as ArrayBuffer)
-        : d.slice().buffer;
+    // A copy: the frame may live on in the stage cache, so its buffer can't be handed over.
+    data = out.data.slice().buffer;
   }
-  return { width: out.width, height: out.height, data, notes, ms: performance.now() - t0 };
+  return { width: out.width, height: out.height, data, notes, ms: performance.now() - t0, cache: { hits: stages.hits - h0, misses: stages.misses - m0 } };
 }
 
 scope.onmessage = async (e) => {
   const m = e.data;
   if (m.t === 'media') {
     media.set(m.hash, m.bytes);
+    return;
+  }
+  if (m.t === 'config') {
+    stages.maxBytes = m.cacheBytes;
     return;
   }
   if (m.t === 'analysis') {

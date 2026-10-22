@@ -103,3 +103,18 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Triggers on the Comp tab fire on audio onsets (per track), beats, bars or markers, with "every Nth" and a seeded chance. Actions: reseed an effect, toggle it, gate it (on for N frames after each hit), step a clip through a list of recipes, or resample the clip's output at the hit back into itself as a source.
 - `trigger.add`, `trigger.set` and `trigger.remove` commands. Triggers are an optional `comp.triggers` list, so no format bump.
 - Tests: trigger hits, each action, a deterministic resample render, the commands, and trigger steps in `e2e/animate.mjs`.
+
+## M5: GPU and performance (2026-10-22)
+
+- WebGL2 in every render worker. RGB split, slice shift, mirror/kaleido, crush, grain/scanlines, Transform and Wave have shaders. Runs of GPU effects stay on the GPU and are read back once. Each one is tested against its CPU version within a tolerance. Small differences between machines are accepted (DECISIONS.md).
+- A per-stage cache in each worker (2 GB in total). Editing a later effect doesn't re-run the earlier ones or the source fit and mix. Temporal effects take their history from it, and playback of temporal comps pins runs of 4 frames to one worker. Datamosh bleed memoises its motion search by frame content and copies whole block rows.
+- Benchmarks:
+  - `pnpm bench` now also covers 1920, GPU chains, cached edits and temporal playback.
+  - `pnpm bench:video` reports steady-state fps, worker ms per frame and cache hit rate, adds full-res and temporal cases, and logs the GPU.
+- Results on an RTX 3060 laptop (`pnpm bench:video`; the engine bench uses software WebGL, so its GPU numbers aren't meaningful):
+  - 1/2 preview, GPU-suitable chain: 30 fps, 0 dropped, 6 ms a frame in a worker (budget 30 fps). Full preview: 30 fps, 22 ms.
+  - 1/2 preview, default chain: 30 fps, 0 dropped, 30 ms a frame (budget 12 fps).
+  - Feedback and Datamosh bleed (memory 8) on video at 1/2: 30 fps, about 80 ms a frame across workers, about 68% cache hits.
+  - Final 1600px H.264 of the default chain: 1.3–1.4× real time (budget 2×; was 1.70×).
+  - Still at 1024, default chain: 103 ms (budget 120). Editing the last effect with a warm cache: 20 ms.
+- Remaining cost: about 20 ms (1024) to 59 ms (1920) of source fitting and base mixing on every uncached render, which the cache skips for stills and edits. Video playback is capped by the comp's own frame rate, not by rendering.

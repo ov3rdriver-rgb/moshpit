@@ -37,7 +37,7 @@ docs/
 
 - **Effects are pure.** Signature: `(frame: Frame, params: Resolved<P>, ctx: EffectContext) => Frame | Promise<Frame>`. They have no UI imports and no globals. Any randomness comes from `ctx.rng`. An effect that needs earlier frames declares `temporal: true` and reads them from `ctx.history`.
 - **One schema per effect.** Each effect exports a param schema (number/enum/bool/colour/text/source, with min/max/step/default, plus `animatable` and `visibleWhen`). The UI, the project file, automation and the CLI are all generated from that schema. Extend the prototype's `R/S/C` param pattern; don't hand-build panels.
-- **Determinism.** The same project, seed and frame index must give the same pixels on every run and every machine. Seed every RNG from `(projectSeed, effectInstanceId, frameSeedIndex)`. Never call `Math.random()` inside the engine.
+- **Determinism.** The same project, seed and frame index must give the same pixels on every run on the same machine. Small differences between machines (GPU maths, drivers) are accepted: speed comes first (owner's call, M5). Seed every RNG from `(projectSeed, effectInstanceId, frameSeedIndex)`. Never call `Math.random()` inside the engine.
 - **Resolution independence.** Size params are authored at 1024px on the long side and scaled by `k = longSide / 1024`, as in the prototype. Previews at 1/2 or 1/4 resolution must look like the full render.
 - **Alpha everywhere.** Frames are premultiplied-free RGBA8. Every effect preserves alpha unless changing alpha is its job, as with Cut-out.
 - **Project files are versioned.** Every project and preset carries `version`. Add a migration whenever the schema changes, and never break old files.
@@ -52,11 +52,11 @@ docs/
 - Commands (keep this section current as they are created):
   - `pnpm test`: all workspace tests. Engine tests run in headless Chromium (Vitest browser mode), because the engine draws through OffscreenCanvas.
   - `pnpm goldens`: re-render the golden PNGs and `schema.json` from `prototype/moshpit.html` with Playwright. Only re-run this when the prototype changes.
-  - `pnpm bench`: still-render timings against the ARCHITECTURE.md budgets.
+  - `pnpm bench`: still-render timings against the ARCHITECTURE.md budgets (1024/1920, cached edits, temporal playback). Its WebGL is software (SwiftShader), so judge GPU speed with `bench:video`.
   - `pnpm typecheck`, `pnpm lint`, `pnpm format`.
   - `pnpm dev`: run the desktop app with hot reload. `pnpm build`: build it into `apps/desktop/out`.
   - `pnpm dist`: package installers for the current OS into `apps/desktop/release/`. macOS builds come from `.github/workflows/desktop.yml`.
   - `pnpm ffmpeg`: fetch (Windows) or build (macOS) the bundled LGPL ffmpeg into `apps/desktop/resources/ffmpeg/`. Needed before `dev`, tests and `dist`.
   - `pnpm e2e`: build, then drive the app with Playwright: the stills smoke test (render, undo, 8K export, save, reopen), the video test (import, scrub, play, seed modes, every export format) the timeline test (tracks, move/trim/slip/split, snapping, nested comps, range resample), the audio test (stems, tempo detection, playback, mixdown) the automation test (curve clips, curve editor, audio-driven automation, musical seeds) and the editing test (trim, blade, ripple, roll, slide, nudge, lock, F9–F12, J/K/L) and the animate test (LFO animators, a moving still with feedback, triggers). Set `MOSHPIT_EXE` to test a packaged build.
-  - `pnpm bench:video`: playback fps and final-render speed against the ARCHITECTURE.md video budgets.
+  - `pnpm bench:video`: steady-state playback fps, worker ms per frame and stage-cache hit rate, plus final-render speed, against the ARCHITECTURE.md video budgets, on the real GPU.
   - Still to come: `pnpm moshpit render <project> -o <out>` (M7).

@@ -4,6 +4,9 @@ import type { RenderOutput } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
 import { currentComp, store, type AppState } from './store';
+import { historyNeeded, type Comp } from '@moshpit/engine';
+
+const hasTemporal = (c: Comp) => historyNeeded(c.finalChain) > 0 || c.tracks.some((t) => t.clips.some((k) => historyNeeded(k.chain) > 0));
 import { FeedSet } from './video';
 
 let raf = 0;
@@ -18,8 +21,12 @@ let epoch = 0;
 let due = 0;
 /** Playback rate: 1 is normal; L doubles it, J plays backwards (negative). */
 let speed = 1;
+/** Whether the playing comp has temporal effects (frames then stick to workers in chunks of CHUNK). */
+let temporal = false;
+const CHUNK = 4;
 /** Playback counters, for the debug hook. */
-export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0 };
+/** Playback counters. renderMs is queue + render time per frame; workMs the workers' own render time. */
+export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0, workMs: 0, cacheHits: 0, cacheMisses: 0 };
 (globalThis as unknown as { __moshpitPlayer?: () => unknown }).__moshpitPlayer = () => ({ ...stats, queued: pool.queued, epoch, due });
 
 /** The playback range: the loop region if set, else the whole comp. */
@@ -44,13 +51,17 @@ function request(frame: number) {
       if (mine !== epoch || frame < due) throw new StaleRender();
       t1 = performance.now();
       stats.decodeMs += t1 - t0;
-      return pool.render(req, 'play', frame);
+      // Temporal chains: runs of CHUNK frames go to one worker, so its stage cache holds their history.
+      return pool.render(req, 'play', frame, temporal ? Math.floor(frame / CHUNK) : undefined);
     })
     .then(
       (o) => {
         slot.done = o;
         stats.rendered++;
         stats.renderMs += performance.now() - t1;
+        stats.workMs += o.ms;
+        stats.cacheHits += o.cache?.hits ?? 0;
+        stats.cacheMisses += o.cache?.misses ?? 0;
       },
       (e) => {
         if (e instanceof StaleRender) stats.stale++;
@@ -84,7 +95,7 @@ function tick(now: number) {
   // Frames already due but not started are too late to show: drop them so the queue never backs up.
   pool.cancel('play', (tag) => tag !== undefined && (back ? tag > target : tag < target));
   // Keep the pool busy with the next frames in the playing direction.
-  const ahead = pool.size + 2;
+  const ahead = temporal ? pool.size * CHUNK + 2 : pool.size + 2;
   for (let i = 0; i < ahead; i++) {
     const f = target + (back ? -i : i);
     if (f >= r.in && f < r.out && !renders.has(f)) request(f);
@@ -137,6 +148,7 @@ export function play(rate = 1) {
   }
   const r = playRange(s);
   speed = rate;
+  temporal = hasTemporal(currentComp(s));
   f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
   shown = rate < 0 ? f0 + 1 : f0 - 1;

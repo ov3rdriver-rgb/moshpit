@@ -3,6 +3,7 @@ import { echo, face, jpeg, labels, tracker } from './effects/drawn';
 import { crush, datamosh, mirror, noise, pixelsort, rgb, slices } from './effects/pixel';
 import { cutout, drag, quad } from './effects/subject';
 import { bleed, feedback, transform, wave } from './effects/motion';
+import './effects/gpu';
 
 /** The prototype's effects, in its menu order (the parity tests check these). */
 export const PROTOTYPE_EFFECTS = [

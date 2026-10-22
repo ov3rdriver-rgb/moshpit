@@ -29,7 +29,9 @@ export interface RenderRequest {
 
 export type ToWorker =
   | { t: 'analysis'; hash: string; data: FeatureData }
-  | { t: 'media'; hash: string; bytes: ArrayBuffer } | { t: 'render'; id: number; req: RenderRequest };
+  | { t: 'media'; hash: string; bytes: ArrayBuffer } | { t: 'render'; id: number; req: RenderRequest }
+  /** The worker's share of the stage-cache memory budget. */
+  | { t: 'config'; cacheBytes: number };
 
 export interface RenderOutput {
   width: number;
@@ -37,7 +39,10 @@ export interface RenderOutput {
   /** RGBA pixels, or PNG bytes when requested. */
   data: ArrayBuffer;
   notes: Record<string, string>;
+  /** Time spent rendering in the worker (not waiting in the queue). */
   ms: number;
+  /** The worker's stage cache: lookups that hit and missed during this render. */
+  cache?: { hits: number; misses: number };
 }
 
 export type FromWorker =

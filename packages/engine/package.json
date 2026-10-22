@@ -5,12 +5,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./host-offscreen": "./host/offscreen.ts"
+    "./host-offscreen": "./host/offscreen.ts",
+    "./host-webgl": "./host/webgl.ts"
   },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
-    "bench": "vitest run --config vitest.bench.config.ts"
+    "bench": "vitest run --config vitest.bench.config.ts bench/ --silent=false"
   },
   "devDependencies": {
     "@vitest/browser": "^5.0.5",

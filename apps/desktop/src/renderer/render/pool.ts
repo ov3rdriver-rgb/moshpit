@@ -21,6 +21,8 @@ interface Job {
   lane: Lane;
   /** Caller's label for the job (playback uses the frame number), for `cancel`. */
   tag?: number;
+  /** Run only on worker `affinity % size`, so its stage cache sees neighbouring frames. */
+  affinity?: number;
   resolve(o: RenderOutput): void;
   reject(e: Error): void;
 }
@@ -37,6 +39,9 @@ export type WorkerFactory = () => Worker;
 export const defaultWorkerFactory: WorkerFactory = () =>
   new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'moshpit-engine' });
 
+/** The stage cache's memory budget across all workers (ARCHITECTURE.md: 2 GB by default). */
+export const CACHE_BUDGET = 2 * 1024 ** 3;
+
 /** Cores − 1, capped so decoded source caches don't multiply memory too far. */
 export const defaultPoolSize = () => Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
 
@@ -52,6 +57,7 @@ export class RenderPool {
       const slot: Slot = { worker: factory(), job: null, media: new Set(), analyses: new Set() };
       slot.worker.onmessage = (e: MessageEvent<FromWorker>) => this.finish(slot, e.data);
       slot.worker.onerror = (e) => this.fail(slot, new Error(e.message || 'Render worker crashed.'));
+      slot.worker.postMessage({ t: 'config', cacheBytes: Math.floor(CACHE_BUDGET / size) } satisfies ToWorker);
       return slot;
     });
   }
@@ -78,14 +84,14 @@ export class RenderPool {
     return this.media.has(hash);
   }
 
-  render(req: RenderRequest, lane: Lane = 'batch', tag?: number): Promise<RenderOutput> {
+  render(req: RenderRequest, lane: Lane = 'batch', tag?: number, affinity?: number): Promise<RenderOutput> {
     return new Promise((resolve, reject) => {
       if (lane === 'preview') {
         for (const j of this.queue.filter((q) => q.lane === 'preview')) j.reject(new StaleRender());
         this.queue = this.queue.filter((q) => q.lane !== 'preview');
       }
       // Previews and playback jump ahead of batch jobs, so editing stays responsive during long exports.
-      const job = { id: this.nextId++, req, lane, tag, resolve, reject };
+      const job = { id: this.nextId++, req, lane, tag, affinity, resolve, reject };
       const at = this.queue.findIndex((q) => PRIORITY[q.lane] > PRIORITY[lane]);
       if (at < 0) this.queue.push(job);
       else this.queue.splice(at, 0, job);
@@ -117,9 +123,12 @@ export class RenderPool {
   }
 
   private pump() {
-    for (const slot of this.slots) {
+    for (const [i, slot] of this.slots.entries()) {
       if (slot.job || !this.queue.length) continue;
-      const job = this.queue.shift()!;
+      // The first job this worker may take: any without affinity, or one pinned to it.
+      const at = this.queue.findIndex((q) => q.affinity === undefined || q.affinity % this.slots.length === i);
+      if (at < 0) continue;
+      const job = this.queue.splice(at, 1)[0];
       const missing = job.req.images.filter((h) => !slot.media.has(h));
       for (const h of missing) {
         const bytes = this.media.get(h);
@@ -150,7 +159,7 @@ export class RenderPool {
     slot.job = null;
     if (job && job.id === m.id) {
       if (m.t === 'done')
-        job.resolve({ width: m.width, height: m.height, data: m.data, notes: m.notes, ms: m.ms });
+        job.resolve({ width: m.width, height: m.height, data: m.data, notes: m.notes, ms: m.ms, cache: m.cache });
       else job.reject(new Error(m.message));
     }
     this.pump();

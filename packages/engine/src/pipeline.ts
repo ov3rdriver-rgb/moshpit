@@ -3,7 +3,8 @@ import { seedIndexFor, type EffectInstance, type Still } from './model';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
 import { baseMixRng, instanceRng } from './rng';
-import type { Frame, Raster, Source } from './types';
+import { stageKey, type StageCache } from './cache';
+import type { Frame, GpuImage, Raster, Source } from './types';
 import { cloneFrame, makeFrame } from './util';
 
 export function frameSize(longSide: number, aspect: string, first?: Frame): [number, number] {
@@ -33,15 +34,32 @@ export interface RenderResult {
  * it only matters to instances whose seed mode re-rolls over time (a still is frame 0).
  */
 export async function renderStill(
-  still: Still, sourceFrames: Frame[], raster: Raster, longSide = still.longSide, frame = 0, history?: ChainHistory,
+  still: Still, sourceFrames: Frame[], raster: Raster, longSide = still.longSide, frame = 0, history?: ChainHistory, cache?: ChainCache,
 ): Promise<RenderResult> {
   const [W, H] = frameSize(longSide, still.aspect, sourceFrames[0]);
   const k = Math.max(W, H) / 1024, notes: Record<string, string> = {};
-  const sources = fitSources(sourceFrames, W, H, raster);
-  const img = sources.length
-    ? baseMix(sources, W, H, baseMixRng(still.seed), resolveParams(BASE_PARAMS, still.clip.base), k, raster)
-    : makeFrame(W, H);
-  return { frame: await runChain(img, still.clip.chain, still.seed, frame, sources, raster, notes, history), notes };
+  // The fitted sources and base mix are a stage too: keyed by the sources' identity, size, seed and base params.
+  const base = resolveParams(BASE_PARAMS, still.clip.base);
+  const mixKey = cache && stageKey(cache.key, W, H, still.seed, base);
+  let mixed = mixKey ? cache!.cache.get<{ sources: Source[]; img: Frame }>(mixKey) : undefined;
+  if (!mixed) {
+    const sources = fitSources(sourceFrames, W, H, raster);
+    const img = sources.length ? baseMix(sources, W, H, baseMixRng(still.seed), base, k, raster) : makeFrame(W, H);
+    mixed = { sources, img };
+    if (mixKey) cache!.cache.set(mixKey, mixed, img.data.length * (1 + sources.length * 2));
+  }
+  const chainCache = mixKey ? { ...cache!, key: mixKey } : undefined;
+  return { frame: await runChain(mixed.img, still.clip.chain, still.seed, frame, mixed.sources, raster, notes, history, chainCache), notes };
+}
+
+/**
+ * Stage caching for a chain: the cache, the key of the chain's input, and (for temporal effects, whose output
+ * depends on earlier frames) a signature of everything those earlier frames depend on.
+ */
+export interface ChainCache {
+  cache: StageCache;
+  key: string;
+  temporalSig?: string;
 }
 
 /** Where temporal effects get earlier frames: the input of chain step `index`, `n` frames back. */
@@ -50,20 +68,73 @@ export type ChainHistory = (index: number, n: number) => Promise<Frame | null>;
 /** Run an effect chain over a frame. `frame` is the frame index seed modes count from. */
 export async function runChain(
   img: Frame, chain: EffectInstance[], seed: number, frame: number, sources: Source[], raster: Raster, notes: Record<string, string>,
-  history?: ChainHistory,
+  history?: ChainHistory, cache?: ChainCache,
 ): Promise<Frame> {
   const k = Math.max(img.width, img.height) / 1024;
+  // Each step's key chains its input's key with the step's type, params and seed index (and, for temporal
+  // effects, the frame and what history depends on). Start after the last step already cached.
+  const keys: string[] = [];
+  let start = 0;
+  if (cache) {
+    let key = cache.key;
+    for (const fx of chain) {
+      const def = EFFECTS[fx.type];
+      key = !fx.on || !def ? key : stageKey(key, fx.type, fx.seedKey ?? fx.id, fx.params, seedIndexFor(fx.seedMode, frame), def.temporal ? [frame, cache.temporalSig] : null);
+      keys.push(key);
+    }
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const hit = cache.cache.get<{ img: Frame; note?: string }>(keys[i]);
+      if (hit) {
+        img = hit.img;
+        start = i + 1;
+        break;
+      }
+    }
+    // Notes from cached steps: whatever each one said when it ran.
+    for (let i = 0; i < start; i++) {
+      const fx = chain[i], n = fx.on && EFFECTS[fx.type] ? cache.cache.get<{ note?: string }>(keys[i])?.note : undefined;
+      if (n) notes[fx.id] = n;
+    }
+  }
+  const gpu = raster.gpu;
+  let tex: GpuImage | null = null;
+  const settle = () => {
+    if (!tex) return;
+    img = gpu!.download(tex);
+    gpu!.release(tex);
+    tex = null;
+  };
+  let last = -1;
+  chain.forEach((fx, i) => { if (fx.on && EFFECTS[fx.type]) last = i; });
   for (const [i, fx] of chain.entries()) {
     const def = EFFECTS[fx.type];
-    if (!fx.on || !def) continue;
+    if (i < start || !fx.on || !def) continue;
     const ctx = {
       rng: instanceRng(seed, fx.seedKey ?? fx.id, seedIndexFor(fx.seedMode, frame)),
       k, sources, raster, frame,
       ...(def.temporal && history ? { history: (n: number) => history(i, n) } : {}),
       note: (m: string) => { notes[fx.id] = m; },
     };
-    img = await def.run(cloneFrame(img), resolveParams(def.params, fx.params), ctx);
+    const params = resolveParams(def.params, fx.params);
+    // GPU effects run back to back on the GPU; the image only comes back for a CPU effect or the end.
+    if (gpu && def.gpu && !def.temporal) {
+      if (!tex) tex = gpu.upload(img);
+      const { uniforms, data } = def.gpu.setup(params, ctx, img.width, img.height);
+      const next = gpu.run(tex, { id: fx.type, frag: def.gpu.frag }, uniforms, data);
+      gpu.release(tex);
+      tex = next;
+      // Cache the end of a GPU run (intermediate GPU steps aren't read back just to be cached).
+      if (cache && i === last) {
+        settle();
+        cache.cache.set(keys[i], { img, note: notes[fx.id] }, img.data.length);
+      }
+      continue;
+    }
+    settle();
+    img = await def.run(cloneFrame(img), params, ctx);
+    if (cache) cache.cache.set(keys[i], { img, note: notes[fx.id] }, img.data.length);
   }
+  settle();
   return img;
 }
 

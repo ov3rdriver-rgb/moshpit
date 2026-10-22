@@ -50,7 +50,33 @@ export interface Drawable {
 }
 export type Canvas = Drawable & { readonly __canvas?: true };
 
+/** A frame living on the GPU (an opaque host handle). */
+export interface GpuImage {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Extra data a shader reads: a 1-row float texture (`data0`, `data1`…), texelFetch'd by index. */
+export interface GpuData {
+  width: number;
+  data: Float32Array;
+}
+
+/**
+ * The GPU a host offers (WebGL2 in workers). Shaders are GLSL ES 3.00 fragment bodies: they read the input with
+ * `at(x, y)` / `texelFetch(src, …)` (pixel rows top-down, as in a Frame) or `texture(src, uv)` (bilinear, repeat),
+ * get `size` (vec2) and `uniform`s, and write `o`.
+ */
+export interface Gpu {
+  upload(f: Frame): GpuImage;
+  download(img: GpuImage): Frame;
+  run(input: GpuImage, shader: { id: string; frag: string }, uniforms: Record<string, number | number[]>, data?: GpuData[]): GpuImage;
+  release(img: GpuImage): void;
+}
+
 export interface Raster {
+  /** Present when the host can run effects on the GPU. */
+  gpu?: Gpu;
   canvas(w: number, h: number): Canvas;
   ctx(c: Canvas): Ctx2D;
   /** Same semantics as putImageData onto a fresh canvas. */

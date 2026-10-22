@@ -1,4 +1,4 @@
-import type { EffectContext, Frame } from './types';
+import type { EffectContext, Frame, GpuData } from './types';
 
 type Common = { label: string; animatable: boolean; visibleWhen?: (p: Record<string, unknown>) => boolean };
 export type NumberParam = Common & { kind: 'number'; min: number; max: number; step: number; default: number };
@@ -52,6 +52,14 @@ export interface EffectDef<P extends ParamSchema = ParamSchema> {
   /** Temporal effects: the most frames back they ever read (hosts pre-decode video that far back). */
   maxHistory?: number;
   analysis?: string[];
+  /**
+   * Optional GPU version: a shader and the uniforms (and data rows) for one run. Used when the host has a GPU;
+   * results may differ slightly from `run` (owner's call: speed over cross-machine exactness).
+   */
+  gpu?: {
+    frag: string;
+    setup(p: Resolved<P>, ctx: EffectContext, width: number, height: number): { uniforms: Record<string, number | number[]>; data?: GpuData[] };
+  };
   /** The frame passed in is owned by the effect and may be mutated. */
   run(frame: Frame, params: Resolved<P>, ctx: EffectContext): Frame | Promise<Frame>;
 }

@@ -61,9 +61,9 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 - [x] Triggers can reseed, toggle an effect, load a recipe or resample. Sources: audio onsets, beats, bars and markers, plus a gate action. MIDI and OSC sources come with their inputs in M7.
 
 ## M5: GPU and performance
-- [ ] WebGL2 path for the GPU-suitable effects in the ARCHITECTURE.md split. Frames stay on the GPU between GPU effects.
-- [ ] Per-stage frame cache, plus a bench script reporting fps against the budgets in ARCHITECTURE.md.
-- [ ] Budgets met, or the gaps documented with profiles.
+- [x] WebGL2 path for the GPU-suitable effects in the ARCHITECTURE.md split. Frames stay on the GPU between GPU effects. Ported: RGB split, slice shift, mirror/kaleido, crush, grain/scanlines, plus Transform and Wave. Still on Canvas 2D: echo, base mixes and track compositing (they're draw calls, not per-pixel loops, and were never the bottleneck in the profiles).
+- [x] Per-stage frame cache, plus a bench script reporting fps against the budgets in ARCHITECTURE.md.
+- [x] Budgets met, or the gaps documented with profiles. All met on an RTX 3060 laptop; see the M5 CHANGELOG entry.
 
 ## M6: Vision upgrades
 - [ ] MediaPipe Face Landmarker (478-point mesh) as a tracker mesh source and as a face-glitch region.

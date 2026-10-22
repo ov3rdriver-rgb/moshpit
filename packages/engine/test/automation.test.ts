@@ -1,0 +1,141 @@
+import { describe, expect, test } from 'vitest';
+import { offscreenRaster } from '../host/offscreen';
+import {
+  applyAutomation, BASE_PARAMS, defaultLfo, followFeature, lfoValue, makeInstance, patternValue, renderComp, resolveParams,
+  type AutoClip, type Comp, type FeatureSampler, type Frame, type Pattern, type Timeline,
+} from '../src';
+
+const tempo = { bpm: 120, offset: 0, beatsPerBar: 4 };
+const ramp: Pattern = { id: 'p', length: 10, points: [{ t: 0, v: 0, shape: 'linear', tension: 0 }, { t: 10, v: 1, shape: 'linear', tension: 0 }] };
+
+function comp(chain = [makeInstance('rgb')], auto: AutoClip[] = []): Comp {
+  return {
+    id: 'c', name: 'c', fps: 10, frames: 40, longSide: 64, aspect: '1:1', background: 'transparent', seed: 1, finalChain: [], audio: [],
+    tracks: [{ id: 't', name: 't', blend: 'normal', opacity: 1, mute: false, solo: false, clips: [{ id: 'k', kind: 'mosh', start: 0, length: 40, sources: [{ media: 'm' }], base: resolveParams(BASE_PARAMS), chain }] }],
+    automation: [{ id: 'a', name: 'a', mute: false, clips: auto }],
+  };
+}
+
+describe('curves', () => {
+  test('linear, hold and curved segments', () => {
+    expect(patternValue(ramp, 5)).toBeCloseTo(0.5);
+    expect(patternValue(ramp, -3)).toBe(0);
+    expect(patternValue(ramp, 99)).toBe(1);
+    const hold = { ...ramp, points: [{ ...ramp.points[0], shape: 'hold' as const }, ramp.points[1]] };
+    expect(patternValue(hold, 9)).toBe(0);
+    const slowFast = { ...ramp, points: [{ ...ramp.points[0], shape: 'curve' as const, tension: 1 }, ramp.points[1]] };
+    expect(patternValue(slowFast, 5)).toBeLessThan(0.2);
+    const fastSlow = { ...ramp, points: [{ ...ramp.points[0], shape: 'curve' as const, tension: -1 }, ramp.points[1]] };
+    expect(patternValue(fastSlow, 5)).toBeGreaterThan(0.8);
+  });
+
+  test('a curve clip sets a param across its range, looping and offset', () => {
+    const fx = makeInstance('rgb');
+    const clip: AutoClip = { id: 'x', start: 10, length: 20, target: { effect: fx.id, param: 'rx' }, kind: 'curve', pattern: 'p', loop: true };
+    const c = comp([fx], [clip]);
+    const at = (f: number) => applyAutomation(c, f, { p: ramp }, tempo).tracks[0].clips[0].chain[0].params.rx;
+    expect(at(5)).toBe(fx.params.rx); // outside the clip: untouched
+    expect(at(10)).toBe(-120);
+    expect(at(15)).toBe(0);
+    expect(at(25)).toBe(0); // looped: 15 frames in = 5 into the 10-frame pattern
+    expect(applyAutomation(c, 5, { p: ramp }, tempo)).toBe(c); // nothing live: same object
+  });
+
+  test('enums step through options, bools switch at halfway, track opacity', () => {
+    const fx = makeInstance('pixelsort');
+    const c = comp([fx], [
+      { id: 'e', start: 0, length: 40, target: { effect: fx.id, param: 'key' }, kind: 'curve', pattern: 'p' },
+      { id: 'b', start: 0, length: 40, target: { effect: fx.id, param: 'rev' }, kind: 'curve', pattern: 'p' },
+      { id: 'o', start: 0, length: 40, target: { track: 't', prop: 'opacity' }, kind: 'curve', pattern: 'p' },
+    ]);
+    const r = (f: number) => applyAutomation(c, f, { p: ramp }, tempo);
+    expect([0, 3, 6, 9].map((f) => r(f).tracks[0].clips[0].chain[0].params.key)).toEqual(['brightness', 'hue', 'red', 'blue']);
+    expect([r(4), r(6)].map((x) => x.tracks[0].clips[0].chain[0].params.rev)).toEqual([false, true]);
+    expect(r(5).tracks[0].opacity).toBeCloseTo(0.5);
+  });
+});
+
+describe('audio-driven automation and musical seeds', () => {
+  // A beat every 0.5 s: the feature is 1 for 50 ms on each beat.
+  const sampler: FeatureSampler = {
+    sample: (_t, _f, s) => ((s + 1e-9) % 0.5 < 0.05 ? 1 : 0),
+    onsetCount: (_t, s) => Math.floor(s / 0.5 + 1e-9) + 1,
+  };
+
+  test('the follower rises on hits and falls with the release', () => {
+    const d = { track: 'a', feature: 'level' as const, amount: 1, attack: 5, release: 200, invert: false };
+    const onBeat = followFeature(sampler, d, 1.04), after = followFeature(sampler, d, 1.3), before = followFeature(sampler, d, 1.49);
+    expect(onBeat).toBeGreaterThan(0.8);
+    expect(after).toBeLessThan(onBeat);
+    expect(before).toBeLessThan(after);
+    expect(followFeature(sampler, { ...d, invert: true }, 1.04)).toBeCloseTo(1 - onBeat);
+  });
+
+  test('audio clips add to the curve (or the static value) and clamp', () => {
+    const fx = makeInstance('noise', { grain: 0.2 });
+    const drive = { track: 'a', feature: 'onsets' as const, amount: 0.5, attack: 1, release: 100, invert: false };
+    const c = comp([fx], [{ id: 'au', start: 0, length: 40, target: { effect: fx.id, param: 'grain' }, kind: 'audio', audio: drive }]);
+    const grain = (f: number, x = c) => applyAutomation(x, f, {}, tempo, sampler).tracks[0].clips[0].chain[0].params.grain as number;
+    expect(grain(10)).toBeGreaterThan(0.6); // on a beat (1.0 s): 0.2 + ~0.5
+    expect(grain(13)).toBeLessThan(0.3);
+    const big = comp([fx], [{ id: 'au', start: 0, length: 40, target: { effect: fx.id, param: 'grain' }, kind: 'audio', audio: { ...drive, amount: 5 } }]);
+    expect(grain(10, big)).toBe(1); // clamped
+  });
+
+  test('every beat, every bar and onset seed modes resolve to indices', () => {
+    const fx = { ...makeInstance('noise'), seedMode: { kind: 'everyBeat' as const } };
+    const bar = { ...makeInstance('rgb'), seedMode: { kind: 'everyBar' as const } };
+    const ons = { ...makeInstance('crush'), seedMode: { kind: 'onset' as const, track: 'a' } };
+    const c = comp([fx, bar, ons]);
+    const idx = (f: number) => applyAutomation(c, f, {}, tempo, sampler).tracks[0].clips[0].chain.map((x) => (x.seedMode as { i: number }).i);
+    // 120 BPM: a beat every 5 frames at 10 fps, a bar every 20. The sampler's first onset is at 0 s.
+    expect(idx(0)).toEqual([1, 1, 2]);
+    expect(idx(4)).toEqual([1, 1, 2]);
+    expect(idx(5)).toEqual([2, 1, 3]);
+    expect(idx(20)).toEqual([5, 2, 6]);
+  });
+
+  test('renderComp applies automation: the picture changes along a curve', async () => {
+    const img: Frame = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 7) % 255)) };
+    const fx = makeInstance('rgb');
+    const c = comp([fx], [{ id: 'x', start: 0, length: 40, target: { effect: fx.id, param: 'rx' }, kind: 'curve', pattern: 'p' }]);
+    const t: Timeline = { media: [{ id: 'm', name: 'm', hash: 'm', width: 64, height: 64, origin: 'file' }], comps: [c], tempo, markers: [], patterns: { p: ramp } };
+    const r = (f: number) => renderComp(t, 'c', f, offscreenRaster, { image: async () => img, video: () => undefined }).then((o) => o.frame.data);
+    expect(await r(0)).not.toEqual(await r(9));
+    expect(await r(9)).toEqual(await r(9));
+  });
+});
+
+describe('LFO animators', () => {
+  const t = (local: number, length = 40) => ({ local, length, fps: 10, frame: local, tempo });
+
+  test('shapes and the sweep', () => {
+    const l = { ...defaultLfo(), shape: 'triangle' as const, min: 0.2, max: 0.6 };
+    expect(lfoValue(l, t(0), 'k')).toBeCloseTo(0.2);
+    expect(lfoValue(l, t(20), 'k')).toBeCloseTo(0.6);
+    expect(lfoValue({ ...l, shape: 'sine', rate: 2 }, t(10), 'k')).toBeCloseTo(0.6);
+    expect(lfoValue({ ...l, shape: 'saw', sync: 'second', rate: 1 }, t(5), 'k')).toBeCloseTo(0.4);
+    // 120 bpm at 10 fps: a beat is 5 frames.
+    expect(lfoValue({ ...l, shape: 'square', sync: 'beat' }, t(3), 'k')).toBeCloseTo(0.6);
+    expect(lfoValue({ ...l, from: 0.5 }, t(10), 'k')).toBeNull();
+  });
+
+  test('random shapes are deterministic, and chance holds values', () => {
+    const l = { ...defaultLfo(), shape: 'random' as const };
+    expect(lfoValue(l, t(7), 'k')).toBe(lfoValue(l, t(7), 'k'));
+    expect(lfoValue(l, t(7), 'k')).not.toBe(lfoValue(l, t(7), 'other'));
+    const rare = { ...l, chance: 0.1 }, vals = new Set(Array.from({ length: 40 }, (_, i) => lfoValue(rare, t(i), 'k')));
+    expect(vals.size).toBeLessThan(15);
+  });
+
+  test('an LFO drives an effect param; a curve clip wins over it', () => {
+    const fx = makeInstance('rgb');
+    fx.anim = { rx: { ...defaultLfo(), shape: 'saw' } };
+    const at = (c: Comp, f: number) => applyAutomation(c, f, { p: ramp }, tempo).tracks[0].clips[0].chain[0].params.rx;
+    const plain = comp([fx]);
+    expect(at(plain, 0)).toBe(-120);
+    expect(at(plain, 20)).toBe(0);
+    const curve: AutoClip = { id: 'x', start: 0, length: 40, target: { effect: fx.id, param: 'rx' }, kind: 'curve', pattern: 'p' };
+    expect(at(comp([fx], [curve]), 20)).toBe(120);
+  });
+});

@@ -18,6 +18,7 @@ export function MediaBin() {
   const compId = useApp((s) => currentComp(s).id);
   const strips = useApp((s) => s.strips);
   const [over, setOver] = useState(false);
+  const sel = useApp((s) => (s.binSel ? ('media' in s.binSel ? s.binSel.media : s.binSel.comp) : null));
   // Clips using an item: picture clips (as a source) and audio clips.
   const uses = (id: string) =>
     project.comps.reduce(
@@ -44,7 +45,9 @@ export function MediaBin() {
           const ok = isAvailable(m);
           return (
             <div
-              key={m.id} className={'bitem' + (ok ? '' : ' missing')} data-media={m.id} draggable={ok} title={`${m.name} · double-click to place at the playhead`}
+              key={m.id} className={'bitem' + (ok ? '' : ' missing') + (sel === m.id ? ' sel' : '')} data-media={m.id} draggable={ok}
+              title={`${m.name} · click to select for F9–F12 edits, double-click to place at the playhead, or drag onto a track`}
+              onClick={() => store.setState({ binSel: { media: m.id } })}
               onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ media: m.id })); e.dataTransfer.effectAllowed = 'copy'; }}
               onDoubleClick={() => ok && placeAtPlayhead({ media: m.id })}
             >
@@ -70,7 +73,8 @@ export function MediaBin() {
           const loops = compDependsOn(project, c.id, compId);
           return (
             <div
-              key={c.id} className={'bitem comp' + (loops ? ' missing' : '')} data-comp={c.id} draggable={!loops}
+              key={c.id} className={'bitem comp' + (loops ? ' missing' : '') + (sel === c.id ? ' sel' : '')} data-comp={c.id} draggable={!loops}
+              onClick={() => !loops && store.setState({ binSel: { comp: c.id } })}
               title={loops ? `${c.name} contains this comp` : `${c.name} · double-click to place at the playhead`}
               onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ comp: c.id })); e.dataTransfer.effectAllowed = 'copy'; }}
               onDoubleClick={() => (loops ? setStatus(`${c.name} contains this comp.`, 'err') : placeAtPlayhead({ comp: c.id }))}

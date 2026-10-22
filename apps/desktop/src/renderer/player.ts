@@ -1,5 +1,5 @@
 // Playback: renders frames ahead across the worker pool and shows each at its time, dropping late ones.
-import { buildRequest, draw, pool, previewLong, scheduleRender, setStatus } from './controller';
+import { buildRequest, draw, pool, previewFrames, previewLong, scheduleRender, setStatus } from './controller';
 import type { RenderOutput } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
@@ -16,6 +16,8 @@ let feeds: FeedSet | null = null;
 let epoch = 0;
 /** The frame due on screen at the last tick: renders for earlier frames are skipped. */
 let due = 0;
+/** Playback rate: 1 is normal; L doubles it, J plays backwards (negative). */
+let speed = 1;
 /** Playback counters, for the debug hook. */
 export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0 };
 (globalThis as unknown as { __moshpitPlayer?: () => unknown }).__moshpitPlayer = () => ({ ...stats, queued: pool.queued, epoch, due });
@@ -35,7 +37,8 @@ function request(frame: number) {
   let t1 = 0;
   stats.requested++;
   // Playback reads each video through a buffered sequential stream.
-  buildRequest(s.project, comp.id, frame, previewLong(comp), false, (n) => f.get(n))
+  // Backwards, video can't stream sequentially: decode single frames instead.
+  buildRequest(s.project, comp.id, frame, previewLong(comp), false, speed < 0 ? previewFrames : (n) => f.get(n))
     .then((req) => {
       // A new play, or a frame that fell due while its video was decoding, isn't worth rendering.
       if (mine !== epoch || frame < due) throw new StaleRender();
@@ -62,59 +65,82 @@ function request(frame: number) {
 function tick(now: number) {
   const s = store.getState();
   if (!s.playing) return;
-  const { fps } = currentComp(s), r = playRange(s);
-  // While audio plays, its clock leads (so picture follows sound); otherwise the frame clock does.
-  const at = audioTime();
-  let target = at !== null ? Math.floor(at * fps) : f0 + Math.floor(((now - t0) * fps) / 1000);
-  if (target >= r.out) {
-    // Loop: restart the clock (and the audio) at the loop start.
-    f0 = r.in;
+  const { fps } = currentComp(s), r = playRange(s), back = speed < 0;
+  // At normal speed with audio, the audio clock leads (picture follows sound); otherwise the frame clock does.
+  const at = speed === 1 ? audioTime() : null;
+  let target = at !== null ? Math.floor(at * fps) : f0 + Math.floor(((now - t0) * fps * speed) / 1000);
+  if (back ? target < r.in : target >= r.out) {
+    // Loop: restart the clock at the loop's start (or its end, playing backwards).
+    f0 = back ? r.out - 1 : r.in;
     t0 = now;
-    target = r.in;
-    shown = r.in - 1;
+    target = f0;
+    shown = back ? r.out : r.in - 1;
     renders.clear();
     pool.cancel('play');
-    void startAudio(currentComp(s), clockSeconds, r.out / fps);
+    if (speed === 1) void startAudio(currentComp(s), clockSeconds, r.out / fps);
   }
-  due = target;
+  if (!back) target = Math.max(r.in, target);
+  due = back ? -Infinity : target;
   // Frames already due but not started are too late to show: drop them so the queue never backs up.
-  pool.cancel('play', (tag) => tag !== undefined && tag < target);
-  // Keep the pool busy with the next frames, in order (video streams read sequentially).
-  for (let f = target; f < Math.min(r.out, target + pool.size + 2); f++) if (!renders.has(f)) request(f);
-  // Show the newest finished frame due by now; anything skipped over counts as dropped.
-  let best = -1;
-  for (const [f, slot] of renders) if (f <= target && f > shown && slot.done && f > best) best = f;
-  if (best >= 0) {
+  pool.cancel('play', (tag) => tag !== undefined && (back ? tag > target : tag < target));
+  // Keep the pool busy with the next frames in the playing direction.
+  const ahead = pool.size + 2;
+  for (let i = 0; i < ahead; i++) {
+    const f = target + (back ? -i : i);
+    if (f >= r.in && f < r.out && !renders.has(f)) request(f);
+  }
+  // Show the finished frame nearest to now in the playing direction; anything skipped counts as dropped.
+  let best: number | null = null;
+  for (const [f, slot] of renders) {
+    if (!slot.done) continue;
+    const due = back ? f >= target && f < shown : f <= target && f > shown;
+    if (due && (best === null || (back ? f < best : f > best))) best = f;
+  }
+  if (best !== null) {
     draw(renders.get(best)!.done!);
-    store.setState({ frame: best, dropped: s.dropped + Math.max(0, best - shown - 1) });
+    store.setState({ frame: best, dropped: s.dropped + Math.max(0, Math.abs(best - shown) - 1) });
     shown = best;
   }
-  for (const f of renders.keys()) if (f < Math.min(shown, target)) renders.delete(f);
+  for (const f of renders.keys()) if (back ? f > Math.max(shown, target) : f < Math.min(shown, target)) renders.delete(f);
   raf = requestAnimationFrame(tick);
+}
+
+/**
+ * J/K/L shuttle, as in editors: L plays forward (again: 2×, 4×, 8×), J plays backward (again: faster),
+ * K stops. Audio plays at 1× forward only.
+ */
+export function shuttle(dir: -1 | 0 | 1) {
+  const s = store.getState();
+  if (dir === 0) return pause();
+  const playing = s.playing;
+  const next = playing && Math.sign(speed) === dir ? Math.max(-8, Math.min(8, speed * 2)) : dir;
+  if (playing) pause();
+  play(next);
 }
 
 /** Comp time (seconds) by the frame timer: where audio should join when it starts or restarts. */
 function clockSeconds() {
   const fps = currentComp(store.getState()).fps;
-  return (f0 + ((performance.now() - t0) * fps) / 1000) / fps;
+  return (f0 + ((performance.now() - t0) * fps * speed) / 1000) / fps;
 }
 
-export function play() {
+export function play(rate = 1) {
   const s = store.getState();
   if (s.playing || currentComp(s).frames <= 1) return;
   const r = playRange(s);
-  f0 = s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
+  speed = rate;
+  f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
-  shown = f0 - 1;
+  shown = rate < 0 ? f0 + 1 : f0 - 1;
   due = f0;
   renders.clear();
   epoch++;
   pool.cancel('play');
   feeds = new FeedSet(true);
   store.setState({ playing: true, dropped: 0, frame: f0 });
-  setStatus('Playing');
+  setStatus(rate === 1 ? 'Playing' : `Playing ${rate > 0 ? '' : 'backwards '}${Math.abs(rate)}×`);
   const comp = currentComp(s);
-  void startAudio(comp, clockSeconds, r.out / comp.fps);
+  if (rate === 1) void startAudio(comp, clockSeconds, r.out / comp.fps);
   raf = requestAnimationFrame(tick);
 }
 

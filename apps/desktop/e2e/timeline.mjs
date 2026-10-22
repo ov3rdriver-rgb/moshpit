@@ -65,6 +65,26 @@ try {
     assert.ok(Math.abs((await monX()) - x0) < 2, `monitor moved when zooming to 2^${z}`);
   }
 
+  // Resizing: the splitter above the transport sizes the track area; a track's grip sizes that track.
+  const scrollH = async () => (await page.locator('.tlscroll').boundingBox()).height;
+  const h0 = await scrollH();
+  const sb = await page.locator('.splitter').boundingBox();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2 - 100, { steps: 5 });
+  await page.mouse.up();
+  assert.ok(Math.abs((await scrollH()) - h0 - 100) < 3, `track area grew by 100: ${h0} -> ${await scrollH()}`);
+  const row = page.locator('.trow:not(.ruler-row)').first(), r0 = (await row.boundingBox()).height;
+  const gb = await row.locator('.rowgrip').boundingBox();
+  await page.mouse.move(gb.x + 10, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + 10, gb.y + gb.height / 2 + 30, { steps: 5 });
+  await page.mouse.up();
+  assert.ok(Math.abs((await row.boundingBox()).height - r0 - 30) < 2, 'track grew by 30');
+  await row.locator('.rowgrip').dblclick();
+  assert.ok(Math.abs((await row.boundingBox()).height - r0) < 2, 'double-click resets the track');
+  await page.locator('.splitter').dblclick();
+
   // Monitor view: wheel zooms, middle-drag pans, the badge resets.
   const mb = await page.locator('.mon').boundingBox();
   await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
@@ -188,6 +208,8 @@ try {
   assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBefore + 1, 'break apart adds a track per extra source');
   await menu(app, 'undo');
   await menu(app, 'undo');
+  // Menu commands arrive asynchronously: wait for both undos to land.
+  await page.waitForFunction((n) => window.__moshpitState().project.comps[0].tracks[1]?.clips.length === 2 && window.__moshpitState().project.comps[0].tracks.length === n, tracksBefore);
   assert.equal((await clipsOf(page))[1].length, 2, 'undo restores the split clips');
   await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
   await page.keyboard.press('Control+C');
@@ -234,7 +256,7 @@ try {
   await menu(app, 'save');
   await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
   const file = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
-  assert.equal(file.version, 5);
+  assert.equal(file.version, 6);
   saved = { comps: file.comps.length, tracks: file.comps[0].tracks.length, markers: file.markers.length, blend: file.comps[0].tracks.find((t) => t.clips.length && t.blend === 'difference')?.blend };
   assert.ok((await readdir(join(dir, 'Untitled.media'))).some((f) => f.endsWith('.mov')), 'resampled video copied next to the project');
 } finally {

@@ -66,3 +66,33 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - **Analysis** per file, cached: level, 8 frequency bands, spectral flux, onsets and tempo. **Detect** sets BPM and offset from the selected (or first) audio clip. The data is ready for audio-driven automation in M4b.
 - **Fixed:** projects with audio files tried to decode them as images for rendering. The bin's usage count now includes audio clips.
 - **Tests:** media 14 (tempo and onsets on a click track, FLAC playback copy, two-stem mixdown), project 23 (audio commands, v4 migration). The new audio e2e test checks two stems on two tracks, waveforms, Detect (128 BPM), playback on the audio clock, mute, an H.264 export (kick present, muted hats 42 dB down), and save/reopen. All four e2e suites pass.
+
+## M4b: Automation clips (2026-10-22)
+- **Automate anything by right-clicking a slider, dropdown or checkbox:** "Automate with a curve" or "Automate from audio". The new clip lands on its own automation track, spanning the loop, the setting's clip or the whole comp.
+- **Curve clips (FL Studio style):** drawn as their curve on the timeline. Double-click to open the curve editor: click to add a point, drag to move (snaps to quarter beats), double-click to delete. Points have linear, curve (with tension) or hold segments.
+  - **Presets:** flat, ramps, sine, triangle, square, saw and random steps, cycling every 1/4 beat up to 4 bars, or once over the clip.
+  - **Linked copies** share one curve; **Make unique** splits one off.
+  - Clips move, trim (the curve stays in place), split, copy and delete like any clip.
+- **Audio clips** follow an audio track's level, onsets, spectral flux or one of 8 bands, with amount (±), attack, release and invert. Several clips on one setting add up and clamp.
+- **Automated settings are marked** in the rack and show their value at the playhead. The **Comp tab lists every automation routing**.
+- **Seed modes** gain "every beat", "every bar" and "on onset".
+- **Automation renders everywhere:** preview, playback, nested comps and exports. Workers receive the audio analysis they need.
+- **Resizable layout:** a drag bar above the transport sizes the track area against the monitor, and each track (picture, automation or audio) resizes from the bottom edge of its header. Double-click either to reset. Sizes are remembered between sessions.
+- **Fixed during the work:** a selector that returned a new array on each read sent React into an update loop, and selecting an automation clip hid the effect chain.
+- **Tests:** engine 86 (curves, looping, enums and bools, followers, clamping, beat and onset seeds, a render that follows a curve), project 27 (automation commands, linked patterns, comp duplicates re-targeting automation, v5 migration). The new automation e2e test covers right-click automate, the curve editor (add and delete points, a preset), the live value going from -120 to 116 with the render changing, a linked copy, onset-driven grain (0.37 on a beat vs 0.14 between beats), every-beat seeds, the mod list, and save/reopen. All five e2e suites pass.
+
+## Editing tools, Resolve style (2026-10-22)
+
+- Timeline tools: Selection (A), Trim (T) and Blade (B). With Trim, edges ripple-trim (later clips follow), Alt+edge rolls the edit point, the top half slips and the bottom half slides between neighbours.
+- New commands: `clip.rippleTrim`, `clip.roll`, `clip.slide`, `clips.nudge`, `clip.set` (enable/disable, colour) and `clip.replace`. Tracks can be locked.
+- Keys: J/K/L shuttle (L/J again doubles up to 8×, reverse plays without audio), `,`/`.` nudge (Shift ×5), Up/Down edit points, Y select forward (Alt: all tracks), D enable/disable, Shift+Z fit, F9 insert, F10 overwrite, F11 replace, F12 place on top, Shift+F12 append from the selected bin item.
+- Right-click clip menu: split, copy, duplicate, enable, delete, ripple delete, mosh/break apart, combine, and 16 clip colours. Context menus stay inside the window.
+- Tests: editing unit tests in `packages/project` and a new `e2e/editing.mjs`.
+- Info view (bottom left, as in Ableton): explains whatever the pointer is over, using its tooltip text ("Name: what it does" shows as a heading and a description). Press ? or click its header to show or hide it; the choice is remembered.
+
+## Animating stills (2026-10-22)
+
+- LFO animators, modelled on how Mosh Pro behaves (notes in docs/reference/mosh-pro-animation.md). Every animatable setting has a ∿ button. It adds an animator with a shape (sine, triangle, saw, ramp down, square, step, noise, random), a speed per clip, beat, bar or second, a min/max sweep, phase, chance and a from/to window. New `param.animate` command.
+- New effects: Transform (move, zoom, rotate, wrap) and Wave (sine displacement) to make stills move, plus two temporal effects. Feedback lays the last output, zoomed, turned and drifted, over each frame. Datamosh bleed drags the previous output along the new frame's block-matched motion, with a refresh chance.
+- Temporal effects read earlier frames through `ctx.history`, which re-renders the clip (or the comp, for a final chain) at those frames, memoised per render. Video frames that far back are decoded automatically.
+- Tests: LFO and temporal engine tests (determinism, history, video needs), `param.animate` project tests, and `e2e/animate.mjs`.

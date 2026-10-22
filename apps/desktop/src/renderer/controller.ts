@@ -5,7 +5,7 @@ import {
 import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
 import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
-import { prepareAudio } from './audio';
+import { audioData, prepareAudio } from './audio';
 import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerAudio, registerMedia, registerVideo } from './media';
 import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
@@ -64,8 +64,14 @@ export async function buildRequest(
     }),
   );
   const images = p.media.filter((m) => !m.video && !m.audio && isAvailable(m)).map((m) => m.hash);
+  // Audio analyses, when any comp has automation or musical seeds that read them.
+  const analyses = p.comps.some((c) => c.automation.length || c.audio.length)
+    ? p.media.filter((m) => (m.audio || m.video?.hasAudio) && audioData(m.hash)).map((m) => m.hash)
+    : [];
+  for (const h of analyses) if (!pool.hasAnalysis(h)) pool.addAnalysis(h, audioData(h)!.analysis);
   return {
-    timeline: { media: p.media, comps: p.comps, tempo: p.tempo, markers: p.markers },
+    timeline: { media: p.media, comps: p.comps, tempo: p.tempo, markers: p.markers, patterns: p.patterns },
+    analyses,
     comp: compId, frame, longSide, sourceCap: Math.max(WORK_CAP, longSide), images, videos, flatten: true, png,
   };
 }

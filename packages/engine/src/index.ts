@@ -8,3 +8,5 @@ export * from './model';
 export * from './pipeline';
 export * from './timeline';
 export * from './help';
+export * from './automation';
+export * from './lfo';

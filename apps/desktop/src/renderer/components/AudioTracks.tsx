@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { audioData } from '../audio';
 import { addBrowserFiles, placeAudio, setStatus, tryRun } from '../controller';
 import { BIN_MIME } from '../names';
+import { RowGrip, useTrackH } from './Resize';
 import { actions, currentComp, store, useApp } from '../store';
 
 const EDGE = 6;
@@ -50,7 +51,7 @@ type Drag = { kind: 'move' | 'start' | 'end' | 'slip'; clip: AudioClip; base: Pr
 
 function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: AudioTrack; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
-  const rowH = useApp((s) => s.rowH);
+  const rowH = useTrackH(track.id);
   const selected = useApp((s) => s.audioClipId === clip.id);
   const name = useApp((s) => s.project.media.find((m) => m.id === clip.media)?.name ?? 'missing');
   const drag = useRef<Drag | null>(null);
@@ -105,7 +106,7 @@ const dB = (g: number) => (g <= 0 ? '-∞' : `${(20 * Math.log10(g)).toFixed(1)}
 function AudioRow({ track, head, rowsRef }: { track: AudioTrack; head: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
-  const rowH = useApp((s) => s.rowH);
+  const rowH = useTrackH(track.id);
   const [over, setOver] = useState(false);
   return (
     <div className={'trow audio' + (track.mute ? ' muted' : '')} style={{ height: rowH }}>
@@ -115,6 +116,7 @@ function AudioRow({ track, head, rowsRef }: { track: AudioTrack; head: number; r
           onChange={(e) => tryRun('audio.setTrack', { track: track.id, name: e.target.value }, `aname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
+        <RowGrip id={track.id} />
         <div className="tctl">
           <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute this audio track" onClick={() => tryRun('audio.setTrack', { track: track.id, mute: !track.mute })}>M</button>
           <button type="button" className={'tb' + (track.solo ? ' on' : '')} aria-pressed={track.solo} title="Solo: hear only soloed audio tracks" onClick={() => tryRun('audio.setTrack', { track: track.id, solo: !track.solo })}>S</button>

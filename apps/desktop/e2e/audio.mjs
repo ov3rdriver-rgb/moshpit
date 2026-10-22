@@ -52,11 +52,16 @@ try {
   await page.click('[role="tab"] >> text=Media');
   const items = page.locator('.bitem[data-media]');
   const names = await items.allTextContents();
-  await items.nth(names.findIndex((n) => n.includes('kick'))).dragTo(lanes.nth(0), { targetPosition: { x: 1, y: 10 } });
-  // The first drop resizes the comp (and the timeline): let it settle before the second.
-  await page.waitForFunction(() => document.querySelectorAll('.aclip').length === 1);
-  await items.nth(names.findIndex((n) => n.includes('hats'))).dragTo(lanes.nth(1), { targetPosition: { x: 1, y: 10 } });
-  await page.waitForFunction(() => document.querySelectorAll('.aclip').length === 2);
+  // Playwright's synthetic HTML5 drag occasionally misses while the bin re-renders, so retry a drop that didn't land.
+  const dropOn = async (name, lane, count) => {
+    for (let i = 0; i < 3 && (await page.locator('.aclip').count()) < count; i++) {
+      await items.nth(names.findIndex((n) => n.includes(name))).dragTo(lanes.nth(lane), { targetPosition: { x: 1, y: 10 } });
+      await page.waitForTimeout(300);
+    }
+    await page.waitForFunction((n) => document.querySelectorAll('.aclip').length === n, count);
+  };
+  await dropOn('kick', 0, 1);
+  await dropOn('hats', 1, 2);
   // A still comp takes the first audio's length (6 s at 30 fps).
   assert.equal(await state(page, (s) => s.project.comps[0].frames), 180);
   // Waveforms are drawn.
@@ -115,7 +120,7 @@ try {
   await menu(app, 'save');
   await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
   const file = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
-  assert.equal(file.version, 5);
+  assert.equal(file.version, 6);
   assert.equal(file.comps[0].audio.length, 2);
 } finally {
   await app.close();

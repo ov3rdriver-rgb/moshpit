@@ -49,12 +49,14 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 - [x] Offline analysis per audio file (level, 8 bands, flux, onsets, tempo), cached; Detect sets BPM and offset.
 
 ### M4b: Automation clips
-- [ ] Automation clips (FL Studio style) on automation tracks, targeting any animatable param: curve editor (linear, hold, curved with tension), beat-snapped points, tempo-synced presets, linked copies. (Covers "keyframes on any animatable param".)
-- [ ] Audio-driven automation clips from the M4a analysis (level, band, onsets) with gain, attack, release and invert. Several clips on one param add, then clamp. A mod list shows every routing.
-- [ ] Right-click any slider to create an automation clip; automated sliders are marked and show their live value.
-- [ ] Seed modes: every beat or bar, and on onset.
+- [x] Automation clips (FL Studio style) on automation tracks, targeting any animatable param: curve editor (linear, hold, curved with tension), beat-snapped points, tempo-synced presets, linked copies. (Covers "keyframes on any animatable param".)
+- [x] Audio-driven automation clips from the M4a analysis (level, band, onsets) with gain, attack, release and invert. Several clips on one param add, then clamp. A mod list shows every routing.
+- [x] Right-click any slider to create an automation clip; automated sliders are marked and show their live value.
+- [x] Seed modes: every beat or bar, and on onset.
 
 ### M4c: Temporal effects and triggers
+- [x] LFO animators on every animatable setting (the wave button), as in Mosh Pro, so stills animate. Added ahead of M4c on request; see DECISIONS.
+- [x] Temporal plumbing (`ctx.history`), Feedback and Datamosh bleed (block-matched motion carrying the previous output), plus Transform and Wave to make stills move.
 - [ ] Temporal effects: datamosh "simulated" with optical flow and previous-frame feedback; echo frame-buffer feedback; tracker persistent IDs and trails.
 - [ ] Triggers can reseed, toggle an effect, load a recipe or resample.
 

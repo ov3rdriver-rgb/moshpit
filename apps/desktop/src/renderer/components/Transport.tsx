@@ -18,7 +18,7 @@ export function Transport() {
   return (
     <div className="transport">
       <div className="ctl">
-        <button type="button" className="btn" id="play" onClick={playing ? pause : play} title="Play / pause (Space)">{playing ? 'Pause' : 'Play'}</button>
+        <button type="button" className="btn" id="play" onClick={() => (playing ? pause() : play())} title="Play / pause (Space). J, K, L shuttle: backwards, stop, forwards (press again for faster)">{playing ? 'Pause' : 'Play'}</button>
         <button type="button" className="btn mini" aria-label="Previous frame" title="Previous frame (←, Shift for 10)" onClick={() => step(-1)}>◀</button>
         <button type="button" className="btn mini" aria-label="Next frame" title="Next frame (→, Shift for 10)" onClick={() => step(1)}>▶</button>
         <span className="tc" id="timecode">

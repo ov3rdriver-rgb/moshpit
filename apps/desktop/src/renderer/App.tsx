@@ -1,6 +1,10 @@
+import { InfoView } from './components/InfoView';
 import { RECIPES } from '@moshpit/engine';
 import { useEffect } from 'react';
 import type { MenuCommand } from '../shared/api';
+import { ParamMenu } from './components/AutoPanel';
+import { ClipMenu } from './components/ClipMenu';
+import { appendFromBin, editFromBin, jumpEdit, nudge, placeOnTop, replaceFromBin, selectForward, toggleEnabled, zoomToFit } from './edits';
 import { Rack } from './components/Rack';
 import { Stage } from './components/Stage';
 import {
@@ -22,7 +26,7 @@ import {
 } from './controller';
 import { addMarker, combineSelected, copySelected, deleteSelectedClip, duplicateSelected, pasteClip, splitAtPlayhead } from './components/Timeline';
 import { EXPORT_FORMATS, queueExport } from './exporter';
-import { seek, setLoop, step, togglePlay } from './player';
+import { seek, setLoop, shuttle, step, togglePlay } from './player';
 import { actions, currentComp, store, useApp, type ExportFormatId } from './store';
 
 const ASPECTS = ['first image', '1:1', '4:5', '16:9', '9:16'];
@@ -234,6 +238,10 @@ export function App() {
         setStatus('Colour pick cancelled');
         return;
       }
+      if (e.key === 'Escape' && store.getState().editingCurve) {
+        store.setState({ editingCurve: null });
+        return;
+      }
       if (e.key === 'Escape' && store.getState().variations) {
         store.setState({ variations: false });
         return;
@@ -258,7 +266,21 @@ export function App() {
         deleteSelectedClip(true);
         return;
       }
+      // Function keys: edits from the selected bin item.
+      const fn: Record<string, () => void> = {
+        F9: () => editFromBin('insert'), F10: () => editFromBin('overwrite'), F11: replaceFromBin, F12: e.shiftKey ? appendFromBin : placeOnTop,
+      };
+      if (fn[e.key]) {
+        e.preventDefault();
+        fn[e.key]();
+        return;
+      }
+      if (e.altKey && (e.key === 'y' || e.key === 'Y')) {
+        selectForward(true);
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
       if (e.key === 'r' || e.key === 'R') reseed();
       else if (e.key === 's' || e.key === 'S') resample();
       else if (e.key === ' ') {
@@ -277,6 +299,25 @@ export function App() {
         store.setState({ snap: order[(order.indexOf(s) + 1) % order.length] });
         setStatus('Snap: ' + store.getState().snap);
       } else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelectedClip(e.shiftKey);
+      else if (e.key === 'End') seek(currentComp(store.getState()).frames - 1);
+      // Editor keys (as in DaVinci Resolve).
+      else if (k === 'a') store.setState({ tool: 'select' });
+      else if (k === 't') store.setState({ tool: 'trim' });
+      else if (k === 'b') store.setState({ tool: 'blade' });
+      else if (k === 'j') shuttle(-1);
+      else if (k === 'k') shuttle(0);
+      else if (k === 'l') shuttle(1);
+      else if (e.key === ',' || e.key === '<') nudge(e.shiftKey ? -5 : -1);
+      else if (e.key === '.' || e.key === '>') nudge(e.shiftKey ? 5 : 1);
+      else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        jumpEdit(-1);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        jumpEdit(1);
+      } else if (k === 'y') selectForward(false);
+      else if (k === 'd') toggleEnabled();
+      else if (e.key === 'Z' && e.shiftKey) zoomToFit();
     };
     // Copy and paste: images from the system clipboard import; otherwise a copied clip pastes at the playhead.
     const onCopy = (e: ClipboardEvent) => {
@@ -313,8 +354,13 @@ export function App() {
     <div className="app">
       <TopBar />
       <div className="main">
-        <Rack />
+        <div className="side">
+          <Rack />
+          <InfoView />
+        </div>
         <Stage />
+        <ParamMenu />
+        <ClipMenu />
       </div>
     </div>
   );

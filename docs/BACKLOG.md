@@ -12,6 +12,8 @@ Small quality-of-life items and bugs noticed while using the app. Quick fixes ar
 - Playback froze when a clip ran past the end of its video (held last frame); playback also never cancelled late renders.
 - Clip model rework (M3.1): media vs mosh clips, media bin, combine/break apart, copy/paste, ripple, insert.
 
+- Resizable timeline area (splitter above the transport) and per-track heights.
+
 ## Open
 - Long-session soak test: play, scrub and edit for 30+ minutes and watch frame rate. During debugging a dev window slowed to ~1 fps after many reloads (fresh instance fine); unclear if real.
 - Monitor zoom magnifies the preview render; re-render at a higher resolution when zoomed in past 100%.

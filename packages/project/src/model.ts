@@ -25,7 +25,7 @@ export const newTrack = (name: string, clips: Clip[] = []): Track => ({
 
 export const newComp = (name: string, over: Partial<Comp> = {}): Comp => ({
   id: uid('comp'), name, fps: 30, frames: 1, longSide: 1024, aspect: 'first image', background: 'transparent', seed: 4417,
-  tracks: [newTrack('Track 1')], finalChain: [], audio: [], ...over,
+  tracks: [newTrack('Track 1')], finalChain: [], audio: [], automation: [], ...over,
 });
 
 /** A new project: one still comp with one clip running the prototype's default chain over `sources`. */
@@ -33,7 +33,7 @@ export function newProject(media: MediaItem[] = []): Project {
   const s = applyRecipe(defaultStill(), 'Classic mosh');
   const clip = { ...newClip(0, 1, media.map((m) => ({ media: m.id }))), base: s.clip.base, chain: s.clip.chain };
   const comp = newComp('Main', { seed: s.seed, longSide: s.longSide, aspect: s.aspect, background: s.background, tracks: [newTrack('Track 1', [clip])] });
-  return { media, comps: [comp], tempo: { ...DEFAULT_TEMPO }, markers: [], mainComp: comp.id };
+  return { media, comps: [comp], tempo: { ...DEFAULT_TEMPO }, markers: [], patterns: {}, mainComp: comp.id };
 }
 
 // ---------- lookups ----------

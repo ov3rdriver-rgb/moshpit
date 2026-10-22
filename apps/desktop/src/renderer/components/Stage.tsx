@@ -3,6 +3,8 @@ import { currentComp, store, useApp } from '../store';
 import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryRun } from '../controller';
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
+import { CurveEditor } from './CurveEditor';
+import { Splitter } from './Resize';
 import { Timeline } from './Timeline';
 import { Transport } from './Transport';
 
@@ -214,10 +216,12 @@ export function Stage() {
           {dims} <ViewBadge />
         </span>
       </div>
+      <Splitter />
       <Transport />
       <Timeline />
       <Jobs />
       {variations && <Variations />}
+      <CurveEditor />
     </div>
   );
 }

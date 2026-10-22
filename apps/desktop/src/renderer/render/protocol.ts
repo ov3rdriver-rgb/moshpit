@@ -1,4 +1,4 @@
-import type { Timeline } from '@moshpit/engine';
+import type { FeatureData, Timeline } from '@moshpit/engine';
 
 export interface RawFrame {
   width: number;
@@ -17,6 +17,8 @@ export interface RenderRequest {
   sourceCap: number;
   /** Image media hashes the render may read; the pool makes sure each worker has their bytes. */
   images: string[];
+  /** Audio analysis hashes the render's automation reads; the pool makes sure each worker has them. */
+  analyses: string[];
   /** Decoded video frames by engine `videoKey`, as `framesNeeded` listed them. */
   videos: Record<string, RawFrame>;
   /** Composite over the comp's background (what the monitor and exports show). */
@@ -26,7 +28,8 @@ export interface RenderRequest {
 }
 
 export type ToWorker =
-  { t: 'media'; hash: string; bytes: ArrayBuffer } | { t: 'render'; id: number; req: RenderRequest };
+  | { t: 'analysis'; hash: string; data: FeatureData }
+  | { t: 'media'; hash: string; bytes: ArrayBuffer } | { t: 'render'; id: number; req: RenderRequest };
 
 export interface RenderOutput {
   width: number;

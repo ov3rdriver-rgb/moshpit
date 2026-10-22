@@ -4,7 +4,10 @@ import { barBeat, gridLines, snap, tapTempo, type Project, type SnapMode } from 
 import { useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
+import { deleteAutoClip } from '../automate';
 import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
+import { AutoTracks } from './AutoTracks';
+import { RowGrip, useTrackH } from './Resize';
 import { seek } from '../player';
 import { actions, currentComp, store, useApp } from '../store';
 
@@ -24,7 +27,24 @@ function sourceLabel(p: Project, clip: Clip) {
   return (clip.kind === 'mosh' ? '◆ ' : '') + sourceName(p, s) + (clip.sources.length > 1 ? ` +${clip.sources.length - 1}` : '');
 }
 
-type Drag = { kind: 'move' | 'start' | 'end' | 'slip'; clip: Clip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
+type DragKind = 'move' | 'start' | 'end' | 'slip' | 'rippleStart' | 'rippleEnd' | 'rollStart' | 'rollEnd' | 'slide';
+type Drag = { kind: DragKind; clip: Clip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
+
+/**
+ * What a drag on a clip does, by tool and where you grab it. Selection: edges trim, the body moves, Alt slips.
+ * Trim (as in Resolve): edges ripple-trim (Alt rolls the edit point), the top half slips, the bottom half slides.
+ */
+function dragKind(tool: 'select' | 'trim', x: number, y: number, w: number, h: number, alt: boolean): DragKind {
+  const edge = x < EDGE ? 'Start' : x > w - EDGE ? 'End' : null;
+  if (tool === 'select') return alt ? 'slip' : edge ? (edge === 'Start' ? 'start' : 'end') : 'move';
+  if (edge) return `${alt ? 'roll' : 'ripple'}${edge}` as DragKind;
+  return y < h / 2 ? 'slip' : 'slide';
+}
+
+/** The comp frame under a pointer over a lane or clip. */
+function frameAt(e: { clientX: number }, lane: Element) {
+  return (e.clientX - lane.getBoundingClientRect().left) / store.getState().zoom;
+}
 
 function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
@@ -33,28 +53,49 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
   const project = useApp((s) => s.project);
   const strips = useApp((s) => s.strips);
   const drag = useRef<Drag | null>(null);
+  const tool = useApp((s) => s.tool);
   const first = clip.sources[0];
   const vid = first && 'media' in first ? project.media.find((m) => m.id === first.media) : undefined;
   const strip = vid?.video ? strips[vid.hash] : undefined;
   return (
     <div
-      className={'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '')}
+      className={
+        'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '') +
+        (clip.disabled ? ' disabled' : '') + (track.locked ? ' locked' : '') + ` tool-${tool}`
+      }
       data-clip={clip.id}
+      data-color={clip.color}
       style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
-      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}`}
+      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!store.getState().selected.includes(clip.id)) actions.selectClip(clip.id);
+        store.setState({ clipMenu: { x: e.clientX, y: e.clientY, clip: clip.id, frame: Math.round(frameAt(e, e.currentTarget.parentElement!)) } });
+      }}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         e.stopPropagation();
         store.setState({ trackId: track.id });
+        // Blade: cut here (snapped), keep the right-hand part selected.
+        if (tool === 'blade') {
+          if (track.locked) return setStatus(`${track.name} is locked.`, 'err');
+          const f = snapFrame(frameAt(e, e.currentTarget.parentElement!), null);
+          const id = tryRun<string>('clip.split', { clip: clip.id, frame: Math.round(f) });
+          if (id) actions.selectClip(id);
+          return;
+        }
         // Ctrl/Cmd/Shift-click adds to the selection (for Combine); a plain click selects and starts a drag.
         if (e.ctrlKey || e.metaKey || e.shiftKey) {
           actions.selectClip(clip.id, true);
           return;
         }
-        store.setState({ audioClipId: null });
+        store.setState({ audioClipId: null, autoClipId: null });
         if (!store.getState().selected.includes(clip.id) || store.getState().selected.length === 1) actions.selectClip(clip.id);
         else store.setState({ clipId: clip.id, tab: 'clip' });
-        const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
-        const kind = e.altKey ? 'slip' : x < EDGE ? 'start' : x > r.width - EDGE ? 'end' : 'move';
+        if (track.locked) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        const kind = dragKind(tool, e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.altKey);
         const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>('[data-track]') ?? [])].map((el) => {
           const b = el.getBoundingClientRect();
           return { id: el.dataset.track!, top: b.top, bottom: b.bottom };
@@ -77,8 +118,18 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
             actions.runFrom(d.base, 'clip.trim', { clip: c.id, edge: 'start', frame: Math.max(0, snapFrame(c.start + df, c.id)) });
           } else if (d.kind === 'end') {
             actions.runFrom(d.base, 'clip.trim', { clip: c.id, edge: 'end', frame: Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id)) });
-          } else {
+          } else if (d.kind === 'slip') {
             actions.runFrom(d.base, 'clip.slip', { clip: c.id, delta: -Math.round(df) });
+          } else if (d.kind === 'rippleEnd') {
+            const to = Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id));
+            actions.runFrom(d.base, 'clip.rippleTrim', { clip: c.id, edge: 'end', frames: c.start + c.length - to });
+          } else if (d.kind === 'rippleStart') {
+            actions.runFrom(d.base, 'clip.rippleTrim', { clip: c.id, edge: 'start', frames: Math.round(df) });
+          } else if (d.kind === 'rollEnd' || d.kind === 'rollStart') {
+            const at = d.kind === 'rollEnd' ? c.start + c.length : c.start;
+            actions.runFrom(d.base, 'clip.roll', { clip: c.id, edge: d.kind === 'rollEnd' ? 'end' : 'start', frames: Math.round(snapFrame(at + df, c.id) - at) });
+          } else {
+            actions.runFrom(d.base, 'clip.slide', { clip: c.id, frames: Math.round(snapFrame(c.start + df, c.id) - c.start) });
           }
         } catch (err) {
           setStatus(err instanceof Error ? err.message : String(err), 'err');
@@ -97,7 +148,7 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
   const current = useApp((s) => s.trackId === track.id);
-  const rowH = useApp((s) => s.rowH);
+  const rowH = useTrackH(track.id);
   const [over, setOver] = useState(false);
   return (
     <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '')} style={{ height: rowH }}>
@@ -107,6 +158,7 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
+        <RowGrip id={track.id} />
         <div className="tctl">
           <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute" onClick={() => tryRun('track.set', { track: track.id, mute: !track.mute })}>M</button>
           <button type="button" className={'tb' + (track.solo ? ' on' : '')} aria-pressed={track.solo} title="Solo" onClick={() => tryRun('track.set', { track: track.id, solo: !track.solo })}>S</button>
@@ -118,13 +170,14 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
             onChange={(e) => tryRun('track.set', { track: track.id, opacity: +e.target.value }, `topac:${track.id}`)}
             onPointerUp={() => actions.endGesture()}
           />
+          <button type="button" className={'tb' + (track.locked ? ' on' : '')} aria-pressed={!!track.locked} title="Lock: no edits on this track (it still renders)" onClick={() => tryRun('track.set', { track: track.id, locked: !track.locked })}>{track.locked ? '🔒' : '🔓'}</button>
           <button type="button" className="tb" title="Move up" disabled={index === 0} onClick={() => tryRun('track.move', { track: track.id, delta: -1 })}>↑</button>
           <button type="button" className="tb" title="Move down" disabled={index === count - 1} onClick={() => tryRun('track.move', { track: track.id, delta: 1 })}>↓</button>
           <button type="button" className="tb" title="Delete track" disabled={count <= 1} onClick={() => tryRun('track.remove', { track: track.id })}>✕</button>
         </div>
       </div>
       <div
-        className={'lane' + (over ? ' over' : '')} data-track={track.id} style={{ width: frames * zoom }}
+        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '')} data-track={track.id} style={{ width: frames * zoom }}
         onPointerDown={(e) => {
           // Clicking empty lane: deselect, make this the current track and move the playhead.
           actions.selectClip(null);
@@ -240,7 +293,13 @@ const framesPerBeatPx = (bpm: number, fps: number, zoom: number) => ((fps * 60) 
 /** Split the selected clip (or the top clip) at the playhead. */
 export function splitAtPlayhead() {
   const s = store.getState(), comp = currentComp(s);
-  // A selected audio clip splits first.
+  // A selected automation or audio clip splits first.
+  const au = s.autoClipId && comp.automation.flatMap((t) => t.clips).find((c) => c.id === s.autoClipId && s.frame > c.start && s.frame < c.start + c.length);
+  if (au) {
+    const id = tryRun<string>('auto.splitClip', { clip: au.id, frame: s.frame });
+    if (id) store.setState({ autoClipId: id });
+    return;
+  }
   const a = s.audioClipId && comp.audio.flatMap((t) => t.clips).find((c) => c.id === s.audioClipId && s.frame > c.start && s.frame < c.start + c.length);
   if (a) {
     const id = tryRun<string>('audio.splitClip', { clip: a.id, frame: s.frame });
@@ -262,6 +321,7 @@ export function addMarker() {
 
 /** Delete the selected clips; with `ripple`, later clips on their tracks close up. One undo step. */
 export function deleteSelectedClip(ripple = false) {
+  if (deleteAutoClip()) return;
   const aid = store.getState().audioClipId;
   if (aid) {
     tryRun('audio.removeClip', { clip: aid });
@@ -389,6 +449,7 @@ function CompBar() {
   const snapMode = useApp((s) => s.snap);
   const zoom = useApp((s) => s.zoom);
   const rowH = useApp((s) => s.rowH);
+  const tool = useApp((s) => s.tool);
   return (
     <div className="tlbar">
       <div className="ctl">
@@ -413,6 +474,19 @@ function CompBar() {
         />
       </div>
       <TempoControls />
+      <div className="ctl tools" role="radiogroup" aria-label="Timeline tool">
+        {(
+          [
+            ['select', '↖', 'Selection (A): drag clips to move, edges to trim, Alt-drag to slip'],
+            ['trim', '⇹', 'Trim (T): edges ripple-trim (Alt rolls the edit point), top half slips, bottom half slides'],
+            ['blade', '✂', 'Blade (B): click a clip to cut it'],
+          ] as const
+        ).map(([t, icon, tip]) => (
+          <button key={t} type="button" role="radio" aria-checked={tool === t} className={'btn mini tool' + (tool === t ? ' on' : '')} title={tip} onClick={() => store.setState({ tool: t })}>
+            {icon}
+          </button>
+        ))}
+      </div>
       <div className="ctl">
         <label htmlFor="snap">snap</label>
         <select id="snap" title="What clip edges, the loop and drops snap to (N cycles)" value={snapMode} onChange={(e) => store.setState({ snap: e.target.value as SnapMode })}>
@@ -470,6 +544,7 @@ export function fitZoom() {
 }
 
 export function Timeline() {
+  const panelH = useApp((s) => s.panelH);
   const comp = useApp(currentComp);
   const frame = useApp((s) => s.frame);
   const zoom = useApp((s) => s.zoom);
@@ -479,6 +554,7 @@ export function Timeline() {
       <CompBar />
       <div
         className="tlscroll"
+        style={{ height: panelH }}
         ref={(el) => {
           rowsRef.current = el;
           if (el && el !== scroller) el.addEventListener('wheel', onWheel, { passive: false });
@@ -488,6 +564,7 @@ export function Timeline() {
         <div className="tlinner" style={{ width: HEAD + comp.frames * zoom + 40 }}>
           <Ruler comp={comp} />
           {comp.tracks.map((t, i) => <TrackRow key={t.id} track={t} index={i} count={comp.tracks.length} rowsRef={rowsRef} />)}
+          <AutoTracks head={HEAD} rowsRef={rowsRef} />
           <AudioTracks head={HEAD} rowsRef={rowsRef} />
           <div className="playhead" style={{ left: HEAD + (frame + 0.5) * zoom }} />
         </div>

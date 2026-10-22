@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  audibleClips, barBeat, COMMANDS, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, barBeat, COMMANDS, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -291,6 +291,131 @@ describe('audio tracks', () => {
   });
 });
 
+describe('automation', () => {
+  const setup = () => {
+    let p = newProject([IMG]);
+    p = run(p, ['comp.set', { comp: p.mainComp, frames: 120, fps: 30 }]).p;
+    const fx = firstClip(p).chain.find((f) => f.type === 'rgb')!;
+    const r = run(p, ['auto.addTrack', { comp: p.mainComp }]);
+    return { p: r.p, track: r.results[0] as string, fx };
+  };
+
+  it('a curve clip starts flat at the slider value; presets cycle on the beat; points edit the shared pattern', () => {
+    const { p: p0, track, fx } = setup();
+    const r = run(p0, ['auto.addClip', { track, start: 0, length: 120, target: { effect: fx.id, param: 'rx' }, kind: 'curve' }]);
+    let p = r.p;
+    const id = r.results[0] as string, clip = locateAutoClip(p, id).clip;
+    const pat = p.patterns[clip.pattern!];
+    // rx is 14 in -120…120: (14 + 120) / 240.
+    expect(pat.points.map((q) => q.v)).toEqual([134 / 240, 134 / 240]);
+    p = run(p, ['auto.preset', { clip: id, preset: 'square', beats: 2 }]).p;
+    // 120 BPM at 30 fps: 15 frames a beat, 30 frames a cycle.
+    expect(p.patterns[clip.pattern!]).toMatchObject({ length: 30 });
+    expect(locateAutoClip(p, id).clip.loop).toBe(true);
+    const dup = run(p, ['auto.duplicateClip', { clip: id }]);
+    p = dup.p;
+    const copy = locateAutoClip(p, dup.results[0] as string).clip;
+    expect(copy.pattern).toBe(clip.pattern);
+    expect(patternUses(p, clip.pattern!)).toBe(2);
+    p = run(p, ['auto.setPoints', { clip: dup.results[0] as string, points: [{ t: 0, v: 2, shape: 'nope', tension: 9 }] }]).p;
+    expect(p.patterns[clip.pattern!].points).toEqual([{ t: 0, v: 1, shape: 'linear', tension: 1 }]);
+    p = run(p, ['auto.makeUnique', { clip: dup.results[0] as string }]).p;
+    expect(locateAutoClip(p, dup.results[0] as string).clip.pattern).not.toBe(clip.pattern);
+  });
+
+  it('audio clips follow an audio track; bad targets are refused', () => {
+    const { p: p0, track, fx } = setup();
+    expect(() => runCommand(p0, 'auto.addClip', { track, start: 0, length: 10, target: { effect: fx.id, param: 'rx' }, kind: 'audio' })).toThrow(/audio track/);
+    expect(() => runCommand(p0, 'auto.addClip', { track, start: 0, length: 10, target: { effect: 'gone', param: 'rx' }, kind: 'curve' })).toThrow(/no longer exists/);
+    const SONG = { id: 'song', name: 's.wav', hash: 'q', width: 0, height: 0, origin: 'file' as const, path: '/s.wav', audio: { duration: 4, sampleRate: 48000, channels: 2 } };
+    let { p } = run(p0, ['media.add', { item: SONG }]);
+    const at = run(p, ['audio.addTrack', { comp: p.mainComp }]);
+    p = run(at.p, ['audio.addClip', { track: at.results[0] as string, start: 0, media: 'song' }]).p;
+    const r = run(p, ['auto.addClip', { track, start: 0, length: 60, target: { track: main(p).tracks[0].id, prop: 'opacity' }, kind: 'audio', audio: { feature: 'bass', amount: -0.5 } }]);
+    const clip = locateAutoClip(r.p, r.results[0] as string).clip;
+    expect(clip.audio).toMatchObject({ track: at.results[0], feature: 'bass', amount: -0.5, attack: 10, release: 150 });
+    expect(() => runCommand(r.p, 'auto.setClip', { clip: clip.id, audio: { feature: 'kazoo' } })).toThrow(/Unknown audio feature/);
+  });
+
+  it('move, trim (keeps the curve in place) and split', () => {
+    const { p: p0, track, fx } = setup();
+    const r = run(p0, ['auto.addClip', { track, start: 0, length: 60, target: { effect: fx.id, param: 'rx' }, kind: 'curve', preset: 'ramp up' }]);
+    const id = r.results[0] as string;
+    let p = run(r.p, ['auto.trimClip', { clip: id, edge: 'start', frame: 20 }]).p;
+    expect(locateAutoClip(p, id).clip).toMatchObject({ start: 20, length: 40, offset: 20 });
+    const sp = run(p, ['auto.splitClip', { clip: id, frame: 40 }]);
+    p = sp.p;
+    expect(locateAutoClip(p, sp.results[0] as string).clip).toMatchObject({ start: 40, length: 20, offset: 40 });
+    p = run(p, ['auto.moveClip', { clip: id, start: 80 }]).p;
+    expect(main(p).automation[0].clips.map((k) => k.start)).toEqual([40, 80]);
+  });
+
+  it('duplicating a comp re-targets its automation; v5 files open with none', () => {
+    const { p: p0, track, fx } = setup();
+    const p1 = run(p0, ['auto.addClip', { track, start: 0, length: 10, target: { effect: fx.id, param: 'rx' }, kind: 'curve' }]).p;
+    const d = run(p1, ['comp.duplicate', { comp: p1.mainComp }]);
+    const copy = d.p.comps.find((c) => c.id === d.results[0])!;
+    const target = copy.automation[0].clips[0].target as { effect: string };
+    expect(target.effect).not.toBe(fx.id);
+    expect(copy.tracks[0].clips[0].chain.some((f) => f.id === target.effect)).toBe(true);
+    const v5 = JSON.parse(JSON.stringify(toFile(newProject([IMG]), (x) => x)));
+    v5.version = 5;
+    delete v5.patterns;
+    delete v5.comps[0].automation;
+    const back = fromFile(JSON.stringify(v5), (x) => x);
+    expect([main(back).automation, back.patterns]).toEqual([[], {}]);
+  });
+});
+
+describe('editor trims (Resolve style)', () => {
+  /** Three touching image clips: [0,10) [10,20) [20,30) on one track, plus the video for in-point checks. */
+  const setup = () => {
+    let p = newProject([IMG]);
+    p = run(p, ['media.add', { item: VID }], ['comp.set', { comp: p.mainComp, frames: 100, fps: 25 }]).p;
+    const t = main(p).tracks[0].id;
+    p = run(p, ['clip.remove', { clip: firstClip(p).id }]).p;
+    const r = run(p,
+      ['clip.addMedia', { track: t, start: 0, source: { media: 'img' }, length: 10 }],
+      ['clip.addMedia', { track: t, start: 10, source: { media: 'vid', in: 1 }, length: 10 }],
+      ['clip.addMedia', { track: t, start: 20, source: { media: 'img' }, length: 10 }]);
+    return { p: r.p, t, ids: r.results as string[] };
+  };
+  const spans = (p: Project) => main(p).tracks[0].clips.map((k) => [k.start, k.length]);
+
+  it('ripple trim moves later clips', () => {
+    const { p, ids } = setup();
+    expect(spans(run(p, ['clip.rippleTrim', { clip: ids[0], edge: 'end', frames: 4 }]).p)).toEqual([[0, 6], [6, 10], [16, 10]]);
+    const head = run(p, ['clip.rippleTrim', { clip: ids[1], edge: 'start', frames: 5 }]).p;
+    expect(spans(head)).toEqual([[0, 10], [10, 5], [15, 10]]);
+    expect(inOf(locateClip(head, ids[1]).clip, 0)).toBeCloseTo(1.2);
+  });
+
+  it('roll moves an edit point, slide moves a clip between its neighbours', () => {
+    const { p, ids } = setup();
+    const rolled = run(p, ['clip.roll', { clip: ids[0], edge: 'end', frames: 3 }]).p;
+    expect(spans(rolled)).toEqual([[0, 13], [13, 7], [20, 10]]);
+    expect(inOf(locateClip(rolled, ids[1]).clip, 0)).toBeCloseTo(1.12);
+    expect(() => runCommand(p, 'clip.roll', { clip: ids[0], edge: 'start', frames: 1 })).toThrow(/no clip on the other side/);
+    const slid = run(p, ['clip.slide', { clip: ids[1], frames: -4 }]).p;
+    expect(spans(slid)).toEqual([[0, 6], [6, 10], [16, 14]]);
+    expect(inOf(locateClip(slid, ids[1]).clip, 0)).toBe(1);
+    expect(spans(run(p, ['clip.slide', { clip: ids[1], frames: 99 }]).p)).toEqual([[0, 19], [19, 10], [29, 1]]);
+  });
+
+  it('nudge, replace, enable, colour and lock', () => {
+    const { p, t, ids } = setup();
+    expect(spans(run(p, ['clips.nudge', { clips: [ids[2]], frames: 5 }]).p)).toEqual([[0, 10], [10, 10], [25, 10]]);
+    const rep = run(p, ['clip.replace', { clip: ids[1], source: { media: 'img' } }]).p;
+    expect(locateClip(rep, ids[1]).clip).toMatchObject({ start: 10, length: 10, sources: [{ media: 'img' }] });
+    const set = run(p, ['clip.set', { clip: ids[0], disabled: true, color: 'teal' }]).p;
+    expect(locateClip(set, ids[0]).clip).toMatchObject({ disabled: true, color: 'teal' });
+    const locked = run(p, ['track.set', { track: t, locked: true }]).p;
+    for (const [n, a] of [['clip.move', { clip: ids[0], start: 50 }], ['clip.split', { clip: ids[0], frame: 5 }], ['clip.rippleTrim', { clip: ids[0], edge: 'end', frames: 1 }], ['clip.addMedia', { track: t, start: 60, source: { media: 'img' } }]] as const)
+      expect(() => runCommand(locked, n, a as Record<string, unknown>), n).toThrow(/locked/);
+    expect(spans(run(locked, ['clips.nudge', { clips: [ids[0]], frames: 3 }]).p)).toEqual(spans(locked));
+  });
+});
+
 describe('timing', () => {
   const tempo = { bpm: 120, offset: 0.5, beatsPerBar: 4 };
   it('beat grid and labels', () => {
@@ -314,5 +439,22 @@ describe('timing', () => {
   it('tap tempo', () => {
     expect(tapTempo([0, 500])).toBeNull();
     expect(tapTempo([0, 500, 1000, 1500])).toBe(120);
+  });
+});
+
+describe('LFO animators', () => {
+  it('param.animate adds, merges, survives save and removes an animator', () => {
+    let p = newProject([IMG]);
+    const fx = firstClip(p).chain.find((f) => f.type === 'rgb')!, clip = firstClip(p).id;
+    p = run(p, ['param.animate', { effect: fx.id, param: 'rx', lfo: { shape: 'triangle', rate: 2 } }], ['param.animate', { effect: fx.id, param: 'rx', lfo: { max: 5 } }]).p;
+    const l = firstClip(p).chain.find((f) => f.id === fx.id)!.anim!.rx;
+    expect(l).toMatchObject({ shape: 'triangle', rate: 2, max: 1, min: 0 });
+    expect(() => runCommand(p, 'param.animate', { effect: fx.id, param: 'rx', lfo: { shape: 'wobble' } })).toThrow(/shape/);
+    p = run(p, ['param.animate', { clip, param: 'alpha', lfo: {} }]).p;
+    expect(firstClip(p).baseAnim?.alpha.shape).toBe('sine');
+    const back = fromFile(JSON.stringify(toFile(p, (a) => a)), (r) => r);
+    expect(firstClip(back).chain.find((f) => f.id === fx.id)!.anim!.rx.rate).toBe(2);
+    p = run(p, ['param.animate', { effect: fx.id, param: 'rx', lfo: null }]).p;
+    expect(firstClip(p).chain.find((f) => f.id === fx.id)!.anim).toBeUndefined();
   });
 });

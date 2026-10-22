@@ -1,5 +1,5 @@
 // Engine worker: decodes media once, renders stills off the UI thread.
-import { flatten, renderComp, type Frame } from '@moshpit/engine';
+import { flatten, makeSampler, renderComp, type FeatureData, type Frame } from '@moshpit/engine';
 import { offscreenRaster } from '@moshpit/engine/host-offscreen';
 import type { FromWorker, RenderRequest, ToWorker } from './protocol';
 
@@ -9,6 +9,7 @@ const scope = self as unknown as {
 };
 
 const media = new Map<string, ArrayBuffer>();
+const analyses = new Map<string, FeatureData>();
 /** Decoded frames by `hash@cap`, least recently used first. */
 const frames = new Map<string, Frame>();
 const FRAME_CACHE = 12;
@@ -42,6 +43,7 @@ async function render(req: RenderRequest) {
   const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, offscreenRaster, {
     image: (m) => decode(m.hash, req.sourceCap),
     video: (key) => videos.get(key),
+    features: makeSampler(req.timeline.comps, req.timeline.media, (h) => analyses.get(h)),
   }, req.longSide);
   const bg = req.timeline.comps.find((c) => c.id === req.comp)?.background ?? 'transparent';
   const out = req.flatten ? flatten(frame, bg) : frame;
@@ -63,6 +65,10 @@ scope.onmessage = async (e) => {
   const m = e.data;
   if (m.t === 'media') {
     media.set(m.hash, m.bytes);
+    return;
+  }
+  if (m.t === 'analysis') {
+    analyses.set(m.hash, m.data);
     return;
   }
   try {

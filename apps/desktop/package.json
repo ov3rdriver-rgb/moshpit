@@ -11,7 +11,7 @@
     "build": "electron-vite build",
     "dist": "electron-vite build && electron-builder --publish never",
     "test": "vitest run",
-    "e2e": "electron-vite build && node e2e/smoke.mjs && node e2e/video.mjs && node e2e/timeline.mjs && node e2e/audio.mjs",
+    "e2e": "electron-vite build && node e2e/smoke.mjs && node e2e/video.mjs && node e2e/timeline.mjs && node e2e/audio.mjs && node e2e/automation.mjs && node e2e/editing.mjs && node e2e/animate.mjs",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
     "bench:video": "electron-vite build && node e2e/bench-video.mjs"
   },

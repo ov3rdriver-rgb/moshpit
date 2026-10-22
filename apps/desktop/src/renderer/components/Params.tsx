@@ -1,8 +1,11 @@
 // Param panels generated from engine schemas: one control per param kind, nothing hand-built.
-import { paramHelp, type ParamDef, type ParamSchema } from '@moshpit/engine';
+import { paramHelp, type AutoTarget, type ParamDef, type ParamSchema } from '@moshpit/engine';
 import { setDrafting, setStatus, tryRun } from '../controller';
 import { sourceName } from '../names';
-import { actions, currentClip, store, useApp } from '../store';
+import { clipsFor, liveValue } from '../automate';
+import { useState } from 'react';
+import { actions, currentClip, currentComp, store, useApp } from '../store';
+import { animate, LfoPanel } from './LfoPanel';
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
 
@@ -14,7 +17,7 @@ function setValue(t: ParamTarget, key: string, value: unknown) {
   else tryRun('base.set', { clip: t.base, key, value }, `base:${t.base}:${key}`);
 }
 
-function ParamControl({ target, k, def, value, help }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
+function ParamControlInner({ target, k, def, value, help }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
   const scope = 'effect' in target ? target.effect : `base-${target.base}`;
   const id = `${scope}-${k}`;
   const set = (v: unknown) => setValue(target, k, v);
@@ -107,6 +110,58 @@ function ParamControl({ target, k, def, value, help }: { target: ParamTarget; k:
 }
 
 /** `helpFor` is the help table key: an effect type, or 'base' for the base mix. */
+const automatable = (d: ParamDef) => d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool';
+
+/**
+ * A param control with automation: right-click for "Automate"; automated params are marked and show their
+ * value at the playhead (what the render uses).
+ */
+function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
+  const { target, k, def } = props;
+  const auto: AutoTarget = 'effect' in target ? { effect: target.effect, param: k } : { base: target.base, param: k };
+  const curves = useApp((s) => clipsFor(currentComp(s), auto).length > 0);
+  const lfo = useApp((s) => {
+    const comp = currentComp(s);
+    if ('base' in target) return comp.tracks.flatMap((t) => t.clips).find((c) => c.id === target.base)?.baseAnim?.[k];
+    return [...comp.finalChain, ...comp.tracks.flatMap((t) => t.clips.flatMap((c) => c.chain))].find((f) => f.id === target.effect)?.anim?.[k];
+  });
+  const [open, setOpen] = useState(false);
+  const automated = curves || !!lfo;
+  const live = useApp((s) => (automated ? liveValue(s.project, currentComp(s), s.frame, auto) : undefined));
+  const canAnimate = automatable(def) && def.animatable;
+  const fmt = (v: unknown) => (typeof v === 'number' ? (def.kind === 'number' && def.step < 1 ? v.toFixed(2) : String(v)) : String(v));
+  return (
+    <div
+      className={'pwrap' + (automated ? ' automated' : '') + (canAnimate ? ' animatable' : '')}
+      onContextMenu={(e) => {
+        if (!automatable(def)) return;
+        e.preventDefault();
+        store.setState({ menu: { x: e.clientX, y: e.clientY, target: auto } });
+      }}
+    >
+      <ParamControlInner {...props} />
+      {canAnimate && (
+        <button
+          type="button" className={'wavebtn' + (lfo ? ' on' : '') + (open ? ' open' : '')} aria-pressed={!!lfo}
+          title={lfo ? `Animated (${lfo.shape}): click to show or hide the animator` : 'Animate: sweep this setting over time with an LFO'}
+          onClick={() => {
+            if (!lfo) animate(target, k, {});
+            setOpen(!lfo || !open);
+          }}
+        >
+          ∿
+        </button>
+      )}
+      {lfo && open && <LfoPanel target={target} param={k} lfo={lfo} />}
+      {automated && (
+        <span className="autobadge" title="Automated: this is its value at the playhead (right-click for automation)">
+          ◆ {fmt(live)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ParamList({ target, schema, values, helpFor }: { target: ParamTarget; schema: ParamSchema; values: Record<string, unknown>; helpFor: string }) {
   return (
     <>

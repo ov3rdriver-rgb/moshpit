@@ -73,6 +73,13 @@ export interface EffectContext {
   k: number;
   sources: Source[];
   raster: Raster;
+  /** The frame index seed modes count from (clip-local; comp frame for a final chain). */
+  frame: number;
+  /**
+   * Temporal effects only: this effect's input `n` frames ago (1 is the previous frame), or null before the
+   * clip starts. Rendered on demand, so any frame renders the same on its own.
+   */
+  history?: (n: number) => Promise<Frame | null>;
   /** Short status text shown under the effect (e.g. "2 faces"). */
   note(msg: string): void;
 }

@@ -44,6 +44,9 @@ jobs:
           MOSHPIT_EXE="$PWD/$exe" node e2e/video.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/timeline.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/audio.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/automation.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/editing.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/animate.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: moshpit-${{ matrix.os }}

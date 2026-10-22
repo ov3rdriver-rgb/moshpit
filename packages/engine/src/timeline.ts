@@ -1,8 +1,11 @@
 // Timeline evaluation: which clips are live at a frame, what source frames they need, and the composite.
+import { applyAutomation, type AutoTrack, type FeatureSampler, type Pattern } from './automation';
 import { BASE_PARAMS, type BaseParams } from './basemix';
+import type { Lfo } from './lfo';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
-import { fitSources, frameSize, renderStill, runChain, type RenderResult } from './pipeline';
+import { fitSources, frameSize, renderStill, runChain, type ChainHistory, type RenderResult } from './pipeline';
+import { EFFECTS } from './registry';
 import type { Frame, Raster } from './types';
 import { makeFrame } from './util';
 
@@ -55,7 +58,16 @@ export interface Clip {
   sources: ClipSource[];
   base: BaseParams;
   chain: EffectInstance[];
+  /** A disabled clip stays on the timeline but doesn't render (Resolve's "Enable clip", D). */
+  disabled?: boolean;
+  /** LFO animators on base-mix params, by param name. */
+  baseAnim?: Record<string, Lfo>;
+  /** A label colour for the clip, from CLIP_COLORS. */
+  color?: string;
 }
+
+/** Clip label colours (as in Resolve). */
+export const CLIP_COLORS = ['orange', 'apricot', 'yellow', 'lime', 'olive', 'green', 'teal', 'navy', 'blue', 'purple', 'violet', 'pink', 'tan', 'beige', 'brown', 'chocolate'] as const;
 
 /** Track blends: normal plus the canvas modes the base mix offers. */
 export const TRACK_BLENDS = [
@@ -70,6 +82,8 @@ export interface Track {
   opacity: number;
   mute: boolean;
   solo: boolean;
+  /** A locked track can't be edited (it still renders). */
+  locked?: boolean;
   clips: Clip[];
 }
 
@@ -110,6 +124,8 @@ export interface Comp {
   finalChain: EffectInstance[];
   /** Audio tracks, top to bottom; they don't affect the picture. */
   audio: AudioTrack[];
+  /** Automation tracks: clips that drive params over time. */
+  automation: AutoTrack[];
 }
 
 export interface Tempo {
@@ -131,13 +147,15 @@ export interface Timeline {
   comps: Comp[];
   tempo: Tempo;
   markers: Marker[];
+  /** Automation curves by id (shared by linked automation clips). */
+  patterns: Record<string, Pattern>;
 }
 
 export const findComp = (t: Timeline, id: string) => t.comps.find((c) => c.id === id);
 export const findMedia = (t: Timeline, id: string) => t.media.find((m) => m.id === id);
 
-/** The clip live on a track at a frame (clips on a track never overlap). */
-export const clipAt = (track: Track, frame: number) => track.clips.find((c) => frame >= c.start && frame < c.start + c.length);
+/** The clip live on a track at a frame (clips on a track never overlap). Disabled clips don't count. */
+export const clipAt = (track: Track, frame: number) => track.clips.find((c) => !c.disabled && frame >= c.start && frame < c.start + c.length);
 
 /** Tracks that render: unmuted, and only soloed ones when any track is soloed. */
 export function liveTracks(comp: Comp): Track[] {
@@ -218,7 +236,9 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
   for (const tr of liveTracks(v.comp)) {
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
-    const local = v.frame - clip.start;
+    // Temporal effects re-render the clip's earlier frames, so their video frames are needed too.
+    const back = Math.min(v.frame - clip.start, historyNeeded(clip.chain));
+    for (let local = v.frame - clip.start - back; local <= v.frame - clip.start; local++)
     for (const s of clip.sources) {
       if ('below' in s) continue;
       if ('media' in s) {
@@ -246,13 +266,28 @@ function nestedSize(t: Timeline, c: Comp, parent: { comp: Comp; W: number; H: nu
 /** Nested comps hold their last frame past their end. */
 const nestedFrame = (c: Comp, inFrames: number, local: number) => Math.min(c.frames - 1, Math.max(0, Math.round(inFrames) + local));
 
+/** How many frames back a chain's temporal effects can read (automation clips on `frames` may read less). */
+export function historyNeeded(chain: EffectInstance[]) {
+  let n = 0;
+  for (const fx of chain) {
+    const def = EFFECTS[fx.type];
+    if (!fx.on || !def?.temporal) continue;
+    // Their "frames" setting is how far back they read, unless something animates it.
+    const most = def.maxHistory ?? 0, set = Number(fx.params.frames);
+    n = Math.max(n, fx.anim?.frames || !Number.isFinite(set) ? most : Math.min(most, set));
+  }
+  return n;
+}
+
 /** The video frames a render of `compId` at `frame` will ask for, deduplicated. */
 export function framesNeeded(t: Timeline, compId: string, frame: number, longSide?: number): VideoNeed[] {
   const comp = findComp(t, compId);
   if (!comp) return [];
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   const out = new Map<string, VideoNeed>();
-  walk(t, { comp, frame, W, H, depth: 0 }, (n) => out.set(n.key, n));
+  // A temporal final chain re-renders the whole comp at earlier frames.
+  for (let f = Math.max(0, frame - historyNeeded(comp.finalChain)); f <= frame; f++)
+    walk(t, { comp, frame: f, W, H, depth: 0 }, (n) => out.set(n.key, n));
   return [...out.values()];
 }
 
@@ -275,65 +310,102 @@ function composite(acc: Frame | null, layer: Frame, track: Track, W: number, H: 
 export interface SourceProvider {
   image(media: MediaItem): Promise<Frame>;
   video(key: string): Frame | undefined;
+  /** Audio features for audio-driven automation and onset seeds (absent: those don't apply). */
+  features?: FeatureSampler;
+}
+
+/** Options for a render: run the final chain only up to a step (temporal history), and share memoised frames. */
+export interface RenderOpts {
+  finalCut?: number;
+  memo?: Map<string, Promise<Frame | null>>;
 }
 
 /**
  * Render a comp at a frame: each live track's clip (base mix, then chain, seeded by its clip-local frame),
  * composited bottom-up with the track's blend and opacity, then the comp's final chain.
+ * Temporal effects read earlier frames through a history that re-renders the clip (or the comp) there.
  */
 export async function renderComp(
-  t: Timeline, compId: string, frame: number, raster: Raster, provider: SourceProvider, longSide?: number, depth = 0,
+  t: Timeline, compId: string, frame: number, raster: Raster, provider: SourceProvider, longSide?: number, depth = 0, opts: RenderOpts = {},
 ): Promise<RenderResult> {
-  const comp = findComp(t, compId);
-  if (!comp) throw new Error(`No comp ${compId}.`);
-  const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
+  const found = findComp(t, compId);
+  if (!found) throw new Error(`No comp ${compId}.`);
+  const memo = opts.memo ?? new Map<string, Promise<Frame | null>>();
   const notes: Record<string, string> = {};
-  // The running composite, bottom-up. Null while nothing has been drawn (transparent).
-  let acc: Frame | null = null;
+  // Automation first: the comp as its automation clips and musical seed modes make it at a frame.
+  const at = (f: number) => applyAutomation(found, f, t.patterns ?? {}, t.tempo, provider.features);
+  const comp = at(frame);
+  const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
 
-  for (const track of liveTracks(comp).reverse()) {
-    const clip = clipAt(track, frame);
-    if (!clip || depth > 8) continue;
-    const local = frame - clip.start;
+  /** One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). */
+  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null): Promise<Frame | null> => {
+    const c = f === frame ? comp : at(f);
+    const clip = c.tracks.flatMap((tr) => tr.clips).find((k) => k.id === clipId);
+    if (!clip || f < clip.start || f >= clip.start + clip.length) return null;
+    const local = f - clip.start;
     const frames: Frame[] = [];
     for (const s of clip.sources) {
       if ('below' in s) {
-        // The tracks under this one, composited so far.
-        frames.push(acc ?? makeFrame(W, H));
+        // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
+        frames.push(below ?? makeFrame(W, H));
       } else if ('media' in s) {
         const m = findMedia(t, s.media);
         if (!m) continue;
         if (!m.video) frames.push(await provider.image(m));
         else {
           const [w, h] = coverSize(m.width, m.height, W, H);
-          const f = provider.video(videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, comp.fps), w, h));
-          if (!f) throw new Error(`Video frame for ${m.name} was not supplied.`);
-          frames.push(f);
+          const v = provider.video(videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h));
+          // History can reach past what the host decoded (automation on Memory): that frame is just skipped.
+          if (!v && f !== frame) return null;
+          if (!v) throw new Error(`Video frame for ${m.name} was not supplied.`);
+          frames.push(v);
         }
       } else {
-        const c = findComp(t, s.comp);
-        if (!c) continue;
-        const [nw, nh] = nestedSize(t, c, { comp, W, H });
-        const r = await renderComp(t, c.id, nestedFrame(c, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
+        const n = findComp(t, s.comp);
+        if (!n) continue;
+        const [nw, nh] = nestedSize(t, n, { comp: c, W, H });
+        const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
         frames.push(r.frame);
       }
     }
     // Each clip renders as a still at exactly the comp's size; its seed modes count from the clip start.
     // A media clip is its one source fitted to the frame, then its chain.
+    const chain = cut === undefined ? clip.chain : clip.chain.slice(0, cut);
     const still: Still = {
-      version: 1, seed: comp.seed, longSide: Math.max(W, H), aspect: `${W}:${H}`, background: comp.background,
-      clip: { base: clip.kind === 'media' ? MEDIA_BASE : clip.base, chain: clip.chain },
+      version: 1, seed: c.seed, longSide: Math.max(W, H), aspect: `${W}:${H}`, background: c.background,
+      clip: { base: clip.kind === 'media' ? MEDIA_BASE : clip.base, chain },
     };
-    const r = await renderStill(still, clip.kind === 'media' ? frames.slice(0, 1) : frames, raster, Math.max(W, H), local);
-    Object.assign(notes, r.notes);
-    acc = composite(acc, r.frame, track, W, H, raster);
+    const history: ChainHistory = (i, n) => {
+      const key = `${depth}:${clipId}:${f - n}:${i}`;
+      if (!memo.has(key)) memo.set(key, clipImage(clipId, f - n, i, below));
+      return memo.get(key)!;
+    };
+    const r = await renderStill(still, clip.kind === 'media' ? frames.slice(0, 1) : frames, raster, Math.max(W, H), local, history);
+    if (f === frame && cut === undefined) Object.assign(notes, r.notes);
+    return r.frame;
+  };
+
+  // The running composite, bottom-up. Null while nothing has been drawn (transparent).
+  let acc: Frame | null = null;
+  for (const track of liveTracks(comp).reverse()) {
+    const clip = clipAt(track, frame);
+    if (!clip || depth > 8) continue;
+    const img = await clipImage(clip.id, frame, undefined, acc);
+    if (img) acc = composite(acc, img, track, W, H, raster);
   }
 
   let out = acc ?? makeFrame(W, H);
-  if (comp.finalChain.some((f) => f.on)) {
+  const finalChain = opts.finalCut === undefined ? comp.finalChain : comp.finalChain.slice(0, opts.finalCut);
+  if (finalChain.some((f) => f.on)) {
     // The final chain sees the composite as its only source.
     const sources = fitSources([out], W, H, raster);
-    out = await runChain(out, comp.finalChain, comp.seed, frame, sources, raster, notes);
+    const history: ChainHistory = (i, n) => {
+      const key = `${depth}:final:${frame - n}:${i}`;
+      if (frame - n < 0) return Promise.resolve(null);
+      if (!memo.has(key)) memo.set(key, renderComp(t, compId, frame - n, raster, provider, longSide, depth, { finalCut: i, memo }).then((r) => r.frame));
+      return memo.get(key)!;
+    };
+    out = await runChain(out, finalChain, comp.seed, frame, sources, raster, notes, history);
   }
   return { frame: out, notes };
 }

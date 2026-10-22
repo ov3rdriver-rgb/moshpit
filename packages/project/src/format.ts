@@ -2,12 +2,13 @@
 import { BASE_PARAMS, EFFECTS, resolveParams, type Comp, type EffectInstance, type MediaItem } from '@moshpit/engine';
 import { DEFAULT_TEMPO, type Project } from './model';
 
-export const PROJECT_VERSION = 5;
+export const PROJECT_VERSION = 6;
 
 export interface ProjectFile {
   app: 'moshpit';
-  version: 5;
+  version: 6;
   mainComp: string;
+  patterns: Project['patterns'];
   media: MediaItem[];
   comps: Comp[];
   tempo: Project['tempo'];
@@ -21,8 +22,9 @@ export interface ProjectFile {
 export function toFile(p: Project, rel: (abs: string) => string): ProjectFile {
   return {
     app: 'moshpit',
-    version: 5,
+    version: 6,
     mainComp: p.mainComp,
+    patterns: p.patterns,
     media: p.media.map((m) => (m.path ? { ...m, path: rel(m.path) } : m)),
     comps: p.comps,
     tempo: p.tempo,
@@ -78,6 +80,8 @@ export const MIGRATIONS: Record<number, Migration> = {
   }),
   // v5: comps gain audio tracks (none in older files).
   4: (p) => ({ ...p, comps: (p.comps as Obj[]).map((c) => ({ audio: [], ...c })) }),
+  // v6: automation tracks per comp, and the project's shared automation patterns.
+  5: (p) => ({ ...p, patterns: {}, comps: (p.comps as Obj[]).map((c) => ({ automation: [], ...c })) }),
 };
 
 export function migrate(raw: unknown): ProjectFile {
@@ -117,6 +121,7 @@ export function fromFile(text: string, abs: (rel: string) => string): Project {
     comps: f.comps.map((c) => ({
       ...c,
       audio: c.audio ?? [],
+      automation: c.automation ?? [],
       finalChain: cleanChain(c.finalChain ?? []),
       tracks: c.tracks.map((t) => ({
         ...t,
@@ -125,5 +130,6 @@ export function fromFile(text: string, abs: (rel: string) => string): Project {
     })),
     tempo: { ...DEFAULT_TEMPO, ...f.tempo },
     markers: f.markers ?? [],
+    patterns: f.patterns ?? {},
   };
 }

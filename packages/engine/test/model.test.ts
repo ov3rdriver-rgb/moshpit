@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyRecipe, BASE_PARAMS, defaultStill, EFFECT_LIST, exportPresetV1, importPresetV1, RECIPES, renderStill, type ParamDef,
+  applyRecipe, BASE_PARAMS, defaultStill, EFFECT_LIST, PROTOTYPE_EFFECTS, exportPresetV1, importPresetV1, RECIPES, renderStill, type ParamDef,
 } from '../src';
 import manifest from './goldens/manifest.json';
 import schema from './goldens/schema.json';
@@ -25,9 +25,9 @@ function expectSchemaMatches(proto: ProtoParam[], ours: Record<string, ParamDef>
 describe('schemas match the prototype', () => {
   test('base mix', () => expectSchemaMatches(schema.base as ProtoParam[], BASE_PARAMS));
   test('every prototype effect is ported', () => {
-    expect(EFFECT_LIST.map((e) => e.type)).toEqual(Object.keys(schema.effects));
+    expect(PROTOTYPE_EFFECTS.map((e) => e.type)).toEqual(Object.keys(schema.effects));
   });
-  for (const e of EFFECT_LIST)
+  for (const e of PROTOTYPE_EFFECTS)
     test(e.type, () => {
       const p = (schema.effects as Record<string, { label: string; params: ProtoParam[] }>)[e.type];
       expect(e.label).toBe(p.label);

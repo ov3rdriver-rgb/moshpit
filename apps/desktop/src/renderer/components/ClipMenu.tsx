@@ -1,0 +1,78 @@
+// The right-click menu on a picture clip.
+import { CLIP_COLORS } from '@moshpit/engine';
+import { useEffect } from 'react';
+import { Popup } from './Popup';
+import { tryRun } from '../controller';
+import { toggleEnabled } from '../edits';
+import { actions, currentComp, store, useApp } from '../store';
+import { breakApartSelected, combineSelected, copySelected, deleteSelectedClip, duplicateSelected } from './Timeline';
+
+export function ClipMenu() {
+  const menu = useApp((s) => s.clipMenu);
+  const comp = useApp(currentComp);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => store.setState({ clipMenu: null });
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', close);
+    };
+  }, [menu]);
+  if (!menu) return null;
+  const clip = comp.tracks.flatMap((t) => t.clips).find((k) => k.id === menu.clip);
+  if (!clip) return null;
+  const item = (label: string, title: string, fn: () => void, disabled = false) => (
+    <button
+      type="button" title={title} disabled={disabled}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => {
+        store.setState({ clipMenu: null });
+        fn();
+      }}
+    >
+      {label}
+    </button>
+  );
+  const inside = menu.frame > clip.start && menu.frame < clip.start + clip.length;
+  return (
+    <Popup x={menu.x} y={menu.y}>
+      {item('Split here', 'Cut the clip where you right-clicked', () => tryRun('clip.split', { clip: clip.id, frame: menu.frame }), !inside)}
+      {item('Copy', 'Copy the clip (Ctrl/Cmd+C)', () => copySelected())}
+      {item('Duplicate', 'A copy right after it (Ctrl/Cmd+D)', duplicateSelected)}
+      {item(clip.disabled ? 'Enable clip' : 'Disable clip', 'A disabled clip stays on the timeline but doesn\'t render (D)', toggleEnabled)}
+      {item('Delete', 'Remove, leaving a gap (Delete)', () => deleteSelectedClip(false))}
+      {item('Ripple delete', 'Remove and close the gap (Shift+Delete)', () => deleteSelectedClip(true))}
+      {clip.kind === 'media'
+        ? item('Make mosh clip', 'Turn it into a mosh clip: several sources and a base mix', () => tryRun('clip.convert', { clip: clip.id }))
+        : item('Break apart', 'Split a mosh clip into media clips on stacked tracks', breakApartSelected)}
+      {item('Combine selected', 'Combine the selected clips into one mosh clip (Ctrl/Cmd+G)', combineSelected, store.getState().selected.length < 1)}
+      <div className="swatches" title="Clip colour">
+        <button
+          type="button" className="swatch none" title="No colour" onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => {
+            store.setState({ clipMenu: null });
+            colour('none');
+          }}
+        />
+        {CLIP_COLORS.map((c) => (
+          <button
+            key={c} type="button" className="swatch" data-color={c} title={`Colour: ${c}`} onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              store.setState({ clipMenu: null });
+              colour(c);
+            }}
+          />
+        ))}
+      </div>
+    </Popup>
+  );
+}
+
+/** Colour every selected clip (one undo step). */
+function colour(color: string) {
+  const key = `colour:${Date.now()}`;
+  for (const id of store.getState().selected) tryRun('clip.set', { clip: id, color }, key);
+  actions.endGesture();
+}

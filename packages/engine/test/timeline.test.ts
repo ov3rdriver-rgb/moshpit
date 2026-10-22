@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyRecipe, compDependsOn, defaultStill, framesNeeded, makeFrame, renderComp, renderStill,
+  applyRecipe, compDependsOn, defaultLfo, defaultStill, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
   type Clip, type Comp, type Frame, type MediaItem, type SourceProvider, type Timeline, type Track,
 } from '../src';
 
@@ -20,9 +20,9 @@ const clip = (id: string, start: number, length: number, sources: Clip['sources'
 const track = (id: string, clips: Clip[], over: Partial<Track> = {}): Track =>
   ({ id, name: id, blend: 'normal', opacity: 1, mute: false, solo: false, clips, ...over });
 const comp = (id: string, tracks: Track[], over: Partial<Comp> = {}): Comp => ({
-  id, name: id, fps: 10, frames: 20, longSide: 128, aspect: 'first image', background: 'transparent', seed: 4417, tracks, finalChain: [], audio: [], ...over,
+  id, name: id, fps: 10, frames: 20, longSide: 128, aspect: 'first image', background: 'transparent', seed: 4417, tracks, finalChain: [], audio: [], automation: [], ...over,
 });
-const timeline = (comps: Comp[]): Timeline => ({ media: [media('a'), media('b'), VID], comps, tempo: { bpm: 120, offset: 0, beatsPerBar: 4 }, markers: [] });
+const timeline = (comps: Comp[]): Timeline => ({ media: [media('a'), media('b'), VID], comps, tempo: { bpm: 120, offset: 0, beatsPerBar: 4 }, markers: [], patterns: {} });
 
 const provider = (videoFrames: Record<string, Frame> = {}): SourceProvider => ({
   image: async (m) => IMG[m.id],
@@ -113,5 +113,44 @@ describe('timeline', () => {
     expect(compDependsOn(t, 'b', 'a')).toBe(false);
     expect(compDependsOn(t, 'a', 'b')).toBe(true);
     expect(compDependsOn(t, 'b', 'b')).toBe(true);
+  });
+});
+
+describe('motion and temporal effects', () => {
+  // A still that moves: Transform with a saw LFO on Move X across the clip.
+  const moving = (extra: string[], frames = 20) => {
+    const tf = makeInstance('transform');
+    tf.anim = { x: { ...defaultLfo(), shape: 'saw', min: 0.5, max: 0.75 } };
+    const chain = [tf, ...extra.map((type) => makeInstance(type, type === 'feedback' ? { frames: 4 } : type === 'bleed' ? { frames: 4, block: 8, search: 8 } : {}))];
+    return timeline([comp('c', [track('t', [{ ...clip('k', 0, frames, [{ media: 'a' }]), kind: 'media', chain }])])]);
+  };
+  const diff = (a: Frame, b: Frame) => a.data.reduce((s, v, i) => s + Math.abs(v - b.data[i]), 0) / a.data.length;
+
+  test('an animated transform moves a still', async () => {
+    const t = moving([]);
+    expect(diff(await render(t, 'c', 0), await render(t, 'c', 10))).toBeGreaterThan(5);
+  });
+
+  test('wave ripples with its phase', async () => {
+    const w = makeInstance('wave', { amount: 20, size: 40 });
+    const t = (phase: number) => timeline([comp('c', [track('t', [{ ...clip('k', 0, 20, [{ media: 'a' }]), kind: 'media', chain: [{ ...w, params: { ...w.params, phase } }] }])])]);
+    expect(diff(await render(t(0), 'c', 0), await render(t(0.25), 'c', 0))).toBeGreaterThan(5);
+  });
+
+  for (const type of ['feedback', 'bleed'])
+    test(`${type} reads earlier frames, deterministically`, async () => {
+      const t = moving([type]), plain = moving([]);
+      const a = await render(t, 'c', 8);
+      expect((await render(t, 'c', 8)).data).toEqual(a.data);
+      // On the first frame there's no history: the effect passes the frame through (bleed) or leaves it as is.
+      expect(diff(await render(t, 'c', 0), await render(plain, 'c', 0))).toBeLessThan(1);
+      expect(diff(a, await render(plain, 'c', 8))).toBeGreaterThan(2);
+    });
+
+  test('temporal clips need their earlier video frames', () => {
+    const fb = makeInstance('feedback', { frames: 3 });
+    const t = timeline([comp('c', [track('t', [{ ...clip('k', 0, 20, [{ media: 'v' }]), kind: 'media', chain: [fb] }])])], );
+    expect(framesNeeded(t, 'c', 10).map((n) => n.index).sort((a, b) => a - b)).toEqual([7, 8, 9, 10]);
+    expect(framesNeeded(t, 'c', 1).map((n) => n.index).sort((a, b) => a - b)).toEqual([0, 1]);
   });
 });

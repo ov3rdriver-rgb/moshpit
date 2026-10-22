@@ -1,0 +1,304 @@
+// Automation: FL Studio-style automation clips on automation tracks. A curve clip plays a pattern of points
+// (patterns can be shared, so linked copies change together); an audio clip follows a feature of an audio track
+// through an envelope follower. Resolved per frame into plain param values before a comp renders.
+import { BASE_PARAMS } from './basemix';
+import type { SeedMode } from './model';
+import type { NumberParam, ParamDef } from './params';
+import { lfoValue, type Lfo, type LfoTime } from './lfo';
+import { EFFECTS } from './registry';
+import type { Comp, Tempo } from './timeline';
+
+// Present in every engine host (workers, Electron, Chromium, Node); the engine lib has no DOM types.
+declare function structuredClone<T>(v: T): T;
+
+export type CurveShape = 'linear' | 'hold' | 'curve';
+
+export interface CurvePoint {
+  /** Frames from the pattern start. */
+  t: number;
+  /** 0–1 across the target's range. */
+  v: number;
+  /** How the segment from this point to the next moves. */
+  shape: CurveShape;
+  /** For 'curve': −1 (fast then slow) to 1 (slow then fast). */
+  tension: number;
+}
+
+/** A shared curve. Clips reference patterns by id, so linked copies stay in step. */
+export interface Pattern {
+  id: string;
+  /** Pattern length in frames (for looping). */
+  length: number;
+  points: CurvePoint[];
+}
+
+/** What an automation clip drives. */
+export type AutoTarget =
+  | { effect: string; param: string }
+  | { base: string; param: string }
+  | { track: string; prop: 'opacity' };
+
+export const AUDIO_FEATURES = ['level', 'onsets', 'flux', 'sub', 'bass', 'low mid', 'mid', 'upper mid', 'presence', 'brilliance', 'air'] as const;
+export type AudioFeature = (typeof AUDIO_FEATURES)[number];
+
+export interface AudioDrive {
+  /** The audio track to follow. */
+  track: string;
+  feature: AudioFeature;
+  /** How far the feature moves the value, as a fraction of the target's range (negative pulls down). */
+  amount: number;
+  /** Envelope follower attack and release, in milliseconds. */
+  attack: number;
+  release: number;
+  invert: boolean;
+}
+
+export interface AutoClip {
+  id: string;
+  start: number;
+  length: number;
+  target: AutoTarget;
+  /** 'curve' sets the value from a pattern; 'audio' adds a modulation that follows an audio track. */
+  kind: 'curve' | 'audio';
+  /** Curve clips: the pattern, where in it the clip starts (frames), and whether it repeats. */
+  pattern?: string;
+  offset?: number;
+  loop?: boolean;
+  audio?: AudioDrive;
+}
+
+export interface AutoTrack {
+  id: string;
+  name: string;
+  mute: boolean;
+  clips: AutoClip[];
+}
+
+// ---------- curves ----------
+
+function ease(u: number, tension: number) {
+  if (tension === 0) return u;
+  const k = 1 + Math.abs(tension) * 4;
+  return tension > 0 ? Math.pow(u, k) : 1 - Math.pow(1 - u, k);
+}
+
+/** A pattern's value (0–1) at frame `x`. Before the first point it holds the first value; after the last, the last. */
+export function patternValue(p: Pattern, x: number): number {
+  const pts = p.points;
+  if (!pts.length) return 0;
+  if (x <= pts[0].t) return pts[0].v;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    if (x < b.t) {
+      if (a.shape === 'hold' || b.t === a.t) return a.v;
+      const u = (x - a.t) / (b.t - a.t);
+      return a.v + (b.v - a.v) * (a.shape === 'curve' ? ease(u, a.tension) : u);
+    }
+  }
+  return pts[pts.length - 1].v;
+}
+
+/** Where in its pattern a curve clip is at comp frame `frame`. */
+export function clipPatternFrame(c: AutoClip, p: Pattern, frame: number) {
+  const x = frame - c.start + (c.offset ?? 0);
+  return c.loop && p.length > 0 ? ((x % p.length) + p.length) % p.length : x;
+}
+
+// ---------- audio features ----------
+
+/** What a host supplies for audio-driven automation: a feature of an audio track (0–1) at a comp time. */
+export interface FeatureSampler {
+  /** The feature's raw value (0–1) at `seconds` of comp time, sampled at 100 per second. */
+  sample(track: string, feature: AudioFeature, seconds: number): number;
+  /** How many onsets the track has had up to `seconds` of comp time. */
+  onsetCount(track: string, seconds: number): number;
+}
+
+/** An envelope follower over the feature, run deterministically from 2 s before `seconds`. */
+export function followFeature(s: FeatureSampler, d: AudioDrive, seconds: number): number {
+  const dt = 0.01, a = 1 - Math.exp(-dt / Math.max(0.001, d.attack / 1000)), r = 1 - Math.exp(-dt / Math.max(0.001, d.release / 1000));
+  let env = 0;
+  for (let t = Math.max(0, seconds - 2); t <= seconds + 1e-9; t += dt) {
+    const x = s.sample(d.track, d.feature, t);
+    env += (x - env) * (x > env ? a : r);
+  }
+  return d.invert ? 1 - env : env;
+}
+
+// ---------- resolving ----------
+
+/** The param definition an automation target drives (null if it's gone). */
+export function targetDef(comp: Comp, t: AutoTarget): ParamDef | null {
+  if ('track' in t) return { kind: 'number', label: 'Opacity', min: 0, max: 1, step: 0.01, default: 1, animatable: true };
+  if ('base' in t) return (BASE_PARAMS as Record<string, ParamDef>)[t.param] ?? null;
+  for (const tr of comp.tracks)
+    for (const k of tr.clips) {
+      const fx = k.chain.find((f) => f.id === t.effect);
+      if (fx) return EFFECTS[fx.type]?.params[t.param] ?? null;
+    }
+  const fx = comp.finalChain.find((f) => f.id === t.effect);
+  return fx ? (EFFECTS[fx.type]?.params[t.param] ?? null) : null;
+}
+
+/** Map 0–1 onto a param: numbers across their range (stepped), enums by index, bools at the halfway mark. */
+export function denormalize(def: ParamDef, v: number): unknown {
+  const u = Math.max(0, Math.min(1, v));
+  if (def.kind === 'number') {
+    const d = def as NumberParam, raw = d.min + u * (d.max - d.min);
+    return Math.max(d.min, Math.min(d.max, Math.round(raw / d.step) * d.step));
+  }
+  if (def.kind === 'enum') return def.options[Math.min(def.options.length - 1, Math.floor(u * def.options.length))];
+  if (def.kind === 'bool') return u >= 0.5;
+  return undefined;
+}
+
+/** Normalise a param's current value into 0–1 (inverse of denormalize, for numbers, enums and bools). */
+export function normalize(def: ParamDef, value: unknown): number {
+  if (def.kind === 'number') return (Number(value) - def.min) / (def.max - def.min || 1);
+  if (def.kind === 'enum') return (def.options.indexOf(value as never) + 0.5) / def.options.length;
+  if (def.kind === 'bool') return value ? 1 : 0;
+  return 0;
+}
+
+const targetKey = (t: AutoTarget) => ('track' in t ? `track:${t.track}` : 'base' in t ? `base:${t.base}:${t.param}` : `fx:${t.effect}:${t.param}`);
+
+/** Seed index for the musical seed modes, from comp time. */
+function musicalSeed(mode: SeedMode, seconds: number, tempo: Tempo, s: FeatureSampler | undefined, comp: Comp): number | null {
+  if (mode.kind === 'everyBeat' || mode.kind === 'everyBar') {
+    const beat = Math.floor((seconds - tempo.offset) / (60 / tempo.bpm) + 1e-6);
+    return Math.max(0, mode.kind === 'everyBar' ? Math.floor(beat / tempo.beatsPerBar) : beat) + 1;
+  }
+  if (mode.kind === 'onset') {
+    const track = mode.track ?? comp.audio.find((a) => a.clips.length)?.id;
+    return track && s ? s.onsetCount(track, seconds) + 1 : 0;
+  }
+  return null;
+}
+
+/**
+ * The comp as it is at `frame`: every live automation clip applied to its target (curve clips set the value,
+ * the last one on the lowest track winning; audio clips then add their modulation; everything clamps to range),
+ * and musical seed modes turned into concrete seed indices. Returns the same comp if nothing applies.
+ */
+export function applyAutomation(comp: Comp, frame: number, patterns: Record<string, Pattern>, tempo: Tempo, sampler?: FeatureSampler): Comp {
+  const seconds = frame / comp.fps;
+  const sets = new Map<string, { target: AutoTarget; v: number }>();
+  const adds = new Map<string, { target: AutoTarget; d: number }>();
+  for (const tr of comp.automation ?? []) {
+    if (tr.mute) continue;
+    for (const c of tr.clips) {
+      if (frame < c.start || frame >= c.start + c.length) continue;
+      const key = targetKey(c.target);
+      if (c.kind === 'curve') {
+        const p = c.pattern ? patterns[c.pattern] : undefined;
+        if (p) sets.set(key, { target: c.target, v: patternValue(p, clipPatternFrame(c, p, frame)) });
+      } else if (c.audio && sampler) {
+        const prev = adds.get(key)?.d ?? 0;
+        adds.set(key, { target: c.target, d: prev + followFeature(sampler, c.audio, seconds) * c.audio.amount });
+      }
+    }
+  }
+  // LFO animators set a value where no curve clip does (curves win over LFOs; audio adds on top of both).
+  const lfoSet = (target: AutoTarget, anim: Record<string, Lfo> | undefined, param: string | null, time: LfoTime, key: string) => {
+    for (const [p, l] of Object.entries(anim ?? {})) {
+      if (param && p !== param) continue;
+      const t = 'base' in target ? { base: target.base, param: p } : 'effect' in target ? { effect: target.effect, param: p } : target;
+      const k = targetKey(t);
+      if (sets.has(k)) continue;
+      const v = lfoValue(l, time, `${comp.seed}:${key}:${p}`);
+      if (v !== null) sets.set(k, { target: t, v });
+    }
+  };
+  for (const tr of comp.tracks)
+    for (const c of tr.clips) {
+      if (frame < c.start || frame >= c.start + c.length) continue;
+      const time: LfoTime = { local: frame - c.start, length: c.length, fps: comp.fps, frame, tempo };
+      if (c.baseAnim) lfoSet({ base: c.id, param: '' }, c.baseAnim, null, time, `base:${c.id}`);
+      for (const fx of c.chain) if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, time, fx.seedKey ?? fx.id);
+    }
+  for (const fx of comp.finalChain)
+    if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, { local: frame, length: comp.frames, fps: comp.fps, frame, tempo }, fx.seedKey ?? fx.id);
+
+  const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset'].includes(f.seedMode.kind));
+  const anySeed = musical(comp.finalChain) || comp.tracks.some((t) => t.clips.some((k) => musical(k.chain)));
+  if (!sets.size && !adds.size && !anySeed) return comp;
+
+  const out: Comp = structuredClone(comp);
+  const keys = new Set([...sets.keys(), ...adds.keys()]);
+  for (const key of keys) {
+    const target = (sets.get(key) ?? adds.get(key))!.target;
+    const def = targetDef(out, target);
+    if (!def || !(def.kind === 'number' || def.kind === 'enum' || def.kind === 'bool')) continue;
+    const write = (cur: unknown) => {
+      const base = sets.has(key) ? sets.get(key)!.v : normalize(def, cur);
+      return denormalize(def, base + (adds.get(key)?.d ?? 0));
+    };
+    if ('track' in target) {
+      const t = out.tracks.find((x) => x.id === target.track);
+      if (t) t.opacity = write(t.opacity) as number;
+    } else if ('base' in target) {
+      for (const t of out.tracks)
+        for (const k of t.clips) if (k.id === target.base) (k.base as Record<string, unknown>)[target.param] = write((k.base as Record<string, unknown>)[target.param]);
+    } else {
+      for (const fx of [...out.finalChain, ...out.tracks.flatMap((t) => t.clips.flatMap((k) => k.chain))])
+        if (fx.id === target.effect) fx.params[target.param] = write(fx.params[target.param]);
+    }
+  }
+  if (anySeed) {
+    for (const fx of [...out.finalChain, ...out.tracks.flatMap((t) => t.clips.flatMap((k) => k.chain))]) {
+      const i = musicalSeed(fx.seedMode, seconds, tempo, sampler, out);
+      if (i !== null) fx.seedMode = { kind: 'index', i };
+    }
+  }
+  return out;
+}
+
+/** The analysis data a sampler reads (the media package's AudioAnalysis has this shape). */
+export interface FeatureData {
+  rate: number;
+  rms: number[];
+  bands: number[][];
+  flux: number[];
+  onsets: number[];
+}
+
+const BANDS: Record<string, number> = { sub: 0, bass: 1, 'low mid': 2, mid: 3, 'upper mid': 4, presence: 5, brilliance: 6, air: 7 };
+
+/**
+ * A FeatureSampler over a timeline's audio tracks: the feature of whichever audio clip plays on the track at a
+ * comp time, read from that media's analysis (by hash). Silence where no clip plays.
+ */
+export function makeSampler(comps: Comp[], media: { id: string; hash: string }[], analysis: (hash: string) => FeatureData | undefined): FeatureSampler {
+  const tracks = new Map(comps.flatMap((c) => c.audio.map((t) => [t.id, { t, fps: c.fps }] as const)));
+  const hashOf = new Map(media.map((m) => [m.id, m.hash]));
+  const at = (track: string, seconds: number) => {
+    const e = tracks.get(track);
+    if (!e) return null;
+    const f = seconds * e.fps;
+    const clip = e.t.clips.find((k) => f >= k.start && f < k.start + k.length);
+    const data = clip && analysis(hashOf.get(clip.media) ?? '');
+    return clip && data ? { clip, data, fps: e.fps, inner: clip.in + seconds - clip.start / e.fps } : null;
+  };
+  return {
+    sample(track, feature, seconds) {
+      const a = at(track, seconds);
+      if (!a) return 0;
+      const i = Math.round(a.inner * a.data.rate);
+      if (feature === 'onsets') return a.data.onsets.some((o) => Math.abs(o - a.inner) < 0.5 / a.data.rate) ? 1 : 0;
+      const arr = feature === 'level' ? a.data.rms : feature === 'flux' ? a.data.flux : a.data.bands[BANDS[feature]];
+      return (arr?.[i] ?? 0) / 255;
+    },
+    onsetCount(track, seconds) {
+      const e = tracks.get(track);
+      if (!e) return 0;
+      let n = 0;
+      for (const k of e.t.clips) {
+        const data = analysis(hashOf.get(k.media) ?? '');
+        if (!data) continue;
+        const from = k.in, to = k.in + k.length / e.fps, upTo = k.in + seconds - k.start / e.fps;
+        for (const o of data.onsets) if (o >= from && o < to && o <= upTo) n++;
+      }
+      return n;
+    },
+  };
+}

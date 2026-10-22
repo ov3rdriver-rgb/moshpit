@@ -3,6 +3,7 @@ import { BASE_PARAMS, compDependsOn, EFFECT_HELP, EFFECT_LIST, EFFECTS, type Eff
 import { useState } from 'react';
 import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, relink, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
+import { AutoClipPanel, ModList } from './AutoPanel';
 import { MediaBin } from './MediaBin';
 import { breakApartSelected } from './Timeline';
 import { isAvailable, mediaUrl } from '../media';
@@ -156,17 +157,25 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
       <div className="colorpick">
         <select
           id={`${id}-seedmode`}
-          title="Fixed holds one random look; every frame or every N frames re-rolls it over time"
+          title="Fixed holds one random look; the others re-roll it over time: every frame, every N frames, on every beat or bar of the tempo, or on every onset (hit) of an audio track"
           value={mode.kind}
           onChange={(e) => {
             const k = e.target.value;
-            set(k === 'everyN' ? { kind: 'everyN', n } : k === 'everyFrame' ? { kind: 'everyFrame' } : { kind: 'fixed' });
+            set(
+              k === 'everyN' ? { kind: 'everyN', n }
+              : k === 'everyFrame' || k === 'everyBeat' || k === 'everyBar' ? { kind: k }
+              : k === 'onset' ? { kind: 'onset' }
+              : { kind: 'fixed' },
+            );
             actions.endGesture();
           }}
         >
           <option value="fixed">fixed</option>
           <option value="everyFrame">every frame</option>
           <option value="everyN">every N frames</option>
+          <option value="everyBeat">every beat</option>
+          <option value="everyBar">every bar</option>
+          <option value="onset">on onset (audio hits)</option>
         </select>
         {mode.kind === 'everyN' && (
           <input
@@ -276,6 +285,7 @@ function CompPanel() {
 
 export function Rack() {
   const tab = useApp((s) => s.tab);
+  const autoClip = useApp((s) => (s.autoClipId ? currentComp(s).automation.flatMap((t) => t.clips).find((c) => c.id === s.autoClipId) : undefined));
   const clip = useApp(currentClip);
   const compId = useApp((s) => currentComp(s).id);
   return (
@@ -288,6 +298,7 @@ export function Rack() {
         ))}
       </div>
       {tab === 'bin' && <MediaBin />}
+      {tab === 'clip' && autoClip && <AutoClipPanel clip={autoClip} />}
       {tab === 'clip' && (
         <>
           <Sources />
@@ -299,6 +310,7 @@ export function Rack() {
         <>
           <CompPanel />
           <Chain title="Final chain" aux="runs on the composite" target={`final:${compId}`} />
+          <ModList />
         </>
       )}
     </div>

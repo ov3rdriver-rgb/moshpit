@@ -1,0 +1,157 @@
+// Editor-style trims and edits (as on DaVinci Resolve's Edit page): ripple trim, roll, slide, nudge, replace,
+// clip enable and colour. Locked tracks refuse every edit.
+import { CLIP_COLORS, type Clip, type ClipSource, type Track } from '@moshpit/engine';
+import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
+import { locateClip, type Project } from './model';
+
+const def = (d: CommandDef) => {
+  COMMANDS[d.name] = d;
+};
+const str = (description: string, optional = false): ArgSpec => ({ type: 'string', description, optional });
+const int = (description: string, optional = false, min?: number): ArgSpec => ({ type: 'integer', description, optional, min });
+const bool = (description: string, optional = false): ArgSpec => ({ type: 'boolean', description, optional });
+const json = (description: string, shape: string, optional = false): ArgSpec => ({ type: 'json', description, shape, optional });
+
+/** Throw if a track is locked. */
+export function assertUnlocked(track: Track) {
+  if (track.locked) throw new Error(`${track.name} is locked.`);
+}
+
+/** Shift a clip's in-points by `frames` (seconds for videos, frames for comps). */
+function shiftIns(p: Project, c: Clip, frames: number, fps: number) {
+  for (const s of c.sources) {
+    if ('below' in s) continue;
+    if ('media' in s) {
+      if (p.media.find((m) => m.id === s.media)?.video) s.in = Math.max(0, Math.round(((s.in ?? 0) + frames / fps) * 1e6) / 1e6);
+    } else s.in = Math.max(0, (s.in ?? 0) + frames);
+  }
+}
+
+const end = (c: Clip) => c.start + c.length;
+/** The clip touching `c` on one side (no gap), if any. */
+const neighbour = (t: Track, c: Clip, side: 'before' | 'after') =>
+  t.clips.find((k) => k.id !== c.id && (side === 'after' ? k.start === end(c) : end(k) === c.start));
+
+def({
+  name: 'clip.rippleTrim',
+  description: 'Trim a clip edge and ripple: later clips on the track move to close (or open) the difference. Trimming the head keeps the clip\'s position and moves its in-points.',
+  args: { clip: str('Clip id'), edge: { type: 'enum', description: 'Which edge', options: ['start', 'end'] }, frames: int('Frames to trim (positive shortens the clip)') },
+  apply(p, a) {
+    const { comp: c, track, clip } = locateClip(p, a.clip as string);
+    assertUnlocked(track);
+    const d = Math.max(-100000, Math.min(clip.length - 1, a.frames as number)), oldEnd = end(clip);
+    if (a.edge === 'start') {
+      // A negative trim extends the head into earlier content (in-points can't go below zero).
+      shiftIns(p, clip, d, c.fps);
+    }
+    clip.length -= d;
+    for (const k of track.clips) if (k.id !== clip.id && k.start >= oldEnd) k.start -= d;
+  },
+});
+def({
+  name: 'clip.roll',
+  description: 'Roll the edit point between a clip and the clip touching it: one gets longer, the other shorter, nothing else moves.',
+  args: { clip: str('Clip id'), edge: { type: 'enum', description: 'Which of its edit points', options: ['start', 'end'] }, frames: int('Frames to move the edit point (positive is later)') },
+  apply(p, a) {
+    const { comp: c, track, clip } = locateClip(p, a.clip as string);
+    assertUnlocked(track);
+    const left = a.edge === 'end' ? clip : neighbour(track, clip, 'before');
+    const right = a.edge === 'end' ? neighbour(track, clip, 'after') : clip;
+    if (!left || !right) throw new Error('There is no clip on the other side of that edit point to roll with.');
+    const d = Math.max(1 - left.length, Math.min(right.length - 1, a.frames as number));
+    left.length += d;
+    right.start += d;
+    right.length -= d;
+    shiftIns(p, right, d, c.fps);
+  },
+});
+def({
+  name: 'clip.slide',
+  description: 'Slide a clip between its neighbours: it moves, the clip before it gets longer or shorter to meet it, and the clip after it adjusts its head. Its own content stays the same.',
+  args: { clip: str('Clip id'), frames: int('Frames to slide (positive is later)') },
+  apply(p, a) {
+    const { comp: c, track, clip } = locateClip(p, a.clip as string);
+    assertUnlocked(track);
+    const before = neighbour(track, clip, 'before'), after = neighbour(track, clip, 'after');
+    let d = a.frames as number;
+    if (before) d = Math.max(d, 1 - before.length);
+    else d = Math.max(d, -clip.start);
+    if (after) d = Math.min(d, after.length - 1);
+    if (before) before.length += d;
+    clip.start += d;
+    if (after) {
+      after.start += d;
+      after.length -= d;
+      shiftIns(p, after, d, c.fps);
+    }
+  },
+});
+def({
+  name: 'clips.nudge',
+  description: 'Move clips by a number of frames (they overwrite what they land on). Clips on locked tracks are skipped.',
+  args: { clips: json('Clip ids', 'string[]'), frames: int('Frames (negative is earlier)') },
+  apply(p, a) {
+    const d = a.frames as number;
+    for (const id of a.clips as string[]) {
+      const { track, clip } = locateClip(p, id);
+      if (track.locked) continue;
+      clip.start = Math.max(0, clip.start + d);
+    }
+    // Overwrite: each moved clip wins where it lands, in the order given.
+    for (const id of a.clips as string[]) {
+      const { track } = locateClip(p, id);
+      if (!track.locked) COMMANDS['clip.move'].apply(p, { clip: id, start: locateClip(p, id).clip.start });
+    }
+  },
+});
+def({
+  name: 'clip.set',
+  description: 'Enable or disable a clip (disabled clips don\'t render), or set its label colour.',
+  args: { clip: str('Clip id'), disabled: bool('Disabled', true), color: { type: 'enum', description: 'Label colour (or "none")', options: ['none', ...CLIP_COLORS], optional: true } },
+  apply(p, a) {
+    const { clip } = locateClip(p, a.clip as string);
+    if (a.disabled !== undefined) clip.disabled = (a.disabled as boolean) || undefined;
+    if (a.color !== undefined) clip.color = a.color === 'none' ? undefined : (a.color as string);
+  },
+});
+def({
+  name: 'clip.replace',
+  description: 'Replace a clip\'s (first) source, keeping its place, length and effects (Resolve\'s replace edit).',
+  args: { clip: str('Clip id'), source: json('New source', '{media:id, in?} | {comp:id, in?}') },
+  apply(p, a) {
+    const { track, clip } = locateClip(p, a.clip as string);
+    assertUnlocked(track);
+    const s = a.source as ClipSource;
+    if ('below' in s) throw new Error('Replace with a media item or comp.');
+    if ('media' in s) {
+      const m = p.media.find((x) => x.id === s.media);
+      if (!m) throw new Error(`No media ${s.media}.`);
+      if (m.audio && !m.video) throw new Error(`${m.name} is audio: put it on an audio track.`);
+    }
+    if (clip.sources.length) clip.sources[0] = s;
+    else clip.sources.push(s);
+  },
+});
+
+/** Picture-clip commands that edit a track and must respect its lock (clip id or track id argument). */
+export const LOCKED_EDITS: Record<string, 'clip' | 'track' | 'clips'> = {
+  'clip.move': 'clip', 'clip.trim': 'clip', 'clip.slip': 'clip', 'clip.split': 'clip', 'clip.remove': 'clip', 'clip.rippleDelete': 'clip',
+  'clip.breakApart': 'clip', 'clip.duplicate': 'clip', 'clip.add': 'track', 'clip.addMedia': 'track', 'clip.paste': 'track', 'gap.close': 'track',
+  'clip.combine': 'clips', 'source.add': 'clip', 'source.remove': 'clip', 'source.set': 'clip', 'source.move': 'clip',
+};
+
+// Wrap those commands with the lock check (picture clips on a locked track can't be edited).
+for (const [name, by] of Object.entries(LOCKED_EDITS)) {
+  const d = COMMANDS[name];
+  if (!d) continue;
+  const apply = d.apply;
+  d.apply = (p, a) => {
+    if (by === 'clip') assertUnlocked(locateClip(p, a.clip as string).track);
+    else if (by === 'clips') for (const id of a.clips as string[]) assertUnlocked(locateClip(p, id).track);
+    else {
+      const t = p.comps.flatMap((c) => c.tracks).find((x) => x.id === a.track);
+      if (t) assertUnlocked(t);
+    }
+    return apply(p, a);
+  };
+}

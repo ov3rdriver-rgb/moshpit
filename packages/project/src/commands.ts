@@ -1,8 +1,8 @@
 // The command layer: every edit to a project is a named command with a typed argument schema.
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
-  applyRecipe, BASE_PARAMS, compDependsOn, defaultStill, EFFECTS, importPresetV1, makeInstance, RECIPES, resolveParams,
-  TRACK_BLENDS, type Clip, type ClipSource, type EffectInstance, type MediaItem, type SeedMode, type Track,
+  applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
+  TRACK_BLENDS, type Clip, type ClipSource, type Lfo, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
 import { chainOf, comp, locateClip, locateEffect, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
 
@@ -225,14 +225,35 @@ def({
     const src = comp(p, a.comp as string), c = structuredClone(src);
     c.id = uid('comp');
     c.name = `${src.name} copy`;
+    // Fresh ids everywhere; remember the mapping so automation and seed keys follow their targets.
+    const ids = new Map<string, string>();
+    const renew = (old: string, next: string) => (ids.set(old, next), next);
     for (const t of c.tracks) {
-      t.id = uid('trk');
-      for (const k of t.clips) { k.id = uid('clip'); for (const f of k.chain) f.id = makeInstance(f.type).id; }
+      t.id = renew(t.id, uid('trk'));
+      for (const k of t.clips) {
+        k.id = renew(k.id, uid('clip'));
+        for (const f of k.chain) {
+          f.seedKey = f.seedKey ?? f.id;
+          f.id = renew(f.id, makeInstance(f.type).id);
+        }
+      }
     }
-    for (const f of c.finalChain) f.id = makeInstance(f.type).id;
+    for (const f of c.finalChain) {
+      f.seedKey = f.seedKey ?? f.id;
+      f.id = renew(f.id, makeInstance(f.type).id);
+    }
     for (const t of c.audio) {
-      t.id = uid('atrk');
+      t.id = renew(t.id, uid('atrk'));
       for (const k of t.clips) k.id = uid('aclip');
+    }
+    for (const t of c.automation) {
+      t.id = uid('autotrk');
+      for (const k of t.clips) {
+        k.id = uid('auto');
+        const tg = k.target as Record<string, string>;
+        for (const key of ['effect', 'base', 'track']) if (tg[key]) tg[key] = ids.get(tg[key]) ?? tg[key];
+        if (k.audio) k.audio.track = ids.get(k.audio.track) ?? k.audio.track;
+      }
     }
     p.comps.push(c);
     return c.id;
@@ -283,11 +304,11 @@ def({
   args: {
     track: str('Track id'), name: str('Name', true),
     blend: { type: 'enum', description: 'Blend mode onto the tracks below', options: TRACK_BLENDS, optional: true },
-    opacity: num('Opacity 0–1', true, 0, 1), mute: bool('Muted', true), solo: bool('Soloed', true),
+    opacity: num('Opacity 0–1', true, 0, 1), mute: bool('Muted', true), solo: bool('Soloed', true), locked: bool('Locked against edits', true),
   },
   apply(p, a) {
     const { track } = locateTrack(p, a.track as string);
-    for (const k of ['name', 'blend', 'opacity', 'mute', 'solo'] as const)
+    for (const k of ['name', 'blend', 'opacity', 'mute', 'solo', 'locked'] as const)
       if (a[k] !== undefined) (track as unknown as Record<string, unknown>)[k] = a[k];
   },
 });
@@ -725,14 +746,20 @@ def({
 def({
   name: 'effect.set',
   description: 'Turn an effect on or off, or set its seed mode.',
-  args: { effect: str('Effect instance id'), on: bool('Enabled', true), seedMode: json('Seed mode', '{kind:"fixed"} | {kind:"everyFrame"} | {kind:"everyN", n}', true) },
+  args: {
+    effect: str('Effect instance id'), on: bool('Enabled', true),
+    seedMode: json('Seed mode', '{kind:"fixed"} | {kind:"everyFrame"} | {kind:"everyN", n} | {kind:"everyBeat"} | {kind:"everyBar"} | {kind:"onset", track?}', true),
+  },
   apply(p, a) {
     const { fx } = locateEffect(p, a.effect as string);
     if (a.on !== undefined) fx.on = a.on as boolean;
     if (a.seedMode !== undefined) {
       const m = a.seedMode as SeedMode;
-      if (!['fixed', 'everyFrame', 'everyN'].includes(m?.kind)) throw new Error('effect.set: bad seed mode.');
-      fx.seedMode = m.kind === 'everyN' ? { kind: 'everyN', n: Math.max(1, Math.round(m.n)) } : m;
+      if (!['fixed', 'everyFrame', 'everyN', 'everyBeat', 'everyBar', 'onset'].includes(m?.kind)) throw new Error('effect.set: bad seed mode.');
+      fx.seedMode =
+        m.kind === 'everyN' ? { kind: 'everyN', n: Math.max(1, Math.round(m.n)) }
+        : m.kind === 'onset' ? (m.track ? { kind: 'onset', track: m.track } : { kind: 'onset' })
+        : ({ kind: m.kind } as SeedMode);
     }
   },
 });
@@ -746,6 +773,46 @@ def({
     fx.params = resolveParams(d.params, { ...fx.params, [a.key as string]: a.value });
   },
 });
+def({
+  name: 'param.animate',
+  description: 'Give a setting an LFO animator (sweeps it over time), change it, or remove it (lfo: null). Pass effect for an effect param, or clip for a base-mix param.',
+  args: {
+    effect: str('Effect instance id', true), clip: str('Clip id (base-mix params)', true), param: str('Param key'),
+    lfo: json('Animator, merged over the current one or the defaults', '{shape?, rate?, sync?: "clip"|"beat"|"bar"|"second", min?, max?, phase?, chance?, from?, to?} | null'),
+  },
+  apply(p, a) {
+    const key = a.param as string;
+    let schema: Record<string, ParamDef>, owner: { anim?: Record<string, Lfo> }, field: 'anim' | 'baseAnim' = 'anim';
+    if (a.effect) {
+      const { fx } = locateEffect(p, a.effect as string);
+      schema = EFFECTS[fx.type].params;
+      owner = fx;
+    } else if (a.clip) {
+      const { clip } = locateClip(p, a.clip as string);
+      schema = BASE_PARAMS as Record<string, ParamDef>;
+      owner = clip as unknown as { anim?: Record<string, Lfo> };
+      field = 'baseAnim';
+    } else throw new Error('param.animate: pass effect or clip.');
+    const d = schema[key];
+    if (!d) throw new Error(`No param "${key}".`);
+    if (!d.animatable || !['number', 'enum', 'bool'].includes(d.kind)) throw new Error(`"${d.label}" can't be animated.`);
+    const bag = ((owner as Record<string, unknown>)[field] ?? {}) as Record<string, Lfo>;
+    if (a.lfo === null) delete bag[key];
+    else bag[key] = cleanLfo({ ...(bag[key] ?? defaultLfo()), ...(a.lfo as Partial<Lfo>) });
+    if (Object.keys(bag).length) (owner as Record<string, unknown>)[field] = bag;
+    else delete (owner as Record<string, unknown>)[field];
+  },
+});
+
+/** Validate and clamp an animator. */
+function cleanLfo(l: Lfo): Lfo {
+  if (!LFO_SHAPES.includes(l.shape)) throw new Error(`Unknown LFO shape "${l.shape}".`);
+  if (!LFO_SYNCS.includes(l.sync)) throw new Error(`Unknown LFO sync "${l.sync}".`);
+  const u = (v: number, d: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d);
+  const rate = Number.isFinite(l.rate) ? Math.max(1 / 64, Math.min(64, l.rate)) : 1;
+  return { shape: l.shape, rate, sync: l.sync, min: u(l.min, 0), max: u(l.max, 1), phase: u(l.phase, 0), chance: u(l.chance, 1), from: u(l.from, 0), to: u(l.to, 1) };
+}
+
 def({
   name: 'recipe.apply',
   description: 'Replace a clip\'s base mix and chain with a recipe (and set the comp background).',

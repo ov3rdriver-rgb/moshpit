@@ -17,6 +17,10 @@ export const EFFECT_HELP: Record<string, string> = {
   echo: 'Layers scaled, rotated and drifting copies of the frame over itself.',
   crush: 'Pixelates, posterizes or turns the image black and white.',
   noise: 'Adds film grain and CRT-style scanlines.',
+  transform: 'Moves, zooms and rotates the frame. Animate it with the wave buttons to make a still move.',
+  wave: 'Bends rows or columns along a sine wave. Animate the phase to make it ripple.',
+  feedback: 'Video feedback: lays the last output, zoomed, turned and drifted, over each new frame.',
+  bleed: 'Temporal datamosh: the last output is dragged along the new frame\'s motion instead of showing the new picture.',
 };
 
 export const PARAM_HELP: Record<string, Record<string, string>> = {
@@ -151,6 +155,35 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     length: 'Longest drip, in pixels (at 1024 px).',
     step: 'Stair-step width.',
     chance: 'Share of edge pixels that drip.',
+  },
+  transform: {
+    x: 'Moves the frame sideways, as a share of its width.',
+    y: 'Moves the frame up or down, as a share of its height.',
+    zoom: 'Scales the frame around its centre.',
+    rot: 'Turns the frame around its centre.',
+    edge: 'Wrap tiles the frame so edges never show; clear leaves them transparent.',
+  },
+  wave: {
+    amount: 'How far rows or columns are pushed.',
+    size: 'Length of one wave, at 1024 px.',
+    phase: 'Where the wave starts. Animate it with a saw to make the wave travel.',
+    dir: 'Horizontal bends rows sideways; vertical bends columns up and down.',
+  },
+  feedback: {
+    frames: 'How many earlier frames the feedback remembers. More is longer trails but slower renders.',
+    amount: 'How strongly the last output stays: higher is longer trails.',
+    zoom: 'How much the trail grows (or shrinks) each frame.',
+    rot: 'How much the trail turns each frame.',
+    dx: 'How far the trail drifts sideways each frame.',
+    dy: 'How far the trail drifts up or down each frame.',
+    op: 'How the trail combines: trails fades it in, the others blend it.',
+  },
+  bleed: {
+    frames: 'How many earlier frames the smear builds over. More is a longer bleed but slower renders.',
+    block: 'Macroblock size: the squares that move together.',
+    search: 'How far it looks for each block\'s motion.',
+    refresh: 'Chance a block shows the new picture instead of smearing (like a keyframe).',
+    boost: 'Multiplies the motion, so small moves smear further.',
   },
 };
 

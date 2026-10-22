@@ -49,6 +49,8 @@ export interface EffectDef<P extends ParamSchema = ParamSchema> {
   params: P;
   backend: 'cpu' | 'gpu';
   temporal?: boolean;
+  /** Temporal effects: the most frames back they ever read (hosts pre-decode video that far back). */
+  maxHistory?: number;
   analysis?: string[];
   /** The frame passed in is owned by the effect and may be mutated. */
   run(frame: Frame, params: Resolved<P>, ctx: EffectContext): Frame | Promise<Frame>;

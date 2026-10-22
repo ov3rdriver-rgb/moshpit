@@ -1,6 +1,6 @@
 // App state. Every change to the project is a command from @moshpit/project, run through `actions.run`,
 // which records undo history. UI state (selection, playhead, panels) lives beside it and isn't undone.
-import type { Clip, Comp, EffectInstance } from '@moshpit/engine';
+import type { AutoTarget, Clip, Comp, EffectInstance } from '@moshpit/engine';
 import { newProject, runCommand, type Project, type SnapMode } from '@moshpit/project';
 import { createStore, useStore } from 'zustand';
 
@@ -20,6 +20,16 @@ export interface ExportJob {
 }
 
 const HISTORY_LIMIT = 200;
+
+const VIEW_KEY = 'moshpit.view';
+/** Remembered layout sizes, if any. */
+const VIEW: { panelH?: number; trackH?: Record<string, number>; rowH?: number } = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+})();
 /** Edits with the same key this close together (one slider drag, one text field) merge into one undo step. */
 const COALESCE_MS = 1500;
 
@@ -76,6 +86,22 @@ export interface AppState {
   audioReady: Record<string, boolean>;
   /** The selected audio clip (audio clips select apart from picture clips). */
   audioClipId: string | null;
+  /** The selected automation clip. */
+  autoClipId: string | null;
+  /** The automation clip whose curve is open in the editor. */
+  editingCurve: string | null;
+  /** Height of the timeline's track area, in pixels (the splitter above the transport sets it). */
+  panelH: number;
+  /** Heights of individually resized tracks (picture, automation or audio), by track id. */
+  trackH: Record<string, number>;
+  /** Timeline tool: selection (A), trim (T: ripple, roll, slip, slide) or blade (B). */
+  tool: 'select' | 'trim' | 'blade';
+  /** The bin item F9–F12 edits use. */
+  binSel: { media: string } | { comp: string } | null;
+  /** The right-click menu on a clip, if open. */
+  clipMenu: { x: number; y: number; clip: string; frame: number } | null;
+  /** The right-click menu on a param, if open. */
+  menu: { x: number; y: number; target: AutoTarget } | null;
   /** What goes on a video export's soundtrack. */
   exportAudio: 'tracks' | 'video' | 'none';
   snap: SnapMode;
@@ -115,12 +141,20 @@ export const createAppStore = (project = newProject()) =>
     proxyProgress: {},
     audioReady: {},
     audioClipId: null,
+    autoClipId: null,
+    editingCurve: null,
+    menu: null,
+    tool: 'select',
+    binSel: null,
+    clipMenu: null,
+    panelH: VIEW.panelH ?? 200,
+    trackH: VIEW.trackH ?? {},
     exportAudio: 'tracks',
     snap: 'beats',
     zoom: 6,
     view: { z: 1, x: 0, y: 0 },
     clipboard: null,
-    rowH: 44,
+    rowH: VIEW.rowH ?? 44,
   }));
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -216,6 +250,16 @@ export const currentChain = (s: AppState): EffectInstance[] =>
   s.tab === 'comp' ? currentComp(s).finalChain : (currentClip(s)?.chain ?? []);
 
 export const store = createAppStore();
+
+// Layout sizes are per-viewer conveniences: remembered in localStorage (which may be unavailable).
+store.subscribe((s, prev) => {
+  if (s.panelH === prev.panelH && s.trackH === prev.trackH && s.rowH === prev.rowH) return;
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ panelH: s.panelH, trackH: s.trackH, rowH: s.rowH }));
+  } catch {
+    /* not remembered this time */
+  }
+});
 export const actions = projectActions(store);
 export const useApp = <T,>(sel: (s: AppState) => T) => useStore(store, sel);
 

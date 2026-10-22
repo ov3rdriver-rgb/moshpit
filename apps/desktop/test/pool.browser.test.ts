@@ -25,7 +25,7 @@ const project = newProject([
 ]);
 const req = (over: Partial<RenderRequest> = {}, seed = 4417): RenderRequest => ({
   timeline: { ...project, comps: project.comps.map((c) => ({ ...c, longSide: 256, seed })) },
-  comp: project.mainComp, frame: 0, longSide: 256, sourceCap: 2048, images: ['a', 'b'], videos: {},
+  comp: project.mainComp, frame: 0, longSide: 256, sourceCap: 2048, images: ['a', 'b'], analyses: [], videos: {},
   flatten: true, png: false,
   ...over,
 });

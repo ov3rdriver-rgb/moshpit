@@ -32,27 +32,34 @@ export interface RenderResult {
  * Render one frame: fit sources, base mix, then the effect chain. `frame` is the comp frame index;
  * it only matters to instances whose seed mode re-rolls over time (a still is frame 0).
  */
-export async function renderStill(still: Still, sourceFrames: Frame[], raster: Raster, longSide = still.longSide, frame = 0): Promise<RenderResult> {
+export async function renderStill(
+  still: Still, sourceFrames: Frame[], raster: Raster, longSide = still.longSide, frame = 0, history?: ChainHistory,
+): Promise<RenderResult> {
   const [W, H] = frameSize(longSide, still.aspect, sourceFrames[0]);
   const k = Math.max(W, H) / 1024, notes: Record<string, string> = {};
   const sources = fitSources(sourceFrames, W, H, raster);
   const img = sources.length
     ? baseMix(sources, W, H, baseMixRng(still.seed), resolveParams(BASE_PARAMS, still.clip.base), k, raster)
     : makeFrame(W, H);
-  return { frame: await runChain(img, still.clip.chain, still.seed, frame, sources, raster, notes), notes };
+  return { frame: await runChain(img, still.clip.chain, still.seed, frame, sources, raster, notes, history), notes };
 }
+
+/** Where temporal effects get earlier frames: the input of chain step `index`, `n` frames back. */
+export type ChainHistory = (index: number, n: number) => Promise<Frame | null>;
 
 /** Run an effect chain over a frame. `frame` is the frame index seed modes count from. */
 export async function runChain(
   img: Frame, chain: EffectInstance[], seed: number, frame: number, sources: Source[], raster: Raster, notes: Record<string, string>,
+  history?: ChainHistory,
 ): Promise<Frame> {
   const k = Math.max(img.width, img.height) / 1024;
-  for (const fx of chain) {
+  for (const [i, fx] of chain.entries()) {
     const def = EFFECTS[fx.type];
     if (!fx.on || !def) continue;
     const ctx = {
       rng: instanceRng(seed, fx.seedKey ?? fx.id, seedIndexFor(fx.seedMode, frame)),
-      k, sources, raster,
+      k, sources, raster, frame,
+      ...(def.temporal && history ? { history: (n: number) => history(i, n) } : {}),
       note: (m: string) => { notes[fx.id] = m; },
     };
     img = await def.run(cloneFrame(img), resolveParams(def.params, fx.params), ctx);

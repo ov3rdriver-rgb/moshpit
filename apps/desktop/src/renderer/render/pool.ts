@@ -1,4 +1,5 @@
 // A pool of engine workers. The UI thread only queues jobs and draws results.
+import type { FeatureData } from '@moshpit/engine';
 import type { FromWorker, RenderOutput, RenderRequest, ToWorker } from './protocol';
 
 export class StaleRender extends Error {
@@ -28,6 +29,7 @@ interface Slot {
   worker: Worker;
   job: Job | null;
   media: Set<string>;
+  analyses: Set<string>;
 }
 
 export type WorkerFactory = () => Worker;
@@ -42,11 +44,12 @@ export class RenderPool {
   private slots: Slot[];
   private queue: Job[] = [];
   private media = new Map<string, Uint8Array>();
+  private analyses = new Map<string, FeatureData>();
   private nextId = 1;
 
   constructor(size = defaultPoolSize(), factory: WorkerFactory = defaultWorkerFactory) {
     this.slots = Array.from({ length: size }, () => {
-      const slot: Slot = { worker: factory(), job: null, media: new Set() };
+      const slot: Slot = { worker: factory(), job: null, media: new Set(), analyses: new Set() };
       slot.worker.onmessage = (e: MessageEvent<FromWorker>) => this.finish(slot, e.data);
       slot.worker.onerror = (e) => this.fail(slot, new Error(e.message || 'Render worker crashed.'));
       return slot;
@@ -57,9 +60,18 @@ export class RenderPool {
     return this.slots.length;
   }
 
+  /** Register audio analysis for automation. Workers receive it the first time a job needs it. */
+  addAnalysis(hash: string, data: FeatureData) {
+    this.analyses.set(hash, data);
+  }
+
   /** Register encoded media. Workers receive it the first time a job needs it. */
   addMedia(hash: string, bytes: Uint8Array) {
     this.media.set(hash, bytes);
+  }
+
+  hasAnalysis(hash: string) {
+    return this.analyses.has(hash);
   }
 
   hasMedia(hash: string) {
@@ -119,6 +131,12 @@ export class RenderPool {
         const copy = bytes.slice().buffer as ArrayBuffer;
         slot.worker.postMessage({ t: 'media', hash: h, bytes: copy } satisfies ToWorker, [copy]);
         slot.media.add(h);
+      }
+      for (const h of job.req.analyses) {
+        const data = this.analyses.get(h);
+        if (!data || slot.analyses.has(h)) continue;
+        slot.worker.postMessage({ t: 'analysis', hash: h, data } satisfies ToWorker);
+        slot.analyses.add(h);
       }
       slot.job = job;
       // Raw frames are transferred, not copied: the caller hands them over.

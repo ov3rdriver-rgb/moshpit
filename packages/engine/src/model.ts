@@ -2,16 +2,27 @@
 declare const crypto: { randomUUID(): string };
 import { BASE_PARAMS, type BaseParams } from './basemix';
 import { resolveParams } from './params';
+import type { Lfo } from './lfo';
 import { EFFECTS } from './registry';
 
 /** How an instance's randomness changes over time: hold one look, or re-roll every frame or every N frames. */
-export type SeedMode = { kind: 'fixed' } | { kind: 'everyFrame' } | { kind: 'everyN'; n: number };
+export type SeedMode =
+  | { kind: 'fixed' }
+  | { kind: 'everyFrame' }
+  | { kind: 'everyN'; n: number }
+  /** Musical modes: re-roll on every beat or bar of the tempo map, or on every onset of an audio track. */
+  | { kind: 'everyBeat' }
+  | { kind: 'everyBar' }
+  | { kind: 'onset'; track?: string }
+  /** A concrete seed index: what the musical modes resolve to for one frame (see applyAutomation). */
+  | { kind: 'index'; i: number };
 
 /** The frame seed index that goes into an instance's RNG at a given comp frame. */
 export function seedIndexFor(mode: SeedMode | undefined, frame: number): number {
   switch (mode?.kind) {
     case 'everyFrame': return frame;
     case 'everyN': return Math.floor(frame / Math.max(1, Math.round(mode.n)));
+    case 'index': return mode.i;
     default: return 0;
   }
 }
@@ -22,6 +33,8 @@ export interface EffectInstance {
   on: boolean;
   params: Record<string, unknown>;
   seedMode: SeedMode;
+  /** LFO animators by param name (see lfo.ts). */
+  anim?: Record<string, Lfo>;
   /** RNG key. Absent → id. Set to "<index>:<type>" for instances imported from the prototype. */
   seedKey?: string;
 }

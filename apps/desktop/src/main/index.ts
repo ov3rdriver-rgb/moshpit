@@ -1,16 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { EmbeddedMedia, MenuCommand } from '../shared/api';
+import type { EmbeddedMedia, MenuCommand, PickedFile } from '../shared/api';
+import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, VIDEO_EXT } from './video';
 
-// E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return nothing.
+// E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
+// MOSHPIT_E2E_OPEN (paths separated by '|') or nothing.
 const E2E_DIR = process.env.MOSHPIT_E2E_DIR;
+const E2E_OPEN = process.env.MOSHPIT_E2E_OPEN?.split('|').filter(Boolean) ?? [];
 
 let win: BrowserWindow | null = null;
 let dirty = false;
 let pendingOpen: string | null = process.argv.slice(1).find((a) => a.endsWith('.mosh')) ?? null;
 
-const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
+const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'bmp'];
 
 const send = (cmd: MenuCommand) => win?.webContents.send('menu', cmd);
 
@@ -38,7 +41,7 @@ function buildMenu() {
         item('Save', 'save', 'CmdOrCtrl+S'),
         item('Save As…', 'saveAs', 'CmdOrCtrl+Shift+S'),
         { type: 'separator' },
-        item('Add Images…', 'addImages', 'CmdOrCtrl+I'),
+        item('Add Media…', 'addImages', 'CmdOrCtrl+I'),
         item('Export PNG…', 'exportPng', 'CmdOrCtrl+E'),
         { type: 'separator' },
         item('Import Preset…', 'importPreset'),
@@ -64,8 +67,24 @@ function buildMenu() {
     },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
+    { role: 'help', submenu: [{ label: 'Third-Party Licences…', click: () => void showLicences() }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/** LGPL: say what ffmpeg build ships, under which licence, and where its source is. */
+async function showLicences() {
+  const dir = ffmpegLicenceDir();
+  const build = await readFile(join(dir, 'BUILD.txt'), 'utf8').catch(() => 'Build information missing.');
+  const r = await dialog.showMessageBox(win!, {
+    type: 'info',
+    title: 'Third-party licences',
+    message: 'Moshpit runs FFmpeg as a separate program, licensed under the GNU LGPL v3.',
+    detail: `${build.split('\n\n')[0]}\n\nFFmpeg is a trademark of Fabrice Bellard. Its source code is available at the link above.`,
+    buttons: ['OK', 'Open licence text', 'Show build configuration'],
+  });
+  if (r.response === 1) void shell.openPath(join(dir, 'LICENSE.txt'));
+  if (r.response === 2) void shell.openPath(join(dir, 'BUILD.txt'));
 }
 
 function createWindow() {
@@ -125,7 +144,7 @@ async function saveDialog(name: string, filters: Electron.FileFilter[]) {
 }
 
 async function openDialog(filters: Electron.FileFilter[], multi = false) {
-  if (E2E_DIR) return [];
+  if (E2E_DIR) return E2E_OPEN;
   const r = await dialog.showOpenDialog(win!, {
     filters,
     properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
@@ -133,12 +152,26 @@ async function openDialog(filters: Electron.FileFilter[], multi = false) {
   return r.canceled ? [] : r.filePaths;
 }
 
-ipcMain.handle('open-images', async (_e, multi: boolean) => {
-  const paths = await openDialog([{ name: 'Images', extensions: IMAGE_EXT }], multi);
+async function readMedia(paths: string[]): Promise<PickedFile[]> {
   return Promise.all(
-    paths.map(async (p) => ({ path: p, name: basename(p), bytes: new Uint8Array(await readFile(p)) })),
+    paths.map(async (p): Promise<PickedFile> => {
+      const name = basename(p), ext = name.split('.').pop()!.toLowerCase();
+      // GIFs are animated more often than not, so they come in as video.
+      if (VIDEO_EXT.includes(ext)) return { kind: 'video', path: p, name, probe: await probeVideo(p) };
+      return { kind: 'image', path: p, name, bytes: new Uint8Array(await readFile(p)) };
+    }),
   );
+}
+
+ipcMain.handle('open-media', async (_e, multi: boolean) => {
+  const paths = await openDialog(
+    [{ name: 'Images and video', extensions: [...IMAGE_EXT, ...VIDEO_EXT] }, { name: 'Images', extensions: IMAGE_EXT }, { name: 'Video', extensions: VIDEO_EXT }],
+    multi,
+  );
+  return readMedia(paths);
 });
+ipcMain.handle('read-media', (_e, paths: string[]) => readMedia(paths));
+ipcMain.handle('export:pick', (_e, name: string, ext: string) => saveDialog(name, [{ name: ext.toUpperCase(), extensions: [ext] }]));
 ipcMain.handle('open-project', async () => {
   const [p] = await openDialog([{ name: 'Moshpit project', extensions: ['mosh'] }]);
   return p ? { path: p, text: await readFile(p, 'utf8') } : null;
@@ -194,11 +227,16 @@ else {
     openPath(p);
   });
   app.whenReady().then(() => {
+    initFfmpeg();
+    registerVideoIpc();
     buildMenu();
     createWindow();
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) createWindow();
     });
+  });
+  app.on('before-quit', () => {
+    void cancelAllExports();
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

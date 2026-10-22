@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { actions, store, useApp } from '../store';
 import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus } from '../controller';
 import { StaleRender } from '../render/pool';
+import { cancelExport, clearFinished } from '../exporter';
+import { Transport } from './Transport';
 
 function Monitor() {
   const picking = useApp((s) => s.picking);
@@ -101,6 +103,38 @@ function Variations() {
   );
 }
 
+function Jobs() {
+  const jobs = useApp((s) => s.jobs);
+  if (!jobs.length) return null;
+  return (
+    <div className="jobs" aria-label="Exports">
+      {jobs.map((j) => {
+        const pctDone = Math.round((j.done / Math.max(1, j.frames)) * 100);
+        const eta =
+          j.state === 'running' && j.startedAt && j.done > 0
+            ? Math.round(((Date.now() - j.startedAt) / j.done) * (j.frames - j.done) / 1000)
+            : null;
+        return (
+          <div className={'job ' + j.state} key={j.id} data-state={j.state}>
+            <span className="jn">{j.name}</span>
+            <progress max={j.frames} value={j.done} />
+            <span>
+              {j.state === 'running' ? `${pctDone}%${eta !== null ? ` · ${eta}s left` : ''}` : j.state}
+              {j.message ? ` · ${j.message}` : ''}
+            </span>
+            {(j.state === 'running' || j.state === 'queued') && (
+              <button type="button" className="btn mini" onClick={() => cancelExport(j.id)}>Cancel</button>
+            )}
+          </div>
+        );
+      })}
+      {jobs.some((j) => j.state !== 'running' && j.state !== 'queued') && (
+        <button type="button" className="btn mini" onClick={clearFinished}>Clear finished</button>
+      )}
+    </div>
+  );
+}
+
 export function Stage() {
   const status = useApp((s) => s.status);
   const dims = useApp((s) => s.dims);
@@ -114,6 +148,8 @@ export function Stage() {
         </span>
         <span id="dims">{dims}</span>
       </div>
+      <Transport />
+      <Jobs />
       {variations && <Variations />}
     </div>
   );

@@ -26,6 +26,7 @@ const req = (over: Partial<RenderRequest> = {}): RenderRequest => ({
   sourceCap: 2048,
   flatten: true,
   png: false,
+  frame: 0,
   ...over,
 });
 

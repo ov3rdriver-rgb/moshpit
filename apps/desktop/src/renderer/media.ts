@@ -1,5 +1,6 @@
 // Encoded media bytes by content hash. Pixels never enter the store; the store holds MediaRefs.
 import { mulberry32 } from '@moshpit/engine';
+import type { PickedFile } from '../shared/api';
 import type { MediaOrigin, MediaRef } from '../shared/project';
 import type { RenderPool } from './render/pool';
 
@@ -66,12 +67,25 @@ export async function registerMedia(
   return { id: newMediaId(), name, hash, width, height, origin, ...(path ? { path } : {}) };
 }
 
-export async function filesToMedia(files: { name: string; bytes: Uint8Array; path?: string }[]) {
+/** Videos stay on disk; main probes them. `available` tracks which video hashes are linked this session. */
+const videos = new Set<string>();
+export const isAvailable = (ref: MediaRef) => (ref.video ? videos.has(ref.hash) : bytesByHash.has(ref.hash));
+
+export function registerVideo(f: Extract<PickedFile, { kind: 'video' }>): MediaRef {
+  const { info, hash } = f.probe;
+  videos.add(hash);
+  return {
+    id: newMediaId(), name: f.name, hash, width: info.width, height: info.height, origin: 'file', path: f.path,
+    video: { fps: info.fps, duration: info.duration, frames: info.frames, hasAudio: info.hasAudio },
+  };
+}
+
+export async function filesToMedia(files: (PickedFile | { kind: 'image'; name: string; bytes: Uint8Array; path?: string })[]) {
   const refs: MediaRef[] = [],
     failed: string[] = [];
   for (const f of files) {
     try {
-      refs.push(await registerMedia(f.bytes, f.name, 'file', f.path));
+      refs.push(f.kind === 'video' ? registerVideo(f) : await registerMedia(f.bytes, f.name, 'file', f.path || undefined));
     } catch {
       failed.push(f.name);
     }

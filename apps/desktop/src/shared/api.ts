@@ -1,10 +1,33 @@
 // The typed bridge between the renderer and the main process (exposed as window.moshpit).
+import type { EncodeOptions, VideoInfo } from '@moshpit/media/types';
 
-export interface PickedFile {
-  path: string;
-  name: string;
-  bytes: Uint8Array;
+/** An image comes with its bytes; a video is probed in main and stays on disk. */
+export type PickedFile =
+  | { kind: 'image'; path: string; name: string; bytes: Uint8Array }
+  | { kind: 'video'; path: string; name: string; probe: ProbeResult };
+
+export interface ProbeResult {
+  info: VideoInfo;
+  hash: string;
 }
+
+export interface StreamRequest {
+  path: string;
+  hash: string;
+  /** Decode the half-size proxy if it's ready. */
+  useProxy: boolean;
+  width: number;
+  height: number;
+  fps: number;
+  /** First frame at `fps`, counted from the start of the file. */
+  start: number;
+  count?: number;
+}
+
+export type StreamMsg =
+  | { t: 'frame'; index: number; data: Uint8Array }
+  | { t: 'end'; index: number }
+  | { t: 'error'; message: string };
 
 /** A file to write into the project's media folder (resamples and samples have no file of their own). */
 export interface EmbeddedMedia {
@@ -20,6 +43,7 @@ export type MenuCommand =
   | 'saveAs'
   | 'addImages'
   | 'exportPng'
+  | 'playPause'
   | 'importPreset'
   | 'exportPreset'
   | 'undo'
@@ -30,7 +54,27 @@ export type MenuCommand =
 
 export interface MoshpitApi {
   platform: string;
-  openImages(multi: boolean): Promise<PickedFile[]>;
+  /** Open dialog for images and videos. */
+  openMedia(multi: boolean): Promise<PickedFile[]>;
+  /** Read dropped or pasted files by path (images get bytes, videos get probed). */
+  readMedia(paths: string[]): Promise<PickedFile[]>;
+  /** The disk path of a dropped File ('' for pasted data). */
+  pathForFile(file: File): string;
+  videoFilmstrip(path: string, duration: number): Promise<Uint8Array>;
+  /** Make (or find) the scrubbing proxy. Progress arrives through onProxyProgress. */
+  videoProxy(path: string, hash: string, duration: number): Promise<boolean>;
+  onProxyProgress(fn: (hash: string, fraction: number) => void): () => void;
+  videoFrame(req: StreamRequest): Promise<Uint8Array>;
+  /**
+   * Start streaming frames. Ports can't cross the context bridge, so the port arrives as a window
+   * message `{ moshpitStream: id }`; it carries StreamMsg and takes `{credits}` and `{close}`.
+   */
+  videoStream(req: StreamRequest, id: number): void;
+  pickExportPath(suggestedName: string, ext: string): Promise<string | null>;
+  exportStart(id: number, o: EncodeOptions): Promise<void>;
+  exportFrame(id: number, rgba: Uint8Array): Promise<void>;
+  exportEnd(id: number): Promise<void>;
+  exportCancel(id: number): Promise<void>;
   openProject(): Promise<{ path: string; text: string } | null>;
   /** Reads a file; null when it doesn't exist. */
   readFile(path: string): Promise<Uint8Array | null>;

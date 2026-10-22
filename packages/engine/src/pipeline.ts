@@ -1,5 +1,5 @@
 import { baseMix, BASE_PARAMS } from './basemix';
-import type { Still } from './model';
+import { seedIndexFor, type Still } from './model';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
 import { baseMixRng, instanceRng } from './rng';
@@ -28,8 +28,11 @@ export interface RenderResult {
   notes: Record<string, string>;
 }
 
-/** Render one still: fit sources, base mix, then the effect chain. */
-export async function renderStill(still: Still, sourceFrames: Frame[], raster: Raster, longSide = still.longSide): Promise<RenderResult> {
+/**
+ * Render one frame: fit sources, base mix, then the effect chain. `frame` is the comp frame index;
+ * it only matters to instances whose seed mode re-rolls over time (a still is frame 0).
+ */
+export async function renderStill(still: Still, sourceFrames: Frame[], raster: Raster, longSide = still.longSide, frame = 0): Promise<RenderResult> {
   const [W, H] = frameSize(longSide, still.aspect, sourceFrames[0]);
   const k = Math.max(W, H) / 1024, notes: Record<string, string> = {};
   const sources = fitSources(sourceFrames, W, H, raster);
@@ -40,7 +43,7 @@ export async function renderStill(still: Still, sourceFrames: Frame[], raster: R
     const def = EFFECTS[fx.type];
     if (!fx.on || !def) continue;
     const ctx = {
-      rng: instanceRng(still.seed, fx.seedKey ?? fx.id),
+      rng: instanceRng(still.seed, fx.seedKey ?? fx.id, seedIndexFor(fx.seedMode, frame)),
       k, sources, raster,
       note: (m: string) => { notes[fx.id] = m; },
     };

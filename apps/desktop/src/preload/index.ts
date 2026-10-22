@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { MenuCommand, MoshpitApi } from '../shared/api';
 
 const on = <T>(channel: string, fn: (v: T) => void) => {
@@ -11,7 +11,30 @@ const on = <T>(channel: string, fn: (v: T) => void) => {
 
 const api: MoshpitApi = {
   platform: process.platform,
-  openImages: (multi) => ipcRenderer.invoke('open-images', multi),
+  openMedia: (multi) => ipcRenderer.invoke('open-media', multi),
+  readMedia: (paths) => ipcRenderer.invoke('read-media', paths),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  videoFilmstrip: (path, duration) => ipcRenderer.invoke('video:filmstrip', path, duration),
+  videoProxy: (path, hash, duration) => ipcRenderer.invoke('video:proxy', path, hash, duration),
+  onProxyProgress: (fn) => {
+    const h = (_e: IpcRendererEvent, hash: string, f: number) => fn(hash, f);
+    ipcRenderer.on('proxy-progress', h);
+    return () => {
+      ipcRenderer.removeListener('proxy-progress', h);
+    };
+  },
+  videoFrame: (req) => ipcRenderer.invoke('video:frame', req),
+  videoStream: (req, id) => {
+    const { port1, port2 } = new MessageChannel();
+    ipcRenderer.postMessage('video:stream', req, [port1]);
+    // The preload has no DOM types; this is the page's window.postMessage.
+    (globalThis as unknown as { postMessage(m: unknown, origin: string, t: unknown[]): void }).postMessage({ moshpitStream: id }, '*', [port2]);
+  },
+  pickExportPath: (name, ext) => ipcRenderer.invoke('export:pick', name, ext),
+  exportStart: (id, o) => ipcRenderer.invoke('export:start', id, o),
+  exportFrame: (id, rgba) => ipcRenderer.invoke('export:frame', id, rgba),
+  exportEnd: (id) => ipcRenderer.invoke('export:end', id),
+  exportCancel: (id) => ipcRenderer.invoke('export:cancel', id),
   openProject: () => ipcRenderer.invoke('open-project'),
   readFile: (p) => ipcRenderer.invoke('read-file', p),
   readText: (p) => ipcRenderer.invoke('read-text', p),

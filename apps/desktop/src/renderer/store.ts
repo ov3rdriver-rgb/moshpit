@@ -1,7 +1,7 @@
 // App state. Every change to the document goes through `edit`, which records undo history.
-import { applyRecipe, defaultStill, importPresetV1, makeInstance, RECIPES } from '@moshpit/engine';
+import { applyRecipe, defaultStill, importPresetV1, makeInstance, RECIPES, type SeedMode } from '@moshpit/engine';
 import { createStore, useStore } from 'zustand';
-import type { Doc, MediaRef } from '../shared/project';
+import { STILL_TIMING, type Doc, type MediaRef, type Timing } from '../shared/project';
 
 export type ResampleMode = 'add' | 'replace' | 'first';
 export type StatusKind = '' | 'busy' | 'err';
@@ -32,11 +32,39 @@ export interface AppState {
   dims: string;
   picking: { scope: Scope; key: string } | null;
   variations: boolean;
+  /** Playhead, in comp frames. */
+  frame: number;
+  playing: boolean;
+  /** Loop region in frames (inclusive start, exclusive end); null loops the whole comp. */
+  loop: { in: number; out: number } | null;
+  /** Preview resolution divisor: 1, 2 or 4. */
+  proxy: number;
+  /** Frames skipped during playback since play started. */
+  dropped: number;
+  exportFormat: ExportFormatId;
+  jobs: ExportJob[];
+  /** Filmstrip image URL per video hash. */
+  strips: Record<string, string>;
+  /** Proxy progress per video hash, 0-1. */
+  proxyProgress: Record<string, number>;
+}
+
+export type ExportFormatId = 'png' | 'png-seq' | 'prores4444' | 'h264' | 'vp9' | 'gif';
+
+export interface ExportJob {
+  id: number;
+  name: string;
+  format: ExportFormatId;
+  frames: number;
+  done: number;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  message?: string;
+  startedAt?: number;
 }
 
 export const initialDoc = (): Doc => {
   const still = applyRecipe(defaultStill(), 'Classic mosh');
-  return { still, sources: [] };
+  return { still, sources: [], timing: { ...STILL_TIMING } };
 };
 
 const fresh = (
@@ -62,6 +90,15 @@ export const createAppStore = (doc = initialDoc()) =>
     dims: '',
     picking: null,
     variations: false,
+    frame: 0,
+    playing: false,
+    loop: null,
+    proxy: 2,
+    dropped: 0,
+    exportFormat: 'png',
+    jobs: [],
+    strips: {},
+    proxyProgress: {},
   }));
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -112,7 +149,7 @@ export function docActions(store: AppStore) {
     },
     /** Replace the whole document (new / open), clearing history. */
     load(doc: Doc, projectPath: string | null) {
-      set({ ...fresh(doc), projectPath, open: {}, picking: null });
+      set({ ...fresh(doc), projectPath, open: {}, picking: null, frame: 0, playing: false, loop: null });
     },
     markSaved(projectPath: string) {
       set({ saved: get().doc, projectPath });
@@ -199,11 +236,29 @@ export function docActions(store: AppStore) {
       set({ open: {} });
     },
 
+    setSeedMode: (id: string, mode: SeedMode) =>
+      edit((d) => {
+        const f = chain(d)[indexOf(d, id)];
+        if (f) f.seedMode = mode;
+      }, `seed:${id}`),
+    setTiming: (t: Partial<Timing>) =>
+      edit((d) => {
+        d.timing = { ...d.timing, ...t };
+      }, 'timing'),
+    setSourceIn: (id: string, seconds: number) =>
+      edit((d) => {
+        const s = d.sources.find((x) => x.id === id);
+        if (s) s.in = Math.max(0, seconds);
+      }, `in:${id}`),
+
     addSources: (refs: MediaRef[]) =>
       edit((d) => {
         // The generated samples give way to the first real images, as in the prototype.
         if (d.sources.every((s) => s.origin === 'sample')) d.sources = [];
         d.sources.push(...refs);
+        // The first video sets the comp's rate and length (a still comp is one frame).
+        const v = refs.find((r) => r.video);
+        if (v?.video && d.timing.frames <= 1) d.timing = { fps: v.video.fps, frames: v.video.frames };
       }),
     removeSource: (i: number) =>
       edit((d) => {

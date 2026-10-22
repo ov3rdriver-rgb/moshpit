@@ -7,8 +7,12 @@ export class StaleRender extends Error {
   }
 }
 
-/** 'preview' keeps only the newest pending job; 'batch' (variations, export, resample) queues everything. */
-export type Lane = 'preview' | 'batch';
+/**
+ * Queue priority, highest first. 'preview' keeps only the newest pending job; 'play' (playback frames)
+ * and 'batch' (variations, export, resample) queue everything.
+ */
+export type Lane = 'preview' | 'play' | 'batch';
+const PRIORITY: Record<Lane, number> = { preview: 0, play: 1, batch: 2 };
 
 interface Job {
   id: number;
@@ -65,9 +69,12 @@ export class RenderPool {
       if (lane === 'preview') {
         for (const j of this.queue.filter((q) => q.lane === 'preview')) j.reject(new StaleRender());
         this.queue = this.queue.filter((q) => q.lane !== 'preview');
-        // Previews jump the queue so editing stays responsive during long exports.
-        this.queue.unshift({ id: this.nextId++, req, lane, resolve, reject });
-      } else this.queue.push({ id: this.nextId++, req, lane, resolve, reject });
+      }
+      // Previews and playback jump ahead of batch jobs, so editing stays responsive during long exports.
+      const job = { id: this.nextId++, req, lane, resolve, reject };
+      const at = this.queue.findIndex((q) => PRIORITY[q.lane] > PRIORITY[lane]);
+      if (at < 0) this.queue.push(job);
+      else this.queue.splice(at, 0, job);
       this.pump();
     });
   }
@@ -82,7 +89,7 @@ export class RenderPool {
     for (const slot of this.slots) {
       if (slot.job || !this.queue.length) continue;
       const job = this.queue.shift()!;
-      const missing = job.req.sources.filter((h) => !slot.media.has(h));
+      const missing = job.req.sources.filter((h): h is string => typeof h === 'string' && !slot.media.has(h));
       for (const h of missing) {
         const bytes = this.media.get(h);
         if (!bytes) {
@@ -95,7 +102,9 @@ export class RenderPool {
         slot.media.add(h);
       }
       slot.job = job;
-      slot.worker.postMessage({ t: 'render', id: job.id, req: job.req } satisfies ToWorker);
+      // Raw frames are transferred, not copied: the caller hands them over.
+      const transfer = job.req.sources.flatMap((s) => (typeof s === 'string' ? [] : [s.data]));
+      slot.worker.postMessage({ t: 'render', id: job.id, req: job.req } satisfies ToWorker, transfer);
     }
   }
 

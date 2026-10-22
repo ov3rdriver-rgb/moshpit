@@ -109,7 +109,7 @@ try {
   const media = await readdir(join(dir, 'Untitled.media'));
   assert.equal(media.length, 4);
   const project = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
-  assert.equal(project.version, 1);
+  assert.equal(project.version, 2);
   assert.ok(project.media.every((m) => m.path.startsWith('Untitled.media/')));
   assert.match(
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()),

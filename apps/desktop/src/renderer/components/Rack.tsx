@@ -1,7 +1,7 @@
-import { BASE_PARAMS, EFFECT_LIST, EFFECTS, type ParamSchema } from '@moshpit/engine';
+import { BASE_PARAMS, EFFECT_LIST, EFFECTS, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { useState } from 'react';
 import { addBrowserFiles, addImagesDialog, relink } from '../controller';
-import { hasMedia, mediaUrl } from '../media';
+import { isAvailable, mediaUrl } from '../media';
 import { actions, store, useApp, type ResampleMode } from '../store';
 import { ParamList } from './Params';
 
@@ -9,12 +9,14 @@ function Sources() {
   const sources = useApp((s) => s.doc.sources);
   const mode = useApp((s) => s.resampleMode);
   const [over, setOver] = useState(false);
+  const strips = useApp((s) => s.strips);
+  const video = sources.find((s) => s.video);
   const samples = sources.length > 0 && sources.every((s) => s.origin === 'sample');
   return (
     <section className="panel">
       <div className="ph">
         <h2>Sources</h2>
-        <span className="aux">{`${sources.length} image${sources.length === 1 ? '' : 's'}`}</span>
+        <span className="aux">{`${sources.length} source${sources.length === 1 ? '' : 's'}`}</span>
       </div>
       <div className="prm wide">
         <label htmlFor="resMode">Resample</label>
@@ -48,15 +50,21 @@ function Sources() {
           addBrowserFiles(e.dataTransfer.files);
         }}
       >
-        Drop images here or click to add
+        Drop images or a video here, or click to add
       </button>
       <div className="thumbs">
         {sources.map((s, i) => {
-          const ok = hasMedia(s.hash);
+          const ok = isAvailable(s);
           return (
-            <div className={'th' + (ok ? '' : ' missing')} key={s.id} title={s.name}>
+            <div className={'th' + (ok ? '' : ' missing') + (s.video ? ' vid' : '')} key={s.id} title={s.name}>
               {ok ? (
-                <img src={mediaUrl(s.hash)} alt={s.name} />
+                s.video ? (
+                  <div className="vthumb" style={strips[s.hash] ? { backgroundImage: `url(${strips[s.hash]})` } : undefined}>
+                    <span>▶ {s.video.duration.toFixed(1)}s</span>
+                  </div>
+                ) : (
+                  <img src={mediaUrl(s.hash)} alt={s.name} />
+                )
               ) : (
                 <button type="button" className="relink" onClick={() => relink(s)}>
                   Relink {s.name}
@@ -93,10 +101,53 @@ function Sources() {
           );
         })}
       </div>
+      {video && (
+        <div className="prm">
+          <label htmlFor="vin">Video in</label>
+          <input
+            type="range" id="vin" min={0} max={Math.max(0, video.video!.duration - 0.04)} step={0.04} value={video.in ?? 0}
+            onChange={(e) => actions.setSourceIn(video.id, +e.target.value)}
+            onPointerUp={() => actions.endGesture()}
+          />
+          <output htmlFor="vin">{(video.in ?? 0).toFixed(2)}s</output>
+        </div>
+      )}
       {samples && (
         <div className="tag">Showing generated sample images. Your first upload replaces them.</div>
       )}
     </section>
+  );
+}
+
+/** How the instance's randomness changes over time (only matters for comps longer than one frame). */
+function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
+  const anim = useApp((s) => s.doc.timing.frames > 1);
+  if (!anim) return null;
+  const n = mode.kind === 'everyN' ? mode.n : 4;
+  return (
+    <div className="prm wide seedmode">
+      <label htmlFor={`${id}-seedmode`}>Seed</label>
+      <div className="colorpick">
+        <select
+          id={`${id}-seedmode`} value={mode.kind}
+          onChange={(e) => {
+            const k = e.target.value;
+            actions.setSeedMode(id, k === 'everyN' ? { kind: 'everyN', n } : k === 'everyFrame' ? { kind: 'everyFrame' } : { kind: 'fixed' });
+            actions.endGesture();
+          }}
+        >
+          <option value="fixed">fixed</option>
+          <option value="everyFrame">every frame</option>
+          <option value="everyN">every N frames</option>
+        </select>
+        {mode.kind === 'everyN' && (
+          <input
+            type="number" className="txt n" aria-label="Frames per seed" min={1} max={9999} value={n}
+            onChange={(e) => actions.setSeedMode(id, { kind: 'everyN', n: Math.max(1, Math.floor(+e.target.value) || 1) })}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -159,6 +210,7 @@ function Chain() {
               </header>
               {open[fx.id] && (
                 <div className="body">
+                  <SeedModeControl id={fx.id} mode={fx.seedMode} />
                   <ParamList scope={fx.id} schema={def.params} values={fx.params} />
                 </div>
               )}

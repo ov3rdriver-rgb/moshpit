@@ -7,7 +7,6 @@ import {
   addBrowserFiles,
   addImagesDialog,
   boot,
-  exportPng,
   exportPreset,
   importPreset,
   MAX_EXPORT,
@@ -19,7 +18,9 @@ import {
   saveProject,
   setStatus,
 } from './controller';
-import { actions, store, useApp } from './store';
+import { EXPORT_FORMATS, queueExport } from './exporter';
+import { seek, setLoop, step, togglePlay } from './player';
+import { actions, store, useApp, type ExportFormatId } from './store';
 
 const ASPECTS = ['first image', '1:1', '4:5', '16:9', '9:16'];
 const LONG_SIDES = [512, 768, 1024, 1600, 2048];
@@ -43,7 +44,8 @@ export const COMMANDS: Record<MenuCommand, () => unknown> = {
   save: () => saveProject(),
   saveAs: () => saveProject(true),
   addImages: addImagesDialog,
-  exportPng,
+  exportPng: queueExport,
+  playPause: togglePlay,
   importPreset,
   exportPreset,
   undo: () => undoRedo(false),
@@ -56,6 +58,8 @@ export const COMMANDS: Record<MenuCommand, () => unknown> = {
 function TopBar() {
   const still = useApp((s) => s.doc.still);
   const exportSize = useApp((s) => s.exportSize);
+  const exportFormat = useApp((s) => s.exportFormat);
+  const frames = useApp((s) => s.doc.timing.frames);
   const canUndo = useApp((s) => s.past.length > 0);
   const canRedo = useApp((s) => s.future.length > 0);
   return (
@@ -167,8 +171,20 @@ function TopBar() {
             </option>
           ))}
         </select>
-        <button type="button" className="btn primary" id="export" onClick={exportPng}>
-          Export PNG
+        <select
+          aria-label="Export format"
+          id="format"
+          value={exportFormat}
+          onChange={(e) => store.setState({ exportFormat: e.target.value as ExportFormatId })}
+        >
+          {EXPORT_FORMATS.map((f) => (
+            <option key={f.id} value={f.id} disabled={f.id !== 'png' && frames <= 1}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn primary" id="export" onClick={queueExport}>
+          Export
         </button>
       </div>
     </div>
@@ -193,6 +209,16 @@ export function App() {
       if (isTextField(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'r' || e.key === 'R') reseed();
       else if (e.key === 's' || e.key === 'S') resample();
+      else if (e.key === ' ') {
+        // A focused button already treats Space as a click.
+        if (e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'Home') seek(0);
+      else if (e.key === 'i' || e.key === 'I') setLoop('in');
+      else if (e.key === 'o' || e.key === 'O') setLoop('out');
     };
     const onPaste = (e: ClipboardEvent) => {
       const fs = [...(e.clipboardData?.files ?? [])];

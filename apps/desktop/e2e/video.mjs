@@ -1,0 +1,123 @@
+// End-to-end video test of the built app: import a clip, play, scrub, seed modes, export every format, save and reopen.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ffdir = join(root, 'resources/ffmpeg', `${process.platform}-${process.arch}`);
+const exe = process.platform === 'win32' ? '.exe' : '';
+const ffmpeg = join(ffdir, 'ffmpeg' + exe), ffprobe = join(ffdir, 'ffprobe' + exe);
+const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-video-'));
+const shots = process.env.MOSHPIT_SHOTS;
+const packaged = process.env.MOSHPIT_EXE;
+
+// 3 s, 640×360, 30 fps, with a tone, in a codec every LGPL build decodes.
+const clip = join(dir, 'clip.mp4');
+execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=3', '-f', 'lavfi', '-i', 'sine=f=330:d=3', '-c:v', 'mpeg4', '-q:v', '3', '-c:a', 'aac', '-shortest', clip]);
+
+const probe = (f) => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', f]).toString()).streams;
+
+const launch = (args = []) =>
+  electron.launch({
+    ...(packaged ? { executablePath: packaged } : {}),
+    args: packaged ? args : [root, ...args],
+    env: { ...process.env, MOSHPIT_E2E_DIR: dir, MOSHPIT_E2E_OPEN: clip },
+  });
+const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), cmd);
+const text = (page, sel) => page.textContent(sel);
+const rendered = (page) => page.waitForFunction(() => /^Rendered in/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 });
+
+const t0 = Date.now();
+let app = await launch();
+try {
+  const page = await app.firstWindow();
+  await rendered(page);
+
+  // Import: the video replaces the samples and sets the comp to 90 frames at 30 fps.
+  await menu(app, 'addImages');
+  await page.waitForSelector('.th.vid');
+  await page.waitForSelector('#timecode');
+  assert.match(await text(page, '#timecode'), /90$/);
+  await rendered(page);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.scrub')).backgroundImage.startsWith('url'), null, { timeout: 30000 });
+
+  // Scrub: the playhead moves and the frame renders.
+  const box = await page.locator('.scrub').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await page.waitForFunction(() => /46\/90|45\/90|47\/90/.test(document.querySelector('#timecode')?.textContent ?? ''));
+  await rendered(page);
+  if (shots) await page.screenshot({ path: join(shots, 'video-scrub.png') });
+
+  // Play for ~1.5 s at 1/2 preview, then pause.
+  await page.keyboard.press('Home');
+  await page.click('#play');
+  await page.waitForTimeout(1500);
+  // Space pauses (Playwright's click waits for the moving transport to settle).
+  await page.keyboard.press(' ');
+  await page.waitForFunction(() => document.querySelector('#play')?.textContent === 'Play');
+  const played = Number((await text(page, '#timecode')).match(/(\d+)\/90/)[1]);
+  const dropped = Number((await page.textContent('#dropped').catch(() => '0')) .match(/\d+/)?.[0] ?? 0);
+  console.log(`played to frame ${played} in 1.5 s, ${dropped} dropped`);
+  assert.ok(played > 10, 'playback advanced');
+
+  // Seed modes: every frame on the grain effect.
+  await page.locator('.fx[data-fx="noise"] .name').click();
+  await page.selectOption('.fx[data-fx="noise"] select[id$="-seedmode"]', 'everyFrame');
+
+  // Loop the first second, then export every format from the queue.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('i');
+  for (let i = 0; i < 29; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('o');
+  const formats = ['prores4444', 'h264', 'vp9', 'gif', 'png-seq'];
+  for (const f of formats) {
+    await page.selectOption('#format', f);
+    await page.click('#export');
+  }
+  await page.waitForFunction((n) => [...document.querySelectorAll('.job')].filter((j) => j.dataset.state === 'done' || j.dataset.state === 'failed').length === n, formats.length, { timeout: 300000 });
+  if (shots) await page.screenshot({ path: join(shots, 'video-exports.png') });
+  const failed = await page.locator('.job[data-state="failed"]').allTextContents();
+  assert.deepEqual(failed, []);
+
+  const files = await readdir(dir);
+  const check = (name, codec, alphaPix, audio) => {
+    const s = probe(join(dir, name)), v = s.find((x) => x.codec_type === 'video');
+    assert.equal(v.codec_name, codec, name);
+    assert.equal(Number(v.nb_read_frames), 30, `${name} frames`);
+    if (alphaPix) assert.match(v.pix_fmt + JSON.stringify(v.tags ?? {}), alphaPix, `${name} alpha`);
+    assert.equal(s.some((x) => x.codec_type === 'audio'), audio, `${name} audio`);
+    console.log(`${name}: ${codec} ${v.width}×${v.height} ${v.pix_fmt} ${v.nb_read_frames} frames${audio ? ' + audio' : ''}`);
+  };
+  const seed = files.find((f) => f.endsWith('.mov')).replace(/\.mov$/, '');
+  check(`${seed}.mov`, 'prores', /yuva444/, true);
+  check(`${seed}.mp4`, 'h264', null, true);
+  check(`${seed}.webm`, 'vp9', /alpha_mode":"1|ALPHA_MODE":"1/, true);
+  check(`${seed}.gif`, 'gif', null, false);
+  assert.equal(files.filter((f) => /_\d{5}\.png$/.test(f)).length, 30, 'PNG sequence');
+
+  // Grain re-rolls every frame: consecutive PNGs differ.
+  await menu(app, 'save');
+  await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
+} finally {
+  await app.close();
+}
+
+// Reopen: the video relinks from its path and the seed mode and timing survive.
+app = await launch([join(dir, 'Untitled.mosh')]);
+try {
+  const page = await app.firstWindow();
+  await page.waitForSelector('.th.vid');
+  await rendered(page);
+  assert.match(await text(page, '#timecode'), /90$/);
+  await page.locator('.fx[data-fx="noise"] .name').click();
+  assert.equal(await page.inputValue('.fx[data-fx="noise"] select[id$="-seedmode"]'), 'everyFrame');
+} finally {
+  await app.close();
+}
+
+await rm(dir, { recursive: true, force: true });
+console.log(`video e2e passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);

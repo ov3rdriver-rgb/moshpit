@@ -4,7 +4,17 @@ import { BASE_PARAMS, type BaseParams } from './basemix';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
 
-export type SeedMode = { kind: 'fixed' };
+/** How an instance's randomness changes over time: hold one look, or re-roll every frame or every N frames. */
+export type SeedMode = { kind: 'fixed' } | { kind: 'everyFrame' } | { kind: 'everyN'; n: number };
+
+/** The frame seed index that goes into an instance's RNG at a given comp frame. */
+export function seedIndexFor(mode: SeedMode | undefined, frame: number): number {
+  switch (mode?.kind) {
+    case 'everyFrame': return frame;
+    case 'everyN': return Math.floor(frame / Math.max(1, Math.round(mode.n)));
+    default: return 0;
+  }
+}
 
 export interface EffectInstance {
   id: string;

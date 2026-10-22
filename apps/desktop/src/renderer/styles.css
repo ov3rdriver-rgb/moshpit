@@ -497,22 +497,6 @@ select {
     transition: none !important;
   }
 }
-</style>
-
-<div class="app">
-  <div class="top">
-    <div class="logo">moshpit<small>image glitch rack</small></div>
-    <div class="ctl"><label for="seed">seed</label><input id="seed" type="number" min="0" max="999999"><button class="btn" id="reseed" title="New random seed (R)">Reseed</button></div>
-    <div class="ctl"><label for="aspect">frame</label><select id="aspect"><option>first image</option><option>1:1</option><option>4:5</option><option>16:9</option><option>9:16</option></select></div>
-    <div class="ctl"><label for="recipe">recipe</label><select id="recipe"></select></div>
-    <div class="ctl"><label for="bg">background</label><select id="bg"><option>transparent</option><option>white</option><option>black</option></select></div>
-    <div class="ctl"><label for="size">long side</label><select id="size"><option>512</option><option>768</option><option selected>1024</option><option>1600</option><option>2048</option></select></div>
-    <button class="btn" id="resample" title="Add the current render to Sources">Resample</button>
-    <button class="btn" id="vars">Variations</button>
-    <button class="btn" id="presetSave">Save preset</button>
-    <label class="btn" for="presetLoad" style="display:inline-block">Load preset</label><input id="presetLoad" type="file" accept=".json,application/json" hidden>
-    <button class="btn primary" id="export">Export PNG</button>
-  </div>
 
 /* Desktop additions */
 #root,.app {
@@ -598,3 +582,27 @@ body {
   max-width: calc(100% - 32px);
   max-height: calc(100% - 32px);
 }
+
+/* M2: transport, video sources, export queue */
+.main{grid-template-rows:minmax(0,1fr)}
+.stage{grid-template-rows:minmax(0,1fr) auto auto auto;min-height:0}
+.transport{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 12px;border-top:1px solid var(--line)}
+.transport:empty{display:none}
+.tc{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+.tc small{color:var(--muted)}
+.scrub{position:relative;flex:1 1 100%;height:40px;border:1px solid var(--line);border-radius:4px;background:var(--panel2) repeat-x left center/auto 100%;cursor:ew-resize;touch-action:none;order:2}
+.scrub .head{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--mg);box-shadow:0 0 6px var(--mg);pointer-events:none}
+.scrub .loop{position:absolute;top:0;bottom:0;background:rgba(62,224,255,.18);border-inline:2px solid var(--cy);pointer-events:none}
+.transport .ctl:last-child{order:3}
+.drops{color:var(--warn);font-family:var(--mono);font-size:11px}
+.ctl input#frames{width:80px}
+.th .vthumb{position:absolute;inset:0;background:var(--panel2) no-repeat left center/auto 100%;display:flex;align-items:flex-end;justify-content:flex-end}
+.th .vthumb span{font-family:var(--mono);font-size:10px;background:rgba(0,0,0,.7);padding:0 4px;border-radius:2px;margin:3px}
+.seedmode select{flex:1}
+.txt.n{width:64px;flex:none}
+.jobs{display:flex;flex-direction:column;gap:6px;padding:8px 12px;border-top:1px solid var(--line);font-family:var(--mono);font-size:11px;color:var(--muted)}
+.job{display:grid;grid-template-columns:minmax(0,1fr) 140px auto auto;align-items:center;gap:10px}
+.job .jn{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job progress{width:100%;accent-color:var(--cy)}
+.job.failed{color:var(--mg)}
+.job.done{color:var(--cy)}

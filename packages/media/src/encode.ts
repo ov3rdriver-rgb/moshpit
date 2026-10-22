@@ -1,0 +1,92 @@
+import { rm } from 'node:fs/promises';
+import { ffmpegBin, run, runToEnd } from './ffmpeg';
+import { FORMATS, type EncodeOptions, type ExportFormat } from './types';
+
+/** The OS's own H.264 encoder: the OS vendor carries the patent licence, and the LGPL build has no x264. */
+export const h264Encoder = () => (process.platform === 'darwin' ? 'h264_videotoolbox' : 'h264_mf');
+
+/** 4:2:0 codecs need even dimensions: pad odd sizes by one transparent pixel. */
+const EVEN = 'pad=ceil(iw/2)*2:ceil(ih/2)*2:color=black@0';
+
+function videoArgs(o: EncodeOptions): string[] {
+  switch (o.format) {
+    case 'png-seq': return ['-c:v', 'png', '-pix_fmt', 'rgba', '-f', 'image2'];
+    case 'prores4444': return ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-vendor', 'apl0'];
+    case 'h264': {
+      const mbps = Math.max(4, Math.round((o.width * o.height * o.fps) / 1e6 * 0.25));
+      return ['-vf', EVEN, '-c:v', h264Encoder(), '-b:v', `${mbps}M`, '-pix_fmt', process.platform === 'darwin' ? 'yuv420p' : 'nv12', '-movflags', '+faststart'];
+    }
+    case 'vp9': return ['-vf', EVEN, '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '30', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', '-auto-alt-ref', '0'];
+    case 'gif': return ['-filter_complex', '[0:v]split[a][b];[a]palettegen=reserve_transparent=1:stats_mode=diff[p];[b][p]paletteuse=alpha_threshold=128:dither=bayer', '-loop', '0'];
+  }
+}
+
+const audioCodec: Partial<Record<ExportFormat, string[]>> = {
+  prores4444: ['-c:a', 'pcm_s16le'],
+  h264: ['-c:a', 'aac', '-b:a', '256k'],
+  vp9: ['-c:a', 'libopus', '-b:a', '192k'],
+};
+
+/**
+ * An encoder fed raw RGBA frames. `write` resolves when ffmpeg has taken the frame (backpressure);
+ * `end` resolves when the file is complete; `cancel` stops and deletes the partial output.
+ */
+export class Encoder {
+  private proc;
+  private closed: Promise<void>;
+  private stderr = '';
+  private written = 0;
+
+  constructor(private o: EncodeOptions) {
+    const audio = o.audio && FORMATS[o.format].audio;
+    const args = [
+      '-v', 'error', '-nostdin', '-y',
+      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${o.width}x${o.height}`, '-r', String(o.fps), '-i', 'pipe:0',
+      ...(audio ? ['-ss', o.audio!.start.toFixed(6), '-i', o.audio!.path, '-map', '0:v', '-map', '1:a?', ...audioCodec[o.format]!, '-shortest'] : []),
+      ...videoArgs(o),
+      '-frames:v', String(o.frames), o.out,
+    ];
+    this.proc = run(ffmpegBin(), args);
+    this.proc.stderr.on('data', (b: Buffer) => { this.stderr = (this.stderr + b).slice(-4000); });
+    this.proc.stdin.on('error', () => { /* surfaced through `closed` */ });
+    this.closed = new Promise((res, rej) => {
+      this.proc.on('error', rej);
+      this.proc.on('close', (code, signal) => (code === 0 ? res() : rej(new Error(signal ? 'Export cancelled.' : `Encode failed: ${this.stderr.trim().split('\n').slice(-3).join(' | ')}`))));
+    });
+    this.closed.catch(() => {});
+  }
+
+  get framesWritten() { return this.written; }
+
+  write(rgba: Uint8Array): Promise<void> {
+    if (rgba.length !== this.o.width * this.o.height * 4) throw new Error('Frame size does not match the encoder.');
+    this.written++;
+    return new Promise((res, rej) => {
+      if (this.proc.stdin.write(rgba)) res();
+      else this.proc.stdin.once('drain', res);
+      this.closed.catch(rej);
+    });
+  }
+
+  async end() {
+    this.proc.stdin.end();
+    await this.closed;
+  }
+
+  async cancel() {
+    this.proc.kill();
+    await this.closed.catch(() => {});
+    if (this.o.format !== 'png-seq') await rm(this.o.out, { force: true });
+  }
+}
+
+/** Transcode to an all-intra MJPEG proxy at `scale` of the source size, for instant scrubbing. */
+export function makeProxy(path: string, out: string, scale = 0.5, onProgress?: (seconds: number) => void) {
+  return runToEnd(ffmpegBin(), [
+    '-v', 'error', '-nostdin', '-y', '-progress', 'pipe:2', '-i', path, '-an',
+    '-vf', `scale=trunc(iw*${scale}/2)*2:trunc(ih*${scale}/2)*2`, '-c:v', 'mjpeg', '-q:v', '3', '-pix_fmt', 'yuvj420p', out,
+  ], (line) => {
+    const m = /^out_time_us=(\d+)/.exec(line);
+    if (m && onProgress) onProgress(Number(m[1]) / 1e6);
+  });
+}

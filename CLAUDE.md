@@ -55,5 +55,7 @@ docs/
   - `pnpm typecheck`, `pnpm lint`, `pnpm format`.
   - `pnpm dev`: run the desktop app with hot reload. `pnpm build`: build it into `apps/desktop/out`.
   - `pnpm dist`: package installers for the current OS into `apps/desktop/release/`. macOS builds come from `.github/workflows/desktop.yml`.
-  - `pnpm e2e`: build, then drive the app with Playwright (render, undo, 8K export, save, reopen). Set `MOSHPIT_EXE` to test a packaged build.
+  - `pnpm ffmpeg`: fetch (Windows) or build (macOS) the bundled LGPL ffmpeg into `apps/desktop/resources/ffmpeg/`. Needed before `dev`, tests and `dist`.
+  - `pnpm e2e`: build, then drive the app with Playwright: the stills smoke test (render, undo, 8K export, save, reopen) and the video test (import, scrub, play, seed modes, every export format). Set `MOSHPIT_EXE` to test a packaged build.
+  - `pnpm bench:video`: playback fps and final-render speed against the ARCHITECTURE.md video budgets.
   - Still to come: `pnpm moshpit render <project> -o <out>` (M7).

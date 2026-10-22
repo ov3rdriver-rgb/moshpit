@@ -31,3 +31,7 @@ nsis:
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 portable:
   artifactName: ${productName}-${version}-win-${arch}-portable.${ext}
+# The bundled LGPL ffmpeg (fetched by tools/ffmpeg/fetch.mjs), shipped as separate executables with its licence.
+extraResources:
+  - from: resources/ffmpeg/${platform}-${arch}
+    to: ffmpeg

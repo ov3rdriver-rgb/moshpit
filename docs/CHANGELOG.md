@@ -21,3 +21,14 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Undo and redo cover every document edit. A slider drag or a typing burst is one step, and history is limited to 200 steps.
 - The Windows x64 NSIS installer and portable exe are built and smoke-tested here. The macOS arm64 and x64 builds are set up in GitHub Actions but haven't run yet, because there's no remote. Nothing is code-signed.
 - Tests: 19 desktop tests (project format, paths, undo and edits in Node, the worker pool in Chromium), an Electron smoke test (`pnpm e2e`), and the 67 engine tests, all passing.
+
+## M2: Video in, video out (2026-10-22)
+- A bundled LGPL ffmpeg (`pnpm ffmpeg` fetches or builds it). `packages/media` wraps probe, quick hash, frame-accurate RGBA decode streams, single-frame decode, filmstrips, MJPEG proxies and an encoder fed raw frames with backpressure. 11 tests run against generated clips.
+- Video import by dialog or drop: probed in main, with a filmstrip and a background proxy. The first video sets the comp's fps and length. A comp with no video can be given a length too.
+- Player: play/pause (Space), frame step (←/→), timecode, a scrub bar with filmstrip, a loop region (I/O), preview resolution (full, 1/2, 1/4) and a dropped-frame counter. Frames render ahead across the worker pool in a 'play' lane that sits between preview and batch jobs.
+- Seed modes per effect (fixed, every frame, every N frames) through `seedIndexFor` in the engine. Golden tests are unchanged.
+- Background export queue: PNG sequence, ProRes 4444 (alpha), H.264 (OS encoder), VP9 (alpha) and GIF (1-bit alpha), with progress, time left and cancel. Exports cover the loop region or the whole comp, and pass the video's audio through.
+- Project format v2 with a v1→v2 migration. Help → Third-Party Licences shows the ffmpeg licence and build.
+- Fixed: leftover prototype HTML in `styles.css` was swallowing the app's full-height rule, and Space on a focused button toggled playback twice.
+- Bench (`pnpm bench:video`, this laptop, CPU path): 1/2 preview at about 29 fps for both a light chain (budget 30) and the default chain (budget 12). A final 1600px H.264 render of the default chain took 1.94× real time (budget ≤ 2×).
+- Tests: engine 70, media 11, desktop 22, plus `pnpm e2e` (stills smoke test and video: import, scrub, play, seed modes, every export format probed). Everything passes in dev and against the packaged Windows build. macOS video is unverified until CI runs.

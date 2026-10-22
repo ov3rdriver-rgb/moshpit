@@ -13,7 +13,9 @@
     "dev": "pnpm --filter @moshpit/desktop dev",
     "build": "pnpm --filter @moshpit/desktop build",
     "dist": "pnpm --filter @moshpit/desktop dist",
-    "e2e": "pnpm --filter @moshpit/desktop e2e"
+    "e2e": "pnpm --filter @moshpit/desktop e2e",
+    "bench:video": "pnpm --filter @moshpit/desktop bench:video",
+    "ffmpeg": "node tools/ffmpeg/fetch.mjs"
   },
   "devDependencies": {
     "eslint": "^10.13.0",

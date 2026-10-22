@@ -11,6 +11,7 @@ import {
 } from '../src/shared/project';
 
 const doc = (): Doc => ({
+  timing: { fps: 24, frames: 96 },
   still: applyRecipe({ ...defaultStill(), seed: 99, longSide: 1600, aspect: '4:5' }, 'Classic mosh'),
   sources: [
     {
@@ -74,15 +75,46 @@ describe('.mosh project', () => {
     expect(back.still.clip.chain[0].params.action).toBeDefined();
   });
 
+  it('round-trips video media, in-points, timing and seed modes', () => {
+    const d = doc();
+    d.sources.push({
+      id: 'v', name: 'clip.mp4', hash: 'qabc', width: 640, height: 360, origin: 'file', path: 'C:\\art\\clip.mp4',
+      video: { fps: 30, duration: 3, frames: 90, hasAudio: true }, in: 1.5,
+    });
+    d.still.clip.chain[0].seedMode = { kind: 'everyN', n: 4 };
+    const p = toProject(d, (abs) => relative('C:\\art\\proj', abs));
+    expect(p.comps[0]).toMatchObject({ fps: 24, frames: 96 });
+    expect(p.comps[0].tracks[0].clips[0].sources.at(-1)).toEqual({ media: 'v', in: 1.5 });
+    expect(p.media.at(-1)).not.toHaveProperty('in');
+    expect(fromProject(JSON.stringify(p), (rel) => resolve('C:\\art\\proj', rel))).toEqual(d);
+  });
+
+  it('opens an M1 (version 1) project as a one-frame still', () => {
+    const v1 = {
+      app: 'moshpit', version: 1,
+      media: [{ id: 'm1', name: 'a.png', hash: 'aa', width: 10, height: 20, origin: 'file', path: 'a.png' }],
+      comps: [{
+        id: 'main', name: 'Main', seed: 5, longSide: 1024, aspect: '1:1', background: 'black',
+        tracks: [{ id: 't1', clips: [{ id: 'c1', sources: ['m1'], base: { mode: 'single' }, chain: [{ id: 'fx_1', type: 'rgb', on: true, params: {}, seedMode: { kind: 'fixed' } }] }] }],
+      }],
+      presets: [], tempo: null, modulators: [], routings: [],
+    };
+    const d = fromProject(JSON.stringify(v1), (rel) => '/p/' + rel);
+    expect(d.timing).toEqual({ fps: 30, frames: 1 });
+    expect(d.sources).toEqual([{ ...v1.media[0], path: '/p/a.png' }]);
+    expect(d.still).toMatchObject({ seed: 5, aspect: '1:1', background: 'black' });
+    expect(d.still.clip.chain[0].params.rx).toBeDefined();
+  });
+
   it('rejects files from newer versions and non-projects', () => {
     expect(() => migrate({ app: 'moshpit', version: PROJECT_VERSION + 1 })).toThrow(/newer Moshpit/);
     expect(() => migrate({ app: 'other', version: 1 })).toThrow(/not a Moshpit project/);
   });
 
   it('runs migrations in order', () => {
-    MIGRATIONS[0] = (p) => ({ ...p, migrated: true });
+    MIGRATIONS[0] = (p) => ({ ...p, comps: [], migrated: true });
     try {
-      expect(migrate({ app: 'moshpit', version: 0 })).toMatchObject({ version: 1, migrated: true });
+      expect(migrate({ app: 'moshpit', version: 0 })).toMatchObject({ version: 2, migrated: true });
     } finally {
       delete MIGRATIONS[0];
     }

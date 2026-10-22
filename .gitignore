@@ -5,3 +5,4 @@ out/
 test-results/
 *.log
 release/
+apps/desktop/resources/ffmpeg/

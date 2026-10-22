@@ -21,6 +21,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: Cache ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/resources/ffmpeg
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg/*') }}
+      - if: runner.os == 'macOS'
+        run: brew install autoconf automake libtool nasm pkg-config
+      - run: node tools/ffmpeg/fetch.mjs
       - run: pnpm exec playwright install chromium
       - run: pnpm typecheck && pnpm lint
       - run: pnpm test
@@ -33,6 +41,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then exe=$(ls -d release/*/mac*/Moshpit.app)/Contents/MacOS/Moshpit; else exe=release/0.1.0/win-unpacked/Moshpit.exe; fi
           MOSHPIT_EXE="$PWD/$exe" node e2e/smoke.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/video.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: moshpit-${{ matrix.os }}

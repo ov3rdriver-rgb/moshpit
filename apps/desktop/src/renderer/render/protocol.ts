@@ -1,9 +1,18 @@
 import type { Still } from '@moshpit/engine';
 
+export interface RawFrame {
+  width: number;
+  height: number;
+  /** RGBA pixels. */
+  data: ArrayBuffer;
+}
+
 export interface RenderRequest {
   still: Still;
-  /** Media hashes of the clip's sources, in order. */
-  sources: string[];
+  /** The clip's sources, in order: a media hash (images, decoded and cached by the worker) or raw pixels (video frames). */
+  sources: (string | RawFrame)[];
+  /** Comp frame index, for seed modes that re-roll over time. */
+  frame: number;
   longSide: number;
   /** Sources are decoded with their long side capped at this (the prototype used 2048). */
   sourceCap: number;

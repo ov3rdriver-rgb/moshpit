@@ -18,11 +18,11 @@ Work the milestones in order. Each one ends with a running app, passing tests, t
 - [x] Packaged builds for macOS (arm64 and x64) and Windows x64. Windows x64 is built and smoke-tested locally. The macOS builds are set up in CI (`.github/workflows/desktop.yml`) but have **not yet run**, because the repo has no GitHub remote yet.
 
 ## M2: Video in, video out
-- [ ] Bundled LGPL ffmpeg. Video import with probe, thumbnails and an optional proxy transcode.
-- [ ] Single-comp playback of one video clip through the chain, with transport, scrubbing, loop region and proxy resolution.
-- [ ] Seed modes per effect instance (fixed, every frame, every N frames).
-- [ ] Export: PNG sequence, ProRes 4444, H.264, VP9 with alpha, GIF. Background export queue with progress and cancel.
-- [ ] Audio passthrough on export.
+- [x] Bundled LGPL ffmpeg. Video import with probe, thumbnails and an optional proxy transcode. Windows uses a pinned BtbN win64-lgpl build. macOS builds ffmpeg from source in CI, which **has not run yet** (no GitHub remote).
+- [x] Single-comp playback of one video clip through the chain, with transport, scrubbing, loop region and proxy resolution.
+- [x] Seed modes per effect instance (fixed, every frame, every N frames).
+- [x] Export: PNG sequence, ProRes 4444, H.264, VP9 with alpha, GIF. Background export queue with progress and cancel.
+- [x] Audio passthrough on export.
 
 ## M3: Timeline
 - [ ] Tracks and clips: move, trim, split, slip; track blend, opacity, mute and solo.

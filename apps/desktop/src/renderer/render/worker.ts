@@ -38,8 +38,12 @@ async function decode(hash: string, cap: number): Promise<Frame> {
 
 async function render(req: RenderRequest) {
   const t0 = performance.now();
-  const srcs = await Promise.all(req.sources.map((h) => decode(h, req.sourceCap)));
-  const { frame, notes } = await renderStill(req.still, srcs, offscreenRaster, req.longSide);
+  const srcs = await Promise.all(
+    req.sources.map((s) =>
+      typeof s === 'string' ? decode(s, req.sourceCap) : { width: s.width, height: s.height, data: new Uint8ClampedArray(s.data) },
+    ),
+  );
+  const { frame, notes } = await renderStill(req.still, srcs, offscreenRaster, req.longSide, req.frame);
   const out = req.flatten ? flatten(frame, req.still.background) : frame;
   let data: ArrayBuffer;
   if (req.png) {

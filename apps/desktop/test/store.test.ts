@@ -36,6 +36,10 @@ describe('undo / redo', () => {
       () => a.removeSource(0),
       () => a.resample(ref('r', 'resample'), 'first'),
       () => a.importPreset({ app: 'moshpit', v: 1, seed: 7, stack: [{ type: 'noise' }] }),
+      () => a.setSeedMode(s().doc.still.clip.chain[0].id, { kind: 'everyFrame' }),
+      () => a.setTiming({ frames: 48 }),
+      () => a.addSources([{ ...ref('v'), video: { fps: 25, duration: 2, frames: 50, hasAudio: false } }]),
+      () => a.setSourceIn('v', 0.5),
     ];
     const states = [start];
     for (const e of edits) {
@@ -124,5 +128,17 @@ describe('document edits', () => {
     expect(isDirty(s())).toBe(true);
     a.markSaved('x.mosh');
     expect(isDirty(s())).toBe(false);
+  });
+});
+
+describe('video', () => {
+  it('the first video sets the comp timing; later edits keep it', () => {
+    const { a, s } = setup();
+    expect(s().doc.timing.frames).toBe(1);
+    a.addSources([{ ...ref('v'), video: { fps: 25, duration: 2, frames: 50, hasAudio: true } }]);
+    expect(s().doc.timing).toEqual({ fps: 25, frames: 50 });
+    a.setTiming({ fps: 30 });
+    a.addSources([ref('img')]);
+    expect(s().doc.timing).toEqual({ fps: 30, frames: 50 });
   });
 });

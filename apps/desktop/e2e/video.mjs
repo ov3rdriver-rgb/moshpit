@@ -42,7 +42,7 @@ try {
   // Import: the video replaces the samples and sets the comp to 90 frames at 30 fps.
   await menu(app, 'addImages');
   await page.waitForSelector('.th.vid');
-  await page.waitForSelector('#timecode');
+  await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
   assert.match(await text(page, '#timecode'), /[/]90 /);
   await rendered(page);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage.startsWith('url'), null, { timeout: 30000 });

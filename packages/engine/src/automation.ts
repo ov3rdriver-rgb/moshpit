@@ -6,7 +6,8 @@ import type { SeedMode } from './model';
 import type { NumberParam, ParamDef } from './params';
 import { lfoValue, type Lfo, type LfoTime } from './lfo';
 import { EFFECTS } from './registry';
-import type { Comp, Tempo } from './timeline';
+import type { Comp, Marker, Tempo } from './timeline';
+import { applyTriggers } from './triggers';
 
 // Present in every engine host (workers, Electron, Chromium, Node); the engine lib has no DOM types.
 declare function structuredClone<T>(v: T): T;
@@ -112,6 +113,8 @@ export interface FeatureSampler {
   sample(track: string, feature: AudioFeature, seconds: number): number;
   /** How many onsets the track has had up to `seconds` of comp time. */
   onsetCount(track: string, seconds: number): number;
+  /** Every onset on the track, in comp seconds, ascending (for triggers). */
+  onsets?(track: string): number[];
 }
 
 /** An envelope follower over the feature, run deterministically from 2 s before `seconds`. */
@@ -180,7 +183,9 @@ function musicalSeed(mode: SeedMode, seconds: number, tempo: Tempo, s: FeatureSa
  * the last one on the lowest track winning; audio clips then add their modulation; everything clamps to range),
  * and musical seed modes turned into concrete seed indices. Returns the same comp if nothing applies.
  */
-export function applyAutomation(comp: Comp, frame: number, patterns: Record<string, Pattern>, tempo: Tempo, sampler?: FeatureSampler): Comp {
+export function applyAutomation(
+  comp: Comp, frame: number, patterns: Record<string, Pattern>, tempo: Tempo, sampler?: FeatureSampler, markers: Marker[] = [],
+): Comp {
   const seconds = frame / comp.fps;
   const sets = new Map<string, { target: AutoTarget; v: number }>();
   const adds = new Map<string, { target: AutoTarget; d: number }>();
@@ -221,7 +226,8 @@ export function applyAutomation(comp: Comp, frame: number, patterns: Record<stri
 
   const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset'].includes(f.seedMode.kind));
   const anySeed = musical(comp.finalChain) || comp.tracks.some((t) => t.clips.some((k) => musical(k.chain)));
-  if (!sets.size && !adds.size && !anySeed) return comp;
+  const anyTrigger = comp.triggers?.some((t) => t.on) ?? false;
+  if (!sets.size && !adds.size && !anySeed && !anyTrigger) return comp;
 
   const out: Comp = structuredClone(comp);
   const keys = new Set([...sets.keys(), ...adds.keys()]);
@@ -250,6 +256,8 @@ export function applyAutomation(comp: Comp, frame: number, patterns: Record<stri
       if (i !== null) fx.seedMode = { kind: 'index', i };
     }
   }
+  // Triggers act last, so a reseed trigger wins over a musical seed mode.
+  if (anyTrigger) applyTriggers(out, frame, tempo, markers, sampler);
   return out;
 }
 
@@ -287,6 +295,18 @@ export function makeSampler(comps: Comp[], media: { id: string; hash: string }[]
       if (feature === 'onsets') return a.data.onsets.some((o) => Math.abs(o - a.inner) < 0.5 / a.data.rate) ? 1 : 0;
       const arr = feature === 'level' ? a.data.rms : feature === 'flux' ? a.data.flux : a.data.bands[BANDS[feature]];
       return (arr?.[i] ?? 0) / 255;
+    },
+    onsets(track) {
+      const e = tracks.get(track);
+      if (!e) return [];
+      const out: number[] = [];
+      for (const k of e.t.clips) {
+        const data = analysis(hashOf.get(k.media) ?? '');
+        if (!data) continue;
+        const from = k.in, to = k.in + k.length / e.fps;
+        for (const o of data.onsets) if (o >= from && o < to) out.push(o - k.in + k.start / e.fps);
+      }
+      return out.sort((a, b) => a - b);
     },
     onsetCount(track, seconds) {
       const e = tracks.get(track);

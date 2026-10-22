@@ -22,7 +22,7 @@ try {
   const page = await app.firstWindow();
   await page.waitForFunction(() => /^Rendered/.test(document.querySelector('#status')?.textContent ?? ''));
   await menu('addImages');
-  await page.waitForSelector('#timecode');
+  await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
   await page.selectOption('#size', '1600'); // nearest long side to 1920 in the prototype's list
   await page.waitForFunction(() => !document.querySelector('.transport .tag'), null, { timeout: 120000 });
 

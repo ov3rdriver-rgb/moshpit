@@ -58,7 +58,7 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 - [x] LFO animators on every animatable setting (the wave button), as in Mosh Pro, so stills animate. Added ahead of M4c on request; see DECISIONS.
 - [x] Temporal plumbing (`ctx.history`), Feedback and Datamosh bleed (block-matched motion carrying the previous output), plus Transform and Wave to make stills move.
 - [ ] Temporal effects: datamosh "simulated" with optical flow and previous-frame feedback; echo frame-buffer feedback; tracker persistent IDs and trails.
-- [ ] Triggers can reseed, toggle an effect, load a recipe or resample.
+- [x] Triggers can reseed, toggle an effect, load a recipe or resample. Sources: audio onsets, beats, bars and markers, plus a gate action. MIDI and OSC sources come with their inputs in M7.
 
 ## M5: GPU and performance
 - [ ] WebGL2 path for the GPU-suitable effects in the ARCHITECTURE.md split. Frames stay on the GPU between GPU effects.

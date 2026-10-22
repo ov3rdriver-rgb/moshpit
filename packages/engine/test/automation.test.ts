@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, BASE_PARAMS, defaultLfo, followFeature, lfoValue, makeInstance, patternValue, renderComp, resolveParams,
+  applyAutomation, BASE_PARAMS, defaultLfo, followFeature, lfoValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
   type AutoClip, type Comp, type FeatureSampler, type Frame, type Pattern, type Timeline,
 } from '../src';
 
@@ -137,5 +137,41 @@ describe('LFO animators', () => {
     expect(at(plain, 20)).toBe(0);
     const curve: AutoClip = { id: 'x', start: 0, length: 40, target: { effect: fx.id, param: 'rx' }, kind: 'curve', pattern: 'p' };
     expect(at(comp([fx], [curve]), 20)).toBe(120);
+  });
+});
+
+describe('triggers', () => {
+  // 120 bpm at 10 fps: a beat every 5 frames (0, 5, 10…), a bar every 20.
+  const withTrigger = (tr: Partial<Trigger>, chain = [makeInstance('rgb')]) => ({ ...comp(chain), triggers: [{ id: 'tr', on: true, source: 'beat', every: 1, chance: 1, action: 'reseed', ...tr } as Trigger] });
+  const fxAt = (c: Comp, f: number, markers: Marker[] = []) => applyAutomation(c, f, {}, tempo, undefined, markers).tracks[0].clips[0];
+
+  test('hits: every Nth, chance and markers', () => {
+    const c = withTrigger({});
+    expect(triggerHits(c.triggers[0], c, 12, tempo, [])).toEqual([0, 5, 10]);
+    expect(triggerHits({ ...c.triggers[0], every: 2 }, c, 12, tempo, [])).toEqual([5]);
+    expect(triggerHits({ ...c.triggers[0], source: 'bar' }, c, 39, tempo, [])).toEqual([0, 20]);
+    expect(triggerHits({ ...c.triggers[0], source: 'marker' }, c, 39, tempo, [{ id: 'm', frame: 17, name: '' }])).toEqual([17]);
+    const some = triggerHits({ ...c.triggers[0], chance: 0.5 }, { ...c, frames: 400 }, 399, tempo, []);
+    expect(some.length).toBeGreaterThan(20);
+    expect(some.length).toBeLessThan(60);
+  });
+
+  test('reseed, toggle and gate an effect', () => {
+    const fx = makeInstance('rgb');
+    expect(fxAt(withTrigger({ effect: fx.id }, [fx]), 7).chain[0].seedMode).toEqual({ kind: 'index', i: 3 });
+    const tog = withTrigger({ effect: fx.id, action: 'toggle' }, [fx]);
+    expect([0, 5, 10].map((f) => fxAt(tog, f).chain[0].on)).toEqual([false, true, false]);
+    const gate = withTrigger({ effect: fx.id, action: 'gate', hold: 2 }, [fx]);
+    expect([5, 6, 7, 9].map((f) => fxAt(gate, f).chain[0].on)).toEqual([true, true, false, false]);
+  });
+
+  test('recipes step on each hit; resample points at the last hit', () => {
+    const rec = withTrigger({ action: 'recipe', clip: 'k', recipes: ['Classic mosh', 'Landmark mesh'] });
+    expect(fxAt(rec, 1).chain.map((f) => f.type)).toContain('datamosh');
+    expect(fxAt(rec, 6).chain.map((f) => f.type)).toContain('tracker');
+    expect(fxAt(rec, 11).chain.map((f) => f.type)).toContain('datamosh');
+    const res = withTrigger({ action: 'resample', clip: 'k' });
+    expect(fxAt(res, 0).resampleFrom).toBeUndefined();
+    expect(fxAt(res, 7).resampleFrom).toBe(5);
   });
 });

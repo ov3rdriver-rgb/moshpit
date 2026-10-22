@@ -154,3 +154,16 @@ describe('motion and temporal effects', () => {
     expect(framesNeeded(t, 'c', 1).map((n) => n.index).sort((a, b) => a - b)).toEqual([0, 1]);
   });
 });
+
+describe('resample trigger', () => {
+  test('feeds the clip back in at each hit, deterministically', async () => {
+    const tf = makeInstance('transform');
+    tf.anim = { x: { ...defaultLfo(), shape: 'saw' } };
+    const base = comp('c', [track('t', [{ ...clip('k', 0, 20, [{ media: 'a' }]), chain: [tf] }])]);
+    const t = (triggers: Comp['triggers']) => timeline([{ ...base, triggers }]);
+    const res = t([{ id: 'r', on: true, source: 'beat', every: 1, chance: 1, action: 'resample', clip: 'k' }]);
+    const a = await render(res, 'c', 12);
+    expect((await render(res, 'c', 12)).data).toEqual(a.data);
+    expect(a.data).not.toEqual((await render(t([]), 'c', 12)).data);
+  });
+});

@@ -458,3 +458,21 @@ describe('LFO animators', () => {
     expect(firstClip(p).chain.find((f) => f.id === fx.id)!.anim).toBeUndefined();
   });
 });
+
+describe('triggers', () => {
+  it('add, change and remove; targets are checked; survives save', () => {
+    let p = newProject([IMG]);
+    const fx = firstClip(p).chain[0].id;
+    const r = run(p, ['trigger.add', { comp: p.mainComp, trigger: { source: 'onset', action: 'gate', effect: fx } }]);
+    p = r.p;
+    const id = r.results[0] as string;
+    expect(main(p).triggers![0]).toMatchObject({ source: 'onset', action: 'gate', effect: fx, hold: 4, every: 1 });
+    p = run(p, ['trigger.set', { trigger: id, set: { action: 'recipe', clip: firstClip(p).id, recipes: ['Classic mosh', 'nope'] } }]).p;
+    expect(main(p).triggers![0]).toMatchObject({ action: 'recipe', recipes: ['Classic mosh'] });
+    expect(main(p).triggers![0].effect).toBeUndefined();
+    expect(() => runCommand(p, 'trigger.set', { trigger: id, set: { clip: 'missing' } })).toThrow();
+    expect(fromFile(JSON.stringify(toFile(p, (a) => a)), (x) => x).comps[0].triggers![0].action).toBe('recipe');
+    p = run(p, ['trigger.remove', { trigger: id }]).p;
+    expect(main(p).triggers).toBeUndefined();
+  });
+});

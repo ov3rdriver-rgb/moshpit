@@ -97,3 +97,9 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Temporal effects read earlier frames through `ctx.history`, which re-renders the clip (or the comp, for a final chain) at those frames, memoised per render. Video frames that far back are decoded automatically.
 - Tests: LFO and temporal engine tests (determinism, history, video needs), `param.animate` project tests, and `e2e/animate.mjs`.
 - The transport always shows, even on a one-frame (still) comp. Play on a still makes it 4 seconds long (one undo step), as Mosh Pro does, so animators and feedback can play.
+
+## M4c: Triggers (2026-10-22)
+
+- Triggers on the Comp tab fire on audio onsets (per track), beats, bars or markers, with "every Nth" and a seeded chance. Actions: reseed an effect, toggle it, gate it (on for N frames after each hit), step a clip through a list of recipes, or resample the clip's output at the hit back into itself as a source.
+- `trigger.add`, `trigger.set` and `trigger.remove` commands. Triggers are an optional `comp.triggers` list, so no format bump.
+- Tests: trigger hits, each action, a deterministic resample render, the commands, and trigger steps in `e2e/animate.mjs`.

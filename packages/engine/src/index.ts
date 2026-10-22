@@ -10,3 +10,4 @@ export * from './timeline';
 export * from './help';
 export * from './automation';
 export * from './lfo';
+export * from './triggers';

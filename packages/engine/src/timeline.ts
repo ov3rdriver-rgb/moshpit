@@ -2,6 +2,7 @@
 import { applyAutomation, type AutoTrack, type FeatureSampler, type Pattern } from './automation';
 import { BASE_PARAMS, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
+import { RESAMPLE_DEPTH, type Trigger } from './triggers';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
 import { fitSources, frameSize, renderStill, runChain, type ChainHistory, type RenderResult } from './pipeline';
@@ -62,6 +63,11 @@ export interface Clip {
   disabled?: boolean;
   /** LFO animators on base-mix params, by param name. */
   baseAnim?: Record<string, Lfo>;
+  /**
+   * Set only while rendering, by a resample trigger: the comp frame whose output of this clip feeds back in
+   * as an extra source.
+   */
+  resampleFrom?: number;
   /** A label colour for the clip, from CLIP_COLORS. */
   color?: string;
 }
@@ -126,6 +132,8 @@ export interface Comp {
   audio: AudioTrack[];
   /** Automation tracks: clips that drive params over time. */
   automation: AutoTrack[];
+  /** Triggers: events that reseed, toggle, gate, switch recipes or resample. */
+  triggers?: Trigger[];
 }
 
 export interface Tempo {
@@ -333,12 +341,12 @@ export async function renderComp(
   const memo = opts.memo ?? new Map<string, Promise<Frame | null>>();
   const notes: Record<string, string> = {};
   // Automation first: the comp as its automation clips and musical seed modes make it at a frame.
-  const at = (f: number) => applyAutomation(found, f, t.patterns ?? {}, t.tempo, provider.features);
+  const at = (f: number) => applyAutomation(found, f, t.patterns ?? {}, t.tempo, provider.features, t.markers);
   const comp = at(frame);
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
 
   /** One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). */
-  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null): Promise<Frame | null> => {
+  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0): Promise<Frame | null> => {
     const c = f === frame ? comp : at(f);
     const clip = c.tracks.flatMap((tr) => tr.clips).find((k) => k.id === clipId);
     if (!clip || f < clip.start || f >= clip.start + clip.length) return null;
@@ -367,6 +375,13 @@ export async function renderComp(
         const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
         frames.push(r.frame);
       }
+    }
+    // A resample trigger feeds the clip's own output at its last hit back in as a source (a few hits deep).
+    if (clip.resampleFrom !== undefined && rdepth < RESAMPLE_DEPTH && cut === undefined) {
+      const key = `${depth}:${clipId}:resample:${clip.resampleFrom}`;
+      if (!memo.has(key)) memo.set(key, clipImage(clipId, clip.resampleFrom, undefined, below, rdepth + 1));
+      const r = await memo.get(key)!;
+      if (r) frames.push(r);
     }
     // Each clip renders as a still at exactly the comp's size; its seed modes count from the clip start.
     // A media clip is its one source fitted to the frame, then its chain.

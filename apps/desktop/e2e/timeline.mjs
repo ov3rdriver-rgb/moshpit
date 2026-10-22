@@ -53,7 +53,7 @@ try {
 
   // A 90-frame comp from the video, 120 bpm (15 frames a beat at 30 fps).
   await menu(app, 'addImages');
-  await page.waitForSelector('#timecode');
+  await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
   await rendered(page);
   assert.equal((await clipsOf(page))[0][0].length, 90);
 

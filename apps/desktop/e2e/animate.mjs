@@ -84,6 +84,28 @@ try {
   console.log(`frame 20 with feedback: ${status}`);
   assert.notEqual(await pixels(), first, 'the still moves');
   if (shots) await page.screenshot({ path: join(shots, 'feedback.png') });
+
+  // Triggers on the Comp tab: a gate on the beat for the feedback, then a recipe trigger on the clip.
+  await page.click('[role="tab"] >> text=Comp');
+  await page.click('.triggers button:has-text("+ Trigger")');
+  const trig = page.locator('.trig').first();
+  await trig.locator('[aria-label="Action"]').selectOption('gate');
+  const fbId = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'feedback').id);
+  await trig.locator('[aria-label="Effect"]').selectOption(fbId);
+  let t = await state(page, (s) => s.project.comps[0].triggers[0]);
+  assert.deepEqual([t.source, t.action, t.effect, t.hold], ['beat', 'gate', fbId, 4]);
+  await trig.locator('[aria-label="Action"]').selectOption('recipe');
+  await trig.locator('[aria-label="Clip"]').selectOption({ index: 1 });
+  await trig.locator('.trig-recipes label', { hasText: 'Classic mosh' }).locator('input').check();
+  t = await state(page, (s) => s.project.comps[0].triggers[0]);
+  assert.deepEqual(t.recipes, ['Classic mosh']);
+  // A frame after the first beat renders with the recipe swapped in.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(500);
+  await rendered();
+  assert.match(await page.textContent('#status'), /^Rendered in/);
+  if (shots) await page.screenshot({ path: join(shots, 'triggers.png') });
 } finally {
   await app.close();
 }

@@ -811,3 +811,43 @@ body {
 .trig-row.nums label{display:flex;gap:4px;align-items:center;font-size:11px;color:var(--muted)}
 .trig-row.nums input{width:52px}
 .trig-recipes{display:grid;gap:2px;font-size:11px;color:var(--muted)}
+
+/* Monitor area: Monitor | Nodes tabs; in Nodes view the editor sits beside the monitor */
+.monwrap{position:relative;display:grid;grid-template-columns:minmax(0,1fr);min-height:0;min-width:0}
+.monwrap.split{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.monwrap>.mon{min-height:0}
+.viewtabs{position:absolute;top:8px;left:8px;z-index:3;display:flex;gap:2px}
+.viewtabs button{all:unset;cursor:pointer;padding:3px 10px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--panel);border:1px solid var(--line)}
+.viewtabs button.on{color:var(--cy);border-color:var(--cy)}
+
+/* Node editor */
+.nodes{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;border-right:1px solid var(--line);background:var(--bg)}
+.nodes.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);padding:40px 16px 16px;text-align:center}
+.nodebar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:36px 8px 6px;border-bottom:1px solid var(--line)}
+.nodebar .grow{flex:1}
+.nodebar select{max-width:140px}
+.nodecanvas{position:relative;overflow:auto;min-height:0;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:20px 20px}
+.nodecanvas .wires{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.nodecanvas .wires path{fill:none;stroke:#5f6b8f;stroke-width:2}
+.nodecanvas .wires path.live{stroke:var(--cy);stroke-dasharray:5 4}
+.node{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:5px;font-size:11px;user-select:none;box-shadow:0 2px 8px #0008}
+.node.sel{border-color:var(--cy);box-shadow:0 0 0 1px var(--cy)}
+.node header{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 8px;border-bottom:1px solid var(--line);cursor:grab;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--fg)}
+.node header .x{all:unset;cursor:pointer;color:var(--muted);font-size:10px;padding:2px}
+.node header .x:hover{color:var(--fg)}
+.node .sum{padding:5px 14px 6px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node.k-source header{color:#7ee7a0}
+.node.k-stack header{color:var(--mg)}
+.node.k-mix header{color:#b28cff}
+.node.k-output header{color:var(--cy)}
+.port{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--panel2);border:2px solid #5f6b8f;cursor:crosshair}
+.port.in{left:-7px}
+.port.out{right:-7px}
+.port.on{background:#5f6b8f}
+.port:hover{border-color:var(--cy)}
+.nodeprops select{width:100%}
+.splitfx{all:unset;display:block;text-align:center;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-top:1px dashed var(--line);margin:2px 0;padding:2px 0;cursor:pointer}
+.splitfx:hover{color:var(--mg);border-top-color:var(--mg)}
+
+.nodecanvas{overflow:hidden;outline:none}
+.nodeworld{position:absolute;left:0;top:0;transform-origin:0 0}

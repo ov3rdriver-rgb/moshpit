@@ -133,3 +133,20 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Tests: codec mosh (repeatable, actually moshed) in `packages/media`, and `e2e/vision.mjs` (face mesh, face-outline glitch, AI cut-out, splice and drop-keyframes moshes, undo).
 - Not verified here: segmentation and face mesh quality on real photos and video. The tests use the generated cartoon portrait: the face is found, but the AI key keeps only about 10% (face, hair, skin), since the model is trained on photos.
 - If a vision model can't load, the effects fall back: face glitch to the skin-tone finder, and the tracker and AI cut-out leave the frame as it is and say why in their note.
+
+## M6.5: Node graph (2026-10-23)
+
+- **A graph of stacks.** A clip, or a comp's final chain, can be a node graph. The nodes are Source, Base mix, Stack (an effect chain), Blend (mode and opacity), Key (alpha, luma or their inverses as a matte), Delay (an input some frames ago) and Output.
+  - "Open as nodes" turns the clip's sources → base mix → chain into that exact graph, with no pixel change (tested in the engine and in e2e).
+  - "Back to stack" turns it back while it's still a single line.
+- **Effects with a source param** read a Stack node's extra input ports (source i is port i + 1).
+- **Everything reaches inside graphs:** automation clips, LFO animators, triggers, musical seeds, the stage cache (each node's output is keyed), temporal history (re-evaluates the graph at earlier frames) and video pre-decoding (stack history plus delays).
+- **Commands:** `clip.toGraph`, `clip.toStack`, `final.toGraph`, `final.toStack`, `node.add`, `node.remove`, `node.connect` (refuses loops and bad ports), `node.disconnect`, `node.move` and `node.set`. Effect commands take `node:<id>` targets, and `base.set` and `param.animate` take a mix node's id.
+- **UI:**
+  - The monitor area has Monitor and Nodes tabs. Nodes shows a hand-built editor beside the monitor: drag headers to move nodes, drag from an output to an input to wire, click a wired input to unwire, and add nodes from its toolbar.
+  - Selecting a node shows its settings in the rack: a stack's effect chain, a mix's base mix, or a source, blend, key or delay's controls.
+  - Timeline clips with a graph are marked ⬡.
+- **Guards:** recipes, presets, combine and preset export refuse graph clips with a message (they need a single chain).
+- Tests: engine (pixel identity, blend, key, delay, automation inside graphs, history video), project (commands, save, duplicate with fresh node ids, back to stack), and `e2e/nodes.mjs`.
+- **Split and join stacks.** In a Stack node's chain, "✂ split here" between two effects moves the effects below into a new Stack node wired after it, sharing the same sources, so you can branch in between. "Join with next stack" merges them back. New commands: `node.split` and `node.join`.
+- **Node canvas navigation, as in Blender's node editor** (the behaviour, written fresh; Blender's code is GPL): middle-drag pans, the wheel zooms around the cursor, Ctrl or Shift + wheel pans, and Home or "Frame all" fits the graph. New nodes appear in the middle of the view.

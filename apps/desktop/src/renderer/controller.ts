@@ -410,6 +410,7 @@ export async function exportPng() {
 export async function exportPreset() {
   const s = store.getState(), comp = currentComp(s), clip = currentClip(s);
   if (!clip) return setStatus('Select a clip to save its preset.', 'err');
+  if (clip.graph) return setStatus('Presets hold a base mix and one chain: turn the graph back into a stack to save one.', 'err');
   const still: Still = { version: 1, seed: comp.seed, longSide: comp.longSide, aspect: comp.aspect, background: comp.background, clip: { base: clip.base, chain: clip.chain } };
   const path = await window.moshpit.savePreset(`moshpit-preset-${comp.seed}.json`, JSON.stringify(exportPresetV1(still), null, 2));
   if (path) setStatus('Saved preset ' + basename(path));

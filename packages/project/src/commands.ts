@@ -2,9 +2,9 @@
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
   applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
-  TRACK_BLENDS, type Clip, type ClipSource, type Lfo, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
+  clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type Lfo, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
-import { chainOf, comp, locateClip, locateEffect, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
+import { chainOf, comp, locateClip, locateEffect, locateNode, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
 
 /** Argument types, chosen to map onto JSON Schema for the M7 adapters. */
 export type ArgSpec =
@@ -232,10 +232,11 @@ def({
       t.id = renew(t.id, uid('trk'));
       for (const k of t.clips) {
         k.id = renew(k.id, uid('clip'));
-        for (const f of k.chain) {
+        for (const f of clipChains(k).flat()) {
           f.seedKey = f.seedKey ?? f.id;
           f.id = renew(f.id, makeInstance(f.type).id);
         }
+        if (k.graph) renewGraph(k.graph, (old) => renew(old, uid('node')));
       }
     }
     for (const f of c.finalChain) {
@@ -463,7 +464,18 @@ function cloneClip(k: Clip): Clip {
   const c = structuredClone(k);
   c.id = uid('clip');
   c.chain = c.chain.map((fx) => ({ ...fx, id: makeInstance(fx.type).id, seedKey: fx.seedKey ?? fx.id }));
+  if (c.graph) {
+    for (const n of c.graph.nodes) if (n.chain) n.chain = n.chain.map((fx) => ({ ...fx, id: makeInstance(fx.type).id, seedKey: fx.seedKey ?? fx.id }));
+    renewGraph(c.graph, () => uid('node'));
+  }
   return c;
+}
+
+/** Give a graph's nodes fresh ids (node ids are automation targets, so they're unique project-wide). */
+function renewGraph(g: Graph, next: (old: string) => string) {
+  const ids = new Map(g.nodes.map((n) => [n.id, next(n.id)]));
+  for (const n of g.nodes) n.id = ids.get(n.id)!;
+  g.edges = g.edges.map((e) => ({ ...e, from: ids.get(e.from)!, to: ids.get(e.to)! }));
 }
 
 /** Comps grow (never shrink) to fit clips placed past their end, unless they're still one-frame stills. */
@@ -517,6 +529,7 @@ def({
         else if ('comp' in copy) copy.in = Math.max(0, (copy.in ?? 0) - shift);
         sources.push(copy);
       }
+      if (f.clip.graph) throw new Error('Graph clips cannot be combined: turn them back into stacks first.');
       chain.push(...f.clip.chain);
       if (f.clip.kind === 'mosh') base = f.clip.base;
     }
@@ -698,6 +711,13 @@ def({
   description: 'Set a base-mix parameter on a clip.',
   args: { clip: str('Clip id'), key: { type: 'enum', description: 'Base-mix param', options: Object.keys(BASE_PARAMS) }, value: json('Value', 'number | string | boolean') },
   apply(p, a) {
+    // A graph's mix node takes the same command (its node id in place of a clip id).
+    if (!a.clip || String(a.clip).startsWith('node_')) {
+      const { node } = locateNode(p, a.clip as string);
+      if (node.kind !== 'mix') throw new Error('Only mix nodes have a base mix.');
+      node.base = resolveParams(BASE_PARAMS, { ...node.base, [a.key as string]: a.value });
+      return;
+    }
     const { clip } = locateClip(p, a.clip as string);
     if (clip.kind === 'media') throw new Error('Media clips have no base mix. Make it a mosh clip first.');
     clip.base = resolveParams(BASE_PARAMS, { ...clip.base, [a.key as string]: a.value });
@@ -788,9 +808,8 @@ def({
       schema = EFFECTS[fx.type].params;
       owner = fx;
     } else if (a.clip) {
-      const { clip } = locateClip(p, a.clip as string);
       schema = BASE_PARAMS as Record<string, ParamDef>;
-      owner = clip as unknown as { anim?: Record<string, Lfo> };
+      owner = (String(a.clip).startsWith('node_') ? locateNode(p, a.clip as string).node : locateClip(p, a.clip as string).clip) as unknown as { anim?: Record<string, Lfo> };
       field = 'baseAnim';
     } else throw new Error('param.animate: pass effect or clip.');
     const d = schema[key];
@@ -820,6 +839,7 @@ def({
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string);
     const s = applyRecipe(defaultStill(), a.recipe as string);
+    if (clip.graph) throw new Error('Recipes replace the base mix and chain: turn the graph back into a stack first.');
     // Recipes are base mix + chain: a media clip becomes a mosh clip to take them.
     clip.kind = 'mosh';
     clip.base = s.clip.base;
@@ -833,6 +853,7 @@ def({
   args: { clip: str('Clip id'), preset: json('Preset', '{app:"moshpit", v:1, ...}') },
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string), s = importPresetV1(a.preset);
+    if (clip.graph) throw new Error('Presets replace the base mix and chain: turn the graph back into a stack first.');
     clip.kind = 'mosh';
     clip.base = s.clip.base;
     clip.chain = s.clip.chain;

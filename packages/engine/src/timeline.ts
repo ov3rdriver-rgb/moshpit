@@ -3,6 +3,7 @@ import { applyAutomation, type AutoTrack, type FeatureSampler, type Pattern } fr
 import { BASE_PARAMS, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
 import { RESAMPLE_DEPTH, type Trigger } from './triggers';
+import { graphHistory, runGraph, sourcesOf, type Graph, type GraphEnv, type NodeSource } from './graph';
 import { stageKey, type StageCache } from './cache';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
@@ -66,6 +67,8 @@ export interface Clip {
   disabled?: boolean;
   /** LFO animators on base-mix params, by param name. */
   baseAnim?: Record<string, Lfo>;
+  /** A node graph (graph.ts). When present it replaces sources → base mix → chain (which are then empty). */
+  graph?: Graph;
   /**
    * Set only while rendering, by a resample trigger: the comp frame whose output of this clip feeds back in
    * as an extra source.
@@ -131,6 +134,8 @@ export interface Comp {
   tracks: Track[];
   /** Runs on the composite of all tracks. */
   finalChain: EffectInstance[];
+  /** The final chain as a node graph, reading the composite from `{composite: true}` source nodes. */
+  finalGraph?: Graph;
   /** Audio tracks, top to bottom; they don't affect the picture. */
   audio: AudioTrack[];
   /** Automation tracks: clips that drive params over time. */
@@ -180,7 +185,7 @@ export function compDependsOn(t: Timeline, compId: string, target: string, seen 
   if (seen.has(compId)) return false;
   seen.add(compId);
   const c = findComp(t, compId);
-  return !!c?.tracks.some((tr) => tr.clips.some((cl) => cl.sources.some((s) => 'comp' in s && compDependsOn(t, s.comp, target, seen))));
+  return !!c?.tracks.some((tr) => tr.clips.some((cl) => sourcesOf(cl).some((s) => 'comp' in s && compDependsOn(t, s.comp, target, seen))));
 }
 
 /** Pixel size of a source's natural image, for "first image" aspect. */
@@ -200,7 +205,7 @@ export function compSize(t: Timeline, comp: Comp, longSide = comp.longSide, dept
   if (comp.aspect === 'first image') {
     const clips = comp.tracks.flatMap((tr) => tr.clips).sort((a, b) => a.start - b.start);
     for (const c of clips) {
-      const s0 = c.sources.find((x) => !('below' in x));
+      const s0 = sourcesOf(c).find((x) => !('below' in x));
       const sz = s0 && sourceSize(t, s0, depth);
       if (sz) { first = { width: sz[0], height: sz[1], data: new Uint8ClampedArray(0) }; break; }
     }
@@ -248,9 +253,10 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
     // Temporal effects re-render the clip's earlier frames, so their video frames are needed too.
-    const back = Math.min(v.frame - clip.start, historyNeeded(clip.chain));
+    const back = Math.min(v.frame - clip.start, clip.graph ? graphHistory(clip.graph, historyNeeded) : historyNeeded(clip.chain));
+    const sources = sourcesOf(clip);
     for (let local = v.frame - clip.start - back; local <= v.frame - clip.start; local++)
-    for (const s of clip.sources) {
+    for (const s of sources) {
       if ('below' in s) continue;
       if ('media' in s) {
         const m = findMedia(t, s.media);
@@ -298,7 +304,8 @@ export function framesNeeded(t: Timeline, compId: string, frame: number, longSid
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   const out = new Map<string, VideoNeed>();
   // A temporal final chain re-renders the whole comp at earlier frames.
-  for (let f = Math.max(0, frame - historyNeeded(comp.finalChain)); f <= frame; f++)
+  const finalBack = comp.finalGraph ? graphHistory(comp.finalGraph, historyNeeded) : historyNeeded(comp.finalChain);
+  for (let f = Math.max(0, frame - finalBack); f <= frame; f++)
     walk(t, { comp, frame: f, W, H, depth: 0 }, (n) => out.set(n.key, n));
   return [...out.values()];
 }
@@ -356,45 +363,68 @@ export async function renderComp(
   // of temporal steps and resample sources.
   const sig = provider.cache ? stageKey('sig', found, t.patterns, t.tempo, t.markers, depth) : '';
 
+  /**
+   * A source's raw frame at comp frame `f` (clip-local frame `local`), with a stage-cache key when it has one.
+   * undefined: the source is gone (skip it). null: a history frame whose video wasn't decoded (skip the frame).
+   */
+  const fetchSource = async (s: NodeSource, c: Comp, local: number, f: number, below: Frame | null): Promise<{ frame: Frame; key: string | null } | null | undefined> => {
+    if ('composite' in s) return undefined;
+    // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
+    if ('below' in s) return { frame: below ?? makeFrame(W, H), key: null };
+    if ('media' in s) {
+      const m = findMedia(t, s.media);
+      if (!m) return undefined;
+      if (!m.video) return { frame: await provider.image(m), key: `${provider.cacheTag ?? ''}:${m.hash}` };
+      const [w, h] = coverSize(m.width, m.height, W, H);
+      const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h);
+      const v = provider.video(vk);
+      // History can reach past what the host decoded (automation on Memory): that frame is just skipped.
+      if (!v && f !== frame) return null;
+      if (!v) throw new Error(`Video frame for ${m.name} was not supplied.`);
+      return { frame: v, key: `${m.hash}:${vk}` };
+    }
+    const n = findComp(t, s.comp);
+    if (!n) return undefined;
+    const [nw, nh] = nestedSize(t, n, { comp: c, W, H });
+    const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
+    return { frame: r.frame, key: null };
+  };
+  const graphMemo = new Map<string, Promise<{ frame: Frame; key: string | null } | null>>();
+
   /** One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). */
   const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0): Promise<Frame | null> => {
     const c = f === frame ? comp : at(f);
     const clip = c.tracks.flatMap((tr) => tr.clips).find((k) => k.id === clipId);
     if (!clip || f < clip.start || f >= clip.start + clip.length) return null;
     const local = f - clip.start;
+    if (clip.graph) {
+      // A graph clip: evaluate its graph (sources fetched like a clip's; stacks cached and with history).
+      const env: GraphEnv = {
+        W, H, raster, seed: c.seed, notes, scope: `${depth}:${clipId}`, memo: graphMemo, cache: provider.cache, temporalSig: sig,
+        local: (g) => g - clip.start,
+        graphAt: (g) => {
+          const k = (g === frame ? comp : at(g)).tracks.flatMap((tr) => tr.clips).find((x) => x.id === clipId);
+          return k?.graph && g >= k.start && g < k.start + k.length ? k.graph : null;
+        },
+        source: async (src, g) => {
+          if ('composite' in src) return null;
+          const r = await fetchSource(src, g === frame ? comp : at(g), g - clip.start, g, below);
+          return r === undefined ? null : r;
+        },
+      };
+      return runGraph(env, f);
+    }
     const frames: Frame[] = [];
-    // The stage-cache key of this clip's input: its sources' identity. Only media sources can be keyed.
+    // The stage-cache key of this clip's input: its sources' identity. Only media and video sources can be keyed.
     const ids: unknown[] = [provider.cacheTag ?? '', clip.kind, W, H];
     let cacheable = !!provider.cache;
     for (const s of clip.sources) {
-      if ('below' in s) {
-        // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
-        frames.push(below ?? makeFrame(W, H));
-      } else if ('media' in s) {
-        const m = findMedia(t, s.media);
-        if (!m) continue;
-        if (!m.video) {
-          frames.push(await provider.image(m));
-          ids.push(m.hash);
-        } else {
-          const [w, h] = coverSize(m.width, m.height, W, H);
-          const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h);
-          ids.push(m.hash, vk);
-          const v = provider.video(vk);
-          // History can reach past what the host decoded (automation on Memory): that frame is just skipped.
-          if (!v && f !== frame) return null;
-          if (!v) throw new Error(`Video frame for ${m.name} was not supplied.`);
-          frames.push(v);
-        }
-      } else {
-        const n = findComp(t, s.comp);
-        if (!n) continue;
-        const [nw, nh] = nestedSize(t, n, { comp: c, W, H });
-        const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
-        frames.push(r.frame);
-        cacheable = false;
-      }
-      if ('below' in s) cacheable = false;
+      const r = await fetchSource(s, c, local, f, below);
+      if (r === null) return null;
+      if (r === undefined) continue;
+      frames.push(r.frame);
+      if (r.key) ids.push(r.key);
+      else cacheable = false;
     }
     // A resample trigger feeds the clip's own output at its last hit back in as a source (a few hits deep).
     if (clip.resampleFrom !== undefined && rdepth < RESAMPLE_DEPTH && cut === undefined) {
@@ -432,6 +462,21 @@ export async function renderComp(
   }
 
   let out = acc ?? makeFrame(W, H);
+  if (comp.finalGraph && opts.finalCut === undefined) {
+    // The final graph: its composite sources read this frame's composite, or (history) another frame's.
+    const composite = out;
+    const env: GraphEnv = {
+      W, H, raster, seed: comp.seed, notes, scope: `${depth}:final`, memo: graphMemo, cache: provider.cache, temporalSig: sig,
+      local: (g) => g,
+      graphAt: (g) => (g < 0 ? null : (g === frame ? comp : at(g)).finalGraph ?? null),
+      source: async (src, g) => {
+        if (!('composite' in src)) return null;
+        if (g === frame) return { frame: composite, key: null };
+        return { frame: (await renderComp(t, compId, g, raster, provider, longSide, depth, { finalCut: 0, memo })).frame, key: null };
+      },
+    };
+    return { frame: (await runGraph(env, frame)) ?? composite, notes };
+  }
   const finalChain = opts.finalCut === undefined ? comp.finalChain : comp.finalChain.slice(0, opts.finalCut);
   if (finalChain.some((f) => f.on)) {
     // The final chain sees the composite as its only source.

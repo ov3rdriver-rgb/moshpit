@@ -1,6 +1,6 @@
 // Triggers on the Comp tab: on onsets, beats, bars or markers, reseed / toggle / gate an effect, step a clip
 // through recipes, or resample a clip into itself.
-import { EFFECTS, RECIPES, TRIGGER_ACTIONS, TRIGGER_SOURCES, type Trigger } from '@moshpit/engine';
+import { clipChains, EFFECTS, graphChains, RECIPES, TRIGGER_ACTIONS, TRIGGER_SOURCES, type Trigger } from '@moshpit/engine';
 import { tryRun } from '../controller';
 import { actions, currentComp, useApp } from '../store';
 
@@ -26,10 +26,10 @@ const set = (t: Trigger, o: Partial<Trigger>, gesture = false) => {
 export function TriggersPanel() {
   const comp = useApp(currentComp);
   const triggers = comp.triggers ?? [];
-  const clips = comp.tracks.flatMap((t) => t.clips.map((k, i) => ({ id: k.id, name: `${t.name} · clip ${i + 1}`, chain: k.chain })));
+  const clips = comp.tracks.flatMap((t) => t.clips.map((k, i) => ({ id: k.id, name: `${t.name} · clip ${i + 1}`, chain: clipChains(k).flat() })));
   const effects = [
     ...clips.flatMap((k) => k.chain.map((f) => ({ id: f.id, name: `${k.name} · ${EFFECTS[f.type]?.label ?? f.type}` }))),
-    ...comp.finalChain.map((f) => ({ id: f.id, name: `Final · ${EFFECTS[f.type]?.label ?? f.type}` })),
+    ...[...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])].map((f) => ({ id: f.id, name: `Final · ${EFFECTS[f.type]?.label ?? f.type}` })),
   ];
   return (
     <section className="panel triggers">

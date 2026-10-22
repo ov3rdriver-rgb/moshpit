@@ -20,4 +20,3 @@ Small quality-of-life items and bugs noticed while using the app. Quick fixes ar
 - Hot reload during `pnpm dev` resets the project (state lives in module scope); keep it across reloads for smoother iteration.
 - Help → Report a bug: save a screenshot, project state and recent errors to `bug-reports/` in one click.
 - Benchmark playback with several video tracks at once.
-- Node-based chains ("graph of stacks"): designed in conversation, waiting on scope/timing decisions.

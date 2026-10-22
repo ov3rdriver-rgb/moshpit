@@ -1,5 +1,5 @@
 // Param panels generated from engine schemas: one control per param kind, nothing hand-built.
-import { paramHelp, type AutoTarget, type ParamDef, type ParamSchema } from '@moshpit/engine';
+import { compBases, compEffects, paramHelp, type AutoTarget, type ParamDef, type ParamSchema } from '@moshpit/engine';
 import { setDrafting, setStatus, tryRun } from '../controller';
 import { sourceName } from '../names';
 import { clipsFor, liveValue } from '../automate';
@@ -122,8 +122,8 @@ function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; va
   const curves = useApp((s) => clipsFor(currentComp(s), auto).length > 0);
   const lfo = useApp((s) => {
     const comp = currentComp(s);
-    if ('base' in target) return comp.tracks.flatMap((t) => t.clips).find((c) => c.id === target.base)?.baseAnim?.[k];
-    return [...comp.finalChain, ...comp.tracks.flatMap((t) => t.clips.flatMap((c) => c.chain))].find((f) => f.id === target.effect)?.anim?.[k];
+    if ('base' in target) return compBases(comp).find((b) => b.id === target.base)?.baseAnim?.[k];
+    return compEffects(comp).find((f) => f.id === target.effect)?.anim?.[k];
   });
   const [open, setOpen] = useState(false);
   const automated = curves || !!lfo;

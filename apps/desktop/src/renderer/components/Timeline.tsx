@@ -1,5 +1,5 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
-import { TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
+import { sourcesOf, TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
 import { barBeat, gridLines, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
@@ -22,9 +22,10 @@ function snapFrame(frame: number, ignore: string | null) {
 }
 
 function sourceLabel(p: Project, clip: Clip) {
-  const s = clip.sources[0];
-  if (!s) return clip.kind === 'mosh' ? 'mosh (no sources)' : 'empty';
-  return (clip.kind === 'mosh' ? '◆ ' : '') + sourceName(p, s) + (clip.sources.length > 1 ? ` +${clip.sources.length - 1}` : '');
+  const all = sourcesOf(clip), s = all[0];
+  const mark = clip.graph ? '⬡ ' : clip.kind === 'mosh' ? '◆ ' : '';
+  if (!s) return clip.graph ? '⬡ graph (no sources)' : clip.kind === 'mosh' ? 'mosh (no sources)' : 'empty';
+  return mark + sourceName(p, s) + (all.length > 1 ? ` +${all.length - 1}` : '');
 }
 
 type DragKind = 'move' | 'start' | 'end' | 'slip' | 'rippleStart' | 'rippleEnd' | 'rollStart' | 'rollEnd' | 'slide';
@@ -54,7 +55,7 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
   const strips = useApp((s) => s.strips);
   const drag = useRef<Drag | null>(null);
   const tool = useApp((s) => s.tool);
-  const first = clip.sources[0];
+  const first = sourcesOf(clip)[0];
   const vid = first && 'media' in first ? project.media.find((m) => m.id === first.media) : undefined;
   const strip = vid?.video ? strips[vid.hash] : undefined;
   return (

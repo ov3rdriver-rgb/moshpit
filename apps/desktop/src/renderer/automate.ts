@@ -1,5 +1,6 @@
 // Automation helpers for the UI: naming targets, creating clips from a slider, and live values while playing.
-import { applyAutomation, EFFECTS, makeSampler, targetDef, type AutoTarget, type Comp } from '@moshpit/engine';
+import {
+  clipChains, compBases, compEffects, applyAutomation, EFFECTS, makeSampler, targetDef, type AutoTarget, type Comp } from '@moshpit/engine';
 import type { Project } from '@moshpit/project';
 import { audioData } from './audio';
 import { setStatus, tryRun } from './controller';
@@ -10,7 +11,7 @@ export function targetLabel(p: Project, comp: Comp, t: AutoTarget): string {
   if ('track' in t) return `${comp.tracks.find((x) => x.id === t.track)?.name ?? 'missing track'} › opacity`;
   const d = targetDef(comp, t);
   if ('base' in t) return `Base mix › ${d?.label ?? t.param}`;
-  const fx = [...comp.finalChain, ...comp.tracks.flatMap((x) => x.clips.flatMap((k) => k.chain))].find((f) => f.id === t.effect);
+  const fx = compEffects(comp).find((f) => f.id === t.effect);
   return fx ? `${EFFECTS[fx.type]?.label ?? fx.type} › ${d?.label ?? t.param}` : `missing effect › ${t.param}`;
 }
 
@@ -18,8 +19,8 @@ export const sameTarget = (a: AutoTarget, b: AutoTarget) => JSON.stringify(a) ==
 
 /** The picture clip a target lives in (for the clip's time range), if any. */
 function clipOf(comp: Comp, t: AutoTarget) {
-  if ('base' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => k.id === t.base);
-  if ('effect' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => k.chain.some((f) => f.id === t.effect));
+  if ('base' in t) return compBases(comp).find((b) => b.id === t.base)?.clip;
+  if ('effect' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => clipChains(k).some((ch) => ch.some((f) => f.id === t.effect)));
   return undefined;
 }
 
@@ -57,8 +58,8 @@ export function liveValue(p: Project, comp: Comp, frame: number, t: AutoTarget):
   const sampler = makeSampler(p.comps, p.media, (h) => audioData(h)?.analysis);
   const c = applyAutomation(comp, frame, p.patterns, p.tempo, sampler);
   if ('track' in t) return c.tracks.find((x) => x.id === t.track)?.opacity;
-  if ('base' in t) return (c.tracks.flatMap((x) => x.clips).find((k) => k.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
-  return [...c.finalChain, ...c.tracks.flatMap((x) => x.clips.flatMap((k) => k.chain))].find((f) => f.id === t.effect)?.params[t.param];
+  if ('base' in t) return (compBases(c).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
+  return compEffects(c).find((f) => f.id === t.effect)?.params[t.param];
 }
 
 /** Remove the selected automation clip. */

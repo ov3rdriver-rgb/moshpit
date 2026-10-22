@@ -4,6 +4,7 @@ import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryR
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
 import { CurveEditor } from './CurveEditor';
+import { NodeEditor } from './Nodes';
 import { Splitter } from './Resize';
 import { Timeline } from './Timeline';
 import { Transport } from './Transport';
@@ -205,9 +206,24 @@ export function Stage() {
   const status = useApp((s) => s.status);
   const dims = useApp((s) => s.dims);
   const variations = useApp((s) => s.variations);
+  const stageView = useApp((s) => s.stageView);
   return (
     <div className="stage">
-      <Monitor />
+      <div className={'monwrap' + (stageView === 'nodes' ? ' split' : '')}>
+        <div className="viewtabs" role="tablist" aria-label="Monitor area">
+          {(['monitor', 'nodes'] as const).map((v) => (
+            <button
+              key={v} type="button" role="tab" aria-selected={stageView === v} className={stageView === v ? 'on' : ''}
+              title={v === 'monitor' ? 'The monitor alone' : 'The node graph of the selected clip (or of the final chain, on the Comp tab), beside the monitor'}
+              onClick={() => store.setState({ stageView: v })}
+            >
+              {v === 'monitor' ? 'Monitor' : 'Nodes'}
+            </button>
+          ))}
+        </div>
+        {stageView === 'nodes' && <NodeEditor />}
+        <Monitor />
+      </div>
       <div className="bar">
         <span id="status" className={status.kind}>
           {status.text}

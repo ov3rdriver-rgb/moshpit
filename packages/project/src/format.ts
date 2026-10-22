@@ -1,5 +1,5 @@
 // The .mosh file: versioned JSON, with a migration for every schema change. Old files always open.
-import { BASE_PARAMS, EFFECTS, resolveParams, type Comp, type EffectInstance, type MediaItem } from '@moshpit/engine';
+import { BASE_PARAMS, EFFECTS, resolveParams, type Comp, type EffectInstance, type Graph, type MediaItem } from '@moshpit/engine';
 import { DEFAULT_TEMPO, type Project } from './model';
 
 export const PROJECT_VERSION = 6;
@@ -101,6 +101,16 @@ export function migrate(raw: unknown): ProjectFile {
 }
 
 /** Fill params added since the file was saved, and drop effects this build doesn't know. */
+/** A graph's stacks and mixes cleaned like a clip's chain and base. */
+const cleanGraph = (g: Graph): Graph => ({
+  nodes: g.nodes.map((n) => ({
+    ...n,
+    ...(n.kind === 'stack' ? { chain: cleanChain(n.chain ?? []) } : {}),
+    ...(n.kind === 'mix' ? { base: resolveParams(BASE_PARAMS, n.base) } : {}),
+  })),
+  edges: g.edges ?? [],
+});
+
 const cleanChain = (chain: EffectInstance[]) =>
   chain
     .filter((f) => EFFECTS[f.type])
@@ -123,9 +133,10 @@ export function fromFile(text: string, abs: (rel: string) => string): Project {
       audio: c.audio ?? [],
       automation: c.automation ?? [],
       finalChain: cleanChain(c.finalChain ?? []),
+      ...(c.finalGraph ? { finalGraph: cleanGraph(c.finalGraph) } : {}),
       tracks: c.tracks.map((t) => ({
         ...t,
-        clips: t.clips.map((k) => ({ ...k, base: resolveParams(BASE_PARAMS, k.base), chain: cleanChain(k.chain) })),
+        clips: t.clips.map((k) => ({ ...k, base: resolveParams(BASE_PARAMS, k.base), chain: cleanChain(k.chain), ...(k.graph ? { graph: cleanGraph(k.graph) } : {}) })),
       })),
     })),
     tempo: { ...DEFAULT_TEMPO, ...f.tempo },

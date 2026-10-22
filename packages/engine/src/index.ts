@@ -12,3 +12,4 @@ export * from './automation';
 export * from './lfo';
 export * from './triggers';
 export * from './cache';
+export * from './graph';

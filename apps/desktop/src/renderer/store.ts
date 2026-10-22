@@ -1,6 +1,6 @@
 // App state. Every change to the project is a command from @moshpit/project, run through `actions.run`,
 // which records undo history. UI state (selection, playhead, panels) lives beside it and isn't undone.
-import type { AutoTarget, Clip, Comp, EffectInstance } from '@moshpit/engine';
+import type { AutoTarget, Clip, Comp, EffectInstance, Graph, GraphNode } from '@moshpit/engine';
 import { newProject, runCommand, type Project, type SnapMode } from '@moshpit/project';
 import { createStore, useStore } from 'zustand';
 
@@ -48,6 +48,10 @@ export interface AppState {
   compId: string;
   /** The clip the rack edits. */
   clipId: string | null;
+  /** The selected node in the current graph (the rack edits it). */
+  nodeId: string | null;
+  /** The monitor area: the monitor alone, or the node editor beside it. */
+  stageView: 'monitor' | 'nodes';
   /** Rack tab: the media bin, the selected clip, or the comp (settings and final chain). */
   tab: 'bin' | 'clip' | 'comp';
   /** All selected clips (the rack edits `clipId`, the primary one). */
@@ -126,6 +130,8 @@ export const createAppStore = (project = newProject()) =>
     ...fresh(project),
     projectPath: null,
     tab: 'clip',
+    nodeId: null,
+    stageView: 'monitor',
     // The prototype opens the second card of its default chain.
     open: Object.fromEntries((firstClip(project, project.mainComp)?.chain ?? []).slice(1, 2).map((f) => [f.id, true])),
     resampleMode: 'add',
@@ -246,8 +252,19 @@ export function currentClip(s: AppState): Clip | null {
 }
 
 /** The chain the rack shows: the selected clip's, or the comp's final chain on the comp tab. */
-export const currentChain = (s: AppState): EffectInstance[] =>
-  s.tab === 'comp' ? currentComp(s).finalChain : (currentClip(s)?.chain ?? []);
+/** The node graph the rack and the Nodes view work on: the comp's final graph, or the selected clip's. */
+export const currentGraph = (s: AppState): Graph | undefined => (s.tab === 'comp' ? currentComp(s).finalGraph : currentClip(s)?.graph);
+export const currentNode = (s: AppState): GraphNode | undefined => currentGraph(s)?.nodes.find((n) => n.id === s.nodeId);
+
+/** The chain the rack shows: the final chain, the clip's chain, or the selected Stack node's. */
+export const currentChain = (s: AppState): EffectInstance[] => {
+  if (currentGraph(s)) {
+    const n = currentNode(s);
+    return n?.kind === 'stack' ? (n.chain ?? []) : EMPTY;
+  }
+  return s.tab === 'comp' ? currentComp(s).finalChain : (currentClip(s)?.chain ?? []);
+};
+const EMPTY: EffectInstance[] = [];
 
 export const store = createAppStore();
 

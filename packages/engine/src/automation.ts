@@ -4,6 +4,7 @@
 import { BASE_PARAMS } from './basemix';
 import type { SeedMode } from './model';
 import type { NumberParam, ParamDef } from './params';
+import { clipChains, compBases, compEffects, graphChains } from './graph';
 import { lfoValue, type Lfo, type LfoTime } from './lfo';
 import { EFFECTS } from './registry';
 import type { Comp, Marker, Tempo } from './timeline';
@@ -134,12 +135,7 @@ export function followFeature(s: FeatureSampler, d: AudioDrive, seconds: number)
 export function targetDef(comp: Comp, t: AutoTarget): ParamDef | null {
   if ('track' in t) return { kind: 'number', label: 'Opacity', min: 0, max: 1, step: 0.01, default: 1, animatable: true };
   if ('base' in t) return (BASE_PARAMS as Record<string, ParamDef>)[t.param] ?? null;
-  for (const tr of comp.tracks)
-    for (const k of tr.clips) {
-      const fx = k.chain.find((f) => f.id === t.effect);
-      if (fx) return EFFECTS[fx.type]?.params[t.param] ?? null;
-    }
-  const fx = comp.finalChain.find((f) => f.id === t.effect);
+  const fx = compEffects(comp).find((f) => f.id === t.effect);
   return fx ? (EFFECTS[fx.type]?.params[t.param] ?? null) : null;
 }
 
@@ -219,13 +215,14 @@ export function applyAutomation(
       if (frame < c.start || frame >= c.start + c.length) continue;
       const time: LfoTime = { local: frame - c.start, length: c.length, fps: comp.fps, frame, tempo };
       if (c.baseAnim) lfoSet({ base: c.id, param: '' }, c.baseAnim, null, time, `base:${c.id}`);
-      for (const fx of c.chain) if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, time, fx.seedKey ?? fx.id);
+      for (const n of c.graph?.nodes ?? []) if (n.kind === 'mix' && n.baseAnim) lfoSet({ base: n.id, param: '' }, n.baseAnim, null, time, `base:${n.id}`);
+      for (const fx of clipChains(c).flat()) if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, time, fx.seedKey ?? fx.id);
     }
-  for (const fx of comp.finalChain)
+  for (const fx of [...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])])
     if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, { local: frame, length: comp.frames, fps: comp.fps, frame, tempo }, fx.seedKey ?? fx.id);
 
   const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset'].includes(f.seedMode.kind));
-  const anySeed = musical(comp.finalChain) || comp.tracks.some((t) => t.clips.some((k) => musical(k.chain)));
+  const anySeed = musical(compEffects(comp));
   const anyTrigger = comp.triggers?.some((t) => t.on) ?? false;
   if (!sets.size && !adds.size && !anySeed && !anyTrigger) return comp;
 
@@ -243,15 +240,14 @@ export function applyAutomation(
       const t = out.tracks.find((x) => x.id === target.track);
       if (t) t.opacity = write(t.opacity) as number;
     } else if ('base' in target) {
-      for (const t of out.tracks)
-        for (const k of t.clips) if (k.id === target.base) (k.base as Record<string, unknown>)[target.param] = write((k.base as Record<string, unknown>)[target.param]);
+      for (const b of compBases(out)) if (b.id === target.base) (b.base as Record<string, unknown>)[target.param] = write((b.base as Record<string, unknown>)[target.param]);
     } else {
-      for (const fx of [...out.finalChain, ...out.tracks.flatMap((t) => t.clips.flatMap((k) => k.chain))])
+      for (const fx of compEffects(out))
         if (fx.id === target.effect) fx.params[target.param] = write(fx.params[target.param]);
     }
   }
   if (anySeed) {
-    for (const fx of [...out.finalChain, ...out.tracks.flatMap((t) => t.clips.flatMap((k) => k.chain))]) {
+    for (const fx of compEffects(out)) {
       const i = musicalSeed(fx.seedMode, seconds, tempo, sampler, out);
       if (i !== null) fx.seedMode = { kind: 'index', i };
     }

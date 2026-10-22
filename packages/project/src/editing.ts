@@ -137,7 +137,7 @@ def({
 export const LOCKED_EDITS: Record<string, 'clip' | 'track' | 'clips'> = {
   'clip.move': 'clip', 'clip.trim': 'clip', 'clip.slip': 'clip', 'clip.split': 'clip', 'clip.remove': 'clip', 'clip.rippleDelete': 'clip',
   'clip.breakApart': 'clip', 'clip.duplicate': 'clip', 'clip.add': 'track', 'clip.addMedia': 'track', 'clip.paste': 'track', 'gap.close': 'track',
-  'clip.combine': 'clips', 'source.add': 'clip', 'source.remove': 'clip', 'source.set': 'clip', 'source.move': 'clip',
+  'clip.combine': 'clips', 'clip.toGraph': 'clip', 'clip.toStack': 'clip', 'source.add': 'clip', 'source.remove': 'clip', 'source.set': 'clip', 'source.move': 'clip',
 };
 
 // Wrap those commands with the lock check (picture clips on a locked track can't be edited).

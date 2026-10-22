@@ -1,7 +1,7 @@
 // Automation tracks and clips: curve clips play shared patterns (linked copies change together); audio clips
 // follow a feature of an audio track. Presets generate tempo-synced shapes.
 import {
-  AUDIO_FEATURES, normalize, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
+  AUDIO_FEATURES, compBases, compEffects, normalize, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
 } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { comp, uid, type Project } from './model';
@@ -83,10 +83,10 @@ function currentValue(p: Project, compId: string, t: AutoTarget): number {
   const c = comp(p, compId), d = checkTarget(p, compId, t);
   if ('track' in t) return c.tracks.find((x) => x.id === t.track)?.opacity ?? 1;
   if ('base' in t) {
-    const k = c.tracks.flatMap((x) => x.clips).find((x) => x.id === t.base);
-    return normalize(d, (k?.base as Record<string, unknown>)[t.param]);
+    const k = compBases(c).find((x) => x.id === t.base);
+    return normalize(d, (k?.base as Record<string, unknown>)?.[t.param]);
   }
-  const fx = [...c.finalChain, ...c.tracks.flatMap((x) => x.clips.flatMap((k) => k.chain))].find((f) => f.id === t.effect);
+  const fx = compEffects(c).find((f) => f.id === t.effect);
   return normalize(d, fx?.params[t.param]);
 }
 

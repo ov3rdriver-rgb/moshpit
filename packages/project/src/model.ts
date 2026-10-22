@@ -1,6 +1,6 @@
 // The in-memory project and constructors for its parts.
 import {
-  applyRecipe, BASE_PARAMS, defaultStill, resolveParams, type Clip, type Comp, type MediaItem, type Tempo, type Timeline, type Track,
+  applyRecipe, BASE_PARAMS, defaultStill, resolveParams, type Clip, type Comp, type EffectInstance, type Graph, type MediaItem, type Tempo, type Timeline, type Track,
 } from '@moshpit/engine';
 
 // Web Crypto exists in every host (Node, workers, Electron); this package has no DOM types.
@@ -61,23 +61,47 @@ export function locateClip(p: Project, clipId: string) {
   throw new Error(`No clip ${clipId}.`);
 }
 
-/** The chain an effect instance lives in: a clip's chain or a comp's final chain. */
-export function locateEffect(p: Project, fxId: string) {
-  for (const c of p.comps) {
-    let i = c.finalChain.findIndex((f) => f.id === fxId);
-    if (i >= 0) return { chain: c.finalChain, index: i, fx: c.finalChain[i] };
-    for (const t of c.tracks)
-      for (const k of t.clips) {
-        i = k.chain.findIndex((f) => f.id === fxId);
-        if (i >= 0) return { chain: k.chain, index: i, fx: k.chain[i] };
-      }
+/** Every graph in the project: each clip's and each comp's final graph, with what owns it. */
+export function allGraphs(p: Project): { graph: Graph; comp: Comp; clip?: Clip }[] {
+  return p.comps.flatMap((c) => [
+    ...(c.finalGraph ? [{ graph: c.finalGraph, comp: c }] : []),
+    ...c.tracks.flatMap((t) => t.clips.flatMap((k) => (k.graph ? [{ graph: k.graph, comp: c, clip: k }] : []))),
+  ]);
+}
+
+/** A graph node by id, with its graph and owner. */
+export function locateNode(p: Project, nodeId: string) {
+  for (const g of allGraphs(p)) {
+    const node = g.graph.nodes.find((n) => n.id === nodeId);
+    if (node) return { ...g, node };
   }
+  throw new Error(`No node ${nodeId}.`);
+}
+
+/** Every effect chain in a comp (final chain, clip chains and graph stacks), as the arrays themselves. */
+function chainsOf(c: Comp): EffectInstance[][] {
+  const stacks = (g?: Graph) => (g?.nodes ?? []).filter((n) => n.kind === 'stack').map((n) => (n.chain ??= []));
+  return [c.finalChain, ...stacks(c.finalGraph), ...c.tracks.flatMap((t) => t.clips.flatMap((k) => [k.chain, ...stacks(k.graph)]))];
+}
+
+/** The chain an effect instance lives in: a clip's chain, a comp's final chain, or a graph's stack. */
+export function locateEffect(p: Project, fxId: string) {
+  for (const c of p.comps)
+    for (const chain of chainsOf(c)) {
+      const i = chain.findIndex((f) => f.id === fxId);
+      if (i >= 0) return { chain, index: i, fx: chain[i] };
+    }
   throw new Error(`No effect ${fxId}.`);
 }
 
 /** A chain target: a clip id, or `final:<compId>` for a comp's final chain. */
 export function chainOf(p: Project, target: string) {
   if (target.startsWith('final:')) return comp(p, target.slice(6)).finalChain;
+  if (target.startsWith('node:')) {
+    const { node } = locateNode(p, target.slice(5));
+    if (node.kind !== 'stack') throw new Error('Effects go in a Stack node.');
+    return (node.chain ??= []);
+  }
   return locateClip(p, target).clip.chain;
 }
 

@@ -1,14 +1,15 @@
 // The left rack: the selected clip (sources, base mix, chain) or the comp (settings, final chain).
 import { TriggersPanel } from './Triggers';
-import { BASE_PARAMS, compDependsOn, EFFECT_HELP, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
-import { useState } from 'react';
-import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, relink, tryRun } from '../controller';
+import { showNodes } from './Nodes';
+import { BASE_PARAMS, compDependsOn, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
+import { Fragment, useState } from 'react';
+import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
 import { AutoClipPanel, ModList } from './AutoPanel';
 import { MediaBin } from './MediaBin';
 import { breakApartSelected } from './Timeline';
 import { isAvailable, mediaUrl } from '../media';
-import { actions, currentChain, currentClip, currentComp, store, useApp, type ResampleMode } from '../store';
+import { actions, currentChain, currentClip, currentComp, currentNode, store, useApp, type ResampleMode } from '../store';
 import { ParamList } from './Params';
 
 function Sources() {
@@ -134,6 +135,9 @@ function Sources() {
             Break apart
           </button>
         )}
+        <button type="button" className="btn mini" title="Open this clip as a node graph (it looks the same until you rewire it)" onClick={() => { if (tryRun('clip.toGraph', { clip: clip.id }) !== undefined || currentClip(store.getState())?.graph) showNodes(); }}>
+          Open as nodes
+        </button>
         {mosh && nestable.length > 0 && (
           <select aria-label="Add comp as source" title="Use another comp as a source of this clip" value="" onChange={(e) => e.target.value && addCompSource(e.target.value)}>
             <option value="">+ Comp as source…</option>
@@ -216,8 +220,24 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
           const ib = (t: string, label: string, fn: () => void, dis = false) => (
             <button type="button" className="ib" aria-label={label} title={label} disabled={dis} onClick={fn}>{t}</button>
           );
+          // In a graph, a Stack can be split between any two effects into two stacks in series.
+          const split = target.startsWith('node:') && i > 0 && (
+            <button
+              type="button" className="splitfx" key={`split-${fx.id}`}
+              title="Split the stack here: the effects below go to a new Stack node wired after this one, so you can branch in between"
+              onClick={() => {
+                const id = tryRun<string>('node.split', { node: target.slice(5), at: i });
+                if (id) setStatus('Split the stack: the new Stack node is selected in the Nodes view');
+                if (id) store.setState({ nodeId: id, stageView: 'nodes' });
+              }}
+            >
+              ✂ split here
+            </button>
+          );
           return (
-            <div className={'fx' + (fx.on ? '' : ' off')} key={fx.id} data-fx={fx.type}>
+            <Fragment key={fx.id}>
+            {split}
+            <div className={'fx' + (fx.on ? '' : ' off')} data-fx={fx.type}>
               <header>
                 <span className="idx">{String(i + 1).padStart(2, '0')}</span>
                 <input type="checkbox" checked={fx.on} aria-label={'Enable ' + def.label} title="Turn this effect on or off" onChange={() => tryRun('effect.set', { effect: fx.id, on: !fx.on })} />
@@ -237,6 +257,7 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
                 </div>
               )}
             </div>
+            </Fragment>
           );
         })}
         {!chain.length && <p className="hint">The chain is empty. Add an effect below.</p>}
@@ -284,11 +305,98 @@ function CompPanel() {
   );
 }
 
+/** A graph's selected node: a stack's chain, a mix's base mix, or a source, blend, key or delay's settings. */
+function NodePanel({ owner }: { owner: string }) {
+  const node = useApp(currentNode);
+  const project = useApp((s) => s.project);
+  const set = (o: Record<string, unknown>, gesture = false) => {
+    tryRun('node.set', { node: node!.id, set: o }, gesture ? `node:${node!.id}` : null);
+    if (!gesture) actions.endGesture();
+  };
+  const head = (
+    <section className="panel">
+      <div className="ph">
+        <h2>Node graph</h2>
+        <span className="aux">{owner.startsWith('final:') ? 'final chain' : 'this clip'}</span>
+      </div>
+      <p className="hint">{node ? `Selected: ${node.kind} node.` : 'Select a node in the Nodes view to edit it.'}</p>
+      <button type="button" className="btn mini" title="Show the node editor beside the monitor" onClick={showNodes}>Show nodes</button>
+    </section>
+  );
+  if (!node) return head;
+  if (node.kind === 'stack')
+    return (
+      <>
+        {head}
+        <Chain title="Stack" aux="runs top to bottom" target={`node:${node.id}`} />
+        <button
+          type="button" className="btn mini" title="Join this stack with the Stack it feeds into one chain (when it only feeds that one)"
+          onClick={() => { const id = tryRun<string>('node.join', { node: node.id }); if (id) store.setState({ nodeId: id }); }}
+        >
+          Join with next stack
+        </button>
+      </>
+    );
+  if (node.kind === 'mix')
+    return (
+      <>
+        {head}
+        <section className="panel">
+          <div className="ph"><h2>Base mix</h2><span className="aux">how its inputs combine</span></div>
+          <div className="params">
+            <ParamList target={{ base: node.id }} schema={BASE_PARAMS as unknown as ParamSchema} values={(node.base ?? {}) as Record<string, unknown>} helpFor="base" />
+          </div>
+        </section>
+      </>
+    );
+  return (
+    <>
+      {head}
+      <section className="panel nodeprops">
+        <div className="ph"><h2>{node.kind}</h2></div>
+        {node.kind === 'source' && node.source && !('composite' in node.source) && (
+          <select aria-label="Node source" title="What this source node reads" value={JSON.stringify(node.source)} onChange={(e) => set({ source: JSON.parse(e.target.value) })}>
+            <option value={JSON.stringify({ below: true })}>tracks below</option>
+            {project.media.filter((m) => !(m.audio && !m.video)).map((m) => <option key={m.id} value={JSON.stringify({ media: m.id })}>{m.name}</option>)}
+            {project.comps.map((c) => <option key={c.id} value={JSON.stringify({ comp: c.id })}>comp: {c.name}</option>)}
+          </select>
+        )}
+        {node.kind === 'blend' && (
+          <>
+            <select aria-label="Blend mode" title="How input 1 lays over input 0" value={node.blend ?? 'normal'} onChange={(e) => set({ blend: e.target.value })}>
+              {NODE_BLENDS.map((b) => <option key={b}>{b}</option>)}
+            </select>
+            <label className="prm" title="Opacity of input 1">
+              <span>Opacity</span>
+              <input type="range" min={0} max={1} step={0.01} value={node.opacity ?? 1} onChange={(e) => set({ opacity: +e.target.value }, true)} onPointerUp={() => actions.endGesture()} />
+              <output>{(node.opacity ?? 1).toFixed(2)}</output>
+            </label>
+          </>
+        )}
+        {node.kind === 'key' && (
+          <select aria-label="Key mode" title="Which part of input 1 becomes the matte for input 0" value={node.key ?? 'alpha'} onChange={(e) => set({ key: e.target.value })}>
+            {KEY_MODES.map((k) => <option key={k}>{k}</option>)}
+          </select>
+        )}
+        {node.kind === 'delay' && (
+          <label className="prm" title="How many frames back input 0 is read">
+            <span>Frames back</span>
+            <input type="range" min={0} max={60} step={1} value={node.frames ?? 0} onChange={(e) => set({ frames: +e.target.value }, true)} onPointerUp={() => actions.endGesture()} />
+            <output>{node.frames ?? 0}</output>
+          </label>
+        )}
+        {node.kind === 'output' && <p className="hint">Whatever is wired into the output is what this {owner.startsWith('final:') ? 'comp shows' : 'clip shows'}.</p>}
+      </section>
+    </>
+  );
+}
+
 export function Rack() {
   const tab = useApp((s) => s.tab);
   const autoClip = useApp((s) => (s.autoClipId ? currentComp(s).automation.flatMap((t) => t.clips).find((c) => c.id === s.autoClipId) : undefined));
   const clip = useApp(currentClip);
   const compId = useApp((s) => currentComp(s).id);
+  const finalGraph = useApp((s) => !!currentComp(s).finalGraph);
   return (
     <div className="rack">
       <div className="tabs" role="tablist">
@@ -300,7 +408,8 @@ export function Rack() {
       </div>
       {tab === 'bin' && <MediaBin />}
       {tab === 'clip' && autoClip && <AutoClipPanel clip={autoClip} />}
-      {tab === 'clip' && (
+      {tab === 'clip' && clip?.graph && <NodePanel owner={clip.id} />}
+      {tab === 'clip' && !clip?.graph && (
         <>
           <Sources />
           <BaseMix />
@@ -310,7 +419,11 @@ export function Rack() {
       {tab === 'comp' && (
         <>
           <CompPanel />
-          <Chain title="Final chain" aux="runs on the composite" target={`final:${compId}`} />
+          {finalGraph ? (
+            <NodePanel owner={`final:${compId}`} />
+          ) : (
+            <Chain title="Final chain" aux="runs on the composite" target={`final:${compId}`} />
+          )}
           <TriggersPanel />
           <ModList />
         </>

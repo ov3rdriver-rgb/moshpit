@@ -4,9 +4,11 @@ import type { RenderOutput } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
 import { currentComp, store, type AppState } from './store';
-import { historyNeeded, type Comp } from '@moshpit/engine';
+import { graphHistory, historyNeeded, type Comp } from '@moshpit/engine';
 
-const hasTemporal = (c: Comp) => historyNeeded(c.finalChain) > 0 || c.tracks.some((t) => t.clips.some((k) => historyNeeded(k.chain) > 0));
+const hasTemporal = (c: Comp) =>
+  (c.finalGraph ? graphHistory(c.finalGraph, historyNeeded) : historyNeeded(c.finalChain)) > 0 ||
+  c.tracks.some((t) => t.clips.some((k) => (k.graph ? graphHistory(k.graph, historyNeeded) : historyNeeded(k.chain)) > 0));
 import { FeedSet } from './video';
 
 let raf = 0;

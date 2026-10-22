@@ -3,6 +3,7 @@
 // Everything is worked out from the frame, so any frame renders the same on its own.
 import type { FeatureSampler } from './automation';
 import { applyRecipe, defaultStill, RECIPES } from './model';
+import { compEffects } from './graph';
 import { hashStr, mulberry32 } from './rng';
 import type { Comp, Marker, Tempo } from './timeline';
 
@@ -62,13 +63,14 @@ export const RESAMPLE_DEPTH = 4;
  */
 export function applyTriggers(out: Comp, frame: number, tempo: Tempo, markers: Marker[], s?: FeatureSampler): boolean {
   let changed = false;
-  const effects = () => [...out.finalChain, ...out.tracks.flatMap((t) => t.clips.flatMap((k) => k.chain))];
+  const effects = () => compEffects(out);
   for (const tr of out.triggers ?? []) {
     if (!tr.on) continue;
     const hits = triggerHits(tr, out, frame, tempo, markers, s), n = hits.length;
     if (tr.action === 'recipe' || tr.action === 'resample') {
       const clip = out.tracks.flatMap((t) => t.clips).find((k) => k.id === tr.clip);
-      if (!clip || !n) continue;
+      // Recipes replace a clip's chain: graph clips keep their graph.
+      if (!clip || !n || (tr.action === 'recipe' && clip.graph)) continue;
       if (tr.action === 'recipe') {
         const list = (tr.recipes ?? []).filter((r) => r in RECIPES);
         if (!list.length) continue;

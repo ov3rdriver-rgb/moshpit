@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyRecipe, compDependsOn, defaultLfo, defaultStill, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
-  type Clip, type Comp, type Frame, type MediaItem, type SourceProvider, type Timeline, type Track,
+  applyAutomation, applyRecipe, asStack, compDependsOn, defaultGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
+  type Clip, type Comp, type Frame, type Graph, type Pattern, type MediaItem, type SourceProvider, type Timeline, type Track,
 } from '../src';
 
 function img(W: number, H: number, seed: number): Frame {
@@ -165,5 +165,65 @@ describe('resample trigger', () => {
     const a = await render(res, 'c', 12);
     expect((await render(res, 'c', 12)).data).toEqual(a.data);
     expect(a.data).not.toEqual((await render(t([]), 'c', 12)).data);
+  });
+});
+
+describe('node graphs', () => {
+  let n = 0;
+  const ids = () => `n${n++}`;
+  const asGraph = (k: Clip): Clip => ({ ...k, graph: defaultGraph(k.sources, k.base, k.chain, ids), sources: [], chain: [] });
+  const one = (k: Clip, over: Partial<Comp> = {}) => timeline([comp('c', [track('t', [k])], over)]);
+
+  test('the default graph renders exactly like the clip it came from', async () => {
+    const k = clip('k', 0, 20, [{ media: 'a' }, { media: 'b' }]);
+    expect((await render(one(asGraph(k)), 'c', 3)).data).toEqual((await render(one(k), 'c', 3)).data);
+    expect(asStack(asGraph(k).graph!)).toMatchObject({ sources: k.sources, chain: k.chain });
+  });
+
+  test('blend, key and delay nodes', async () => {
+    const tf = makeInstance('transform');
+    tf.anim = { x: { ...defaultLfo(), shape: 'saw' } };
+    const g: Graph = {
+      nodes: [
+        { id: 'a', kind: 'source', x: 0, y: 0, source: { media: 'a' } },
+        { id: 'b', kind: 'source', x: 0, y: 0, source: { media: 'b' } },
+        { id: 's', kind: 'stack', x: 0, y: 0, chain: [tf] },
+        { id: 'd', kind: 'delay', x: 0, y: 0, frames: 4 },
+        { id: 'm', kind: 'blend', x: 0, y: 0, blend: 'difference', opacity: 1 },
+        { id: 'k', kind: 'key', x: 0, y: 0, key: 'luma' },
+        { id: 'o', kind: 'output', x: 0, y: 0 },
+      ],
+      edges: [
+        { from: 'a', to: 's', port: 0 }, { from: 's', to: 'd', port: 0 },
+        { from: 's', to: 'm', port: 0 }, { from: 'd', to: 'm', port: 1 },
+        { from: 'm', to: 'k', port: 0 }, { from: 'b', to: 'k', port: 1 }, { from: 'k', to: 'o', port: 0 },
+      ],
+    };
+    const t = one({ ...clip('k', 0, 20, []), chain: [], graph: g });
+    const f8 = await render(t, 'c', 8);
+    expect((await render(t, 'c', 8)).data).toEqual(f8.data);
+    // Without the delay the difference blend is black where both inputs match: the delay makes them differ.
+    const g0 = { ...g, nodes: g.nodes.map((x) => (x.id === 'd' ? { ...x, frames: 0 } : x)) };
+    expect(mean(f8)).toBeGreaterThan(mean(await render(one({ ...clip('k', 0, 20, []), chain: [], graph: g0 }), 'c', 8)) + 2);
+    expect(wouldLoop(g, 'k', 's')).toBe(true);
+    expect(wouldLoop(g, 'b', 's')).toBe(false);
+  });
+
+  test('automation reaches effects and base mixes inside graphs; graphs ask for history video', () => {
+    const fx = makeInstance('rgb'), fb = makeInstance('feedback', { frames: 3 });
+    const g = defaultGraph([{ media: 'v' }], still.clip.base, [fx, fb], ids);
+    const mix = g.nodes.find((x) => x.kind === 'mix')!;
+    const c = comp('c', [track('t', [{ ...clip('k', 0, 20, []), chain: [], graph: g }])], {
+      automation: [{ id: 'a', name: 'a', mute: false, clips: [
+        { id: 'x', start: 0, length: 20, target: { effect: fx.id, param: 'rx' }, kind: 'curve', pattern: 'p' },
+        { id: 'y', start: 0, length: 20, target: { base: mix.id, param: 'count' }, kind: 'curve', pattern: 'p' },
+      ] }],
+    });
+    const flat: Pattern = { id: 'p', length: 10, points: [{ t: 0, v: 1, shape: 'linear', tension: 0 }] };
+    const out = applyAutomation(c, 5, { p: flat }, { bpm: 120, offset: 0, beatsPerBar: 4 });
+    const g2 = out.tracks[0].clips[0].graph!;
+    expect(g2.nodes.find((x) => x.kind === 'stack')!.chain![0].params.rx).toBe(120);
+    expect(g2.nodes.find((x) => x.kind === 'mix')!.base!.count).toBeGreaterThan(1);
+    expect(framesNeeded(timeline([c]), 'c', 10).map((v) => v.index).sort((a, b) => a - b)).toEqual([7, 8, 9, 10]);
   });
 });

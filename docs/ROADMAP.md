@@ -73,7 +73,7 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 ## M6.5: Node graph ("graph of stacks")
 Added on request before M7; the design is in DECISIONS.md.
 - [x] A clip (and a comp's final chain) can be a graph. Node types: Source, Base mix, Stack (an effect chain), Blend, Key (alpha or luma matte), Delay (an input N frames ago) and Output. A clip without a graph renders exactly as before.
-- [x] "Open as nodes" converts a clip's sources, base mix and chain into the default graph without changing a pixel. "Back to stack" converts it back when the graph is a simple line.
+- [x] Nodes are an add-on: "Open as nodes" wraps a clip in a graph whose linked nodes read its sources, base mix and chain (still edited in the rack), without changing a pixel. "Remove graph" takes it off once no extra nodes are left.
 - [x] Effects with a source param read the Stack node's extra input ports.
 - [x] Automation, LFO animators, triggers, seeds, the stage cache and temporal history all work on effects inside graphs.
 - [x] Commands: node.add, node.remove, node.connect, node.disconnect, node.move, node.set, clip.toGraph and clip.toStack, with undo.

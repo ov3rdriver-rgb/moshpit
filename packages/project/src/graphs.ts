@@ -1,7 +1,7 @@
 // Node-graph commands: turn a clip (or a comp's final chain) into a graph and back, and edit graphs.
 import {
-  asStack, BASE_PARAMS, defaultGraph, fixedPorts, KEY_MODES, NODE_BLENDS, NODE_KINDS, resolveParams, wouldLoop,
-  type Graph, type GraphNode, type NodeKind, type NodeSource,
+  asStack, BASE_PARAMS, fixedPorts, isPlainLink, linkedGraph, KEY_MODES, NODE_BLENDS, NODE_KINDS, resolveParams, wouldLoop,
+  type Graph, type GraphNode, type NodeKind,
 } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { comp, locateClip, locateNode, uid, type Project } from './model';
@@ -11,9 +11,6 @@ const num = (description: string, optional = false): ArgSpec => ({ type: 'number
 const json = (description: string, shape: string, optional = false): ArgSpec => ({ type: 'json', description, shape, optional });
 const def = (d: CommandDef) => { COMMANDS[d.name] = d; };
 const nodeId = () => uid('node');
-
-/** A media clip's "base mix": its one source, as it renders today. */
-const MEDIA_BASE = () => resolveParams(BASE_PARAMS, { mode: 'single', a: 0 });
 
 /** The graph a target names: a clip id, or final:<compId>. */
 function graphOf(p: Project, target: string): Graph {
@@ -27,40 +24,36 @@ function graphOf(p: Project, target: string): Graph {
   return g;
 }
 
-/** The final chain's default graph: the composite → stack (with the composite on its source port) → output. */
-function finalGraph(chain: Graph['nodes'][number]['chain']): Graph {
+/** The final chain's default graph: the composite → the final chain (linked) → output. */
+function finalGraph(): Graph {
   const src: GraphNode = { id: nodeId(), kind: 'source', x: 0, y: 0, source: { composite: true } };
-  const stack: GraphNode = { id: nodeId(), kind: 'stack', x: 240, y: 0, chain };
-  const out: GraphNode = { id: nodeId(), kind: 'output', x: 460, y: 0 };
-  return {
-    nodes: [src, stack, out],
-    edges: [{ from: src.id, to: stack.id, port: 0 }, { from: src.id, to: stack.id, port: 1 }, { from: stack.id, to: out.id, port: 0 }],
-  };
+  const stack: GraphNode = { id: nodeId(), kind: 'stack', linked: true, x: 240, y: 0 };
+  const out: GraphNode = { id: nodeId(), kind: 'output', x: 480, y: 0 };
+  return { nodes: [src, stack, out], edges: [{ from: src.id, to: stack.id, port: 0 }, { from: stack.id, to: out.id, port: 0 }] };
 }
 
 def({
   name: 'clip.toGraph',
-  description: 'Open a clip as a node graph: its sources, base mix and chain become nodes (it looks the same).',
+  description: 'Give a clip a node graph. The clip keeps its sources, base mix and chain (the rack edits them as usual); the graph starts as two linked nodes that read them, ready for extra nodes around them.',
   args: { clip: str('Clip id') },
   apply(p, a) {
     const { clip } = locateClip(p, a.clip as string);
-    if (clip.graph) return;
-    const sources = clip.kind === 'media' ? clip.sources.slice(0, 1) : clip.sources;
-    clip.graph = defaultGraph(sources as NodeSource[], clip.kind === 'media' ? MEDIA_BASE() : clip.base, clip.chain, nodeId);
-    clip.sources = [];
-    clip.chain = [];
-    delete clip.baseAnim;
+    if (!clip.graph) clip.graph = linkedGraph(nodeId);
   },
 });
 def({
   name: 'clip.toStack',
-  description: 'Turn a graph clip back into a plain clip. Only works while the graph is still sources → base mix → stack → output.',
+  description: 'Remove a clip\'s node graph, when it adds nothing (only its linked nodes in a line). Graphs from before linked nodes turn back into a plain clip.',
   args: { clip: str('Clip id') },
   apply(p, a) {
     const { clip } = locateClip(p, a.clip as string);
     if (!clip.graph) return;
+    if (isPlainLink(clip.graph)) {
+      delete clip.graph;
+      return;
+    }
     const s = asStack(clip.graph);
-    if (!s) throw new Error('This graph has branches, blends, keys or delays: it can\'t become a single stack.');
+    if (!s) throw new Error('This graph has extra nodes (branches, blends, keys, delays or stacks): remove them first, or keep the graph.');
     const mix = clip.graph.nodes.find((n) => n.kind === 'mix');
     clip.kind = 'mosh';
     clip.sources = s.sources as typeof clip.sources;
@@ -72,25 +65,23 @@ def({
 });
 def({
   name: 'final.toGraph',
-  description: 'Open a comp\'s final chain as a node graph (the composite → stack → output).',
+  description: 'Give a comp\'s final chain a node graph: the composite → the final chain (linked, still edited in the rack) → output.',
   args: { comp: str('Comp id') },
   apply(p, a) {
     const c = comp(p, a.comp as string);
-    if (c.finalGraph) return;
-    c.finalGraph = finalGraph(c.finalChain);
-    c.finalChain = [];
+    if (!c.finalGraph) c.finalGraph = finalGraph();
   },
 });
 def({
   name: 'final.toStack',
-  description: 'Turn a comp\'s final graph back into a final chain (while it is still composite → stack → output).',
+  description: 'Remove a comp\'s final graph when it adds nothing (the composite → the linked chain → output).',
   args: { comp: str('Comp id') },
   apply(p, a) {
     const c = comp(p, a.comp as string), g = c.finalGraph;
     if (!g) return;
     const stacks = g.nodes.filter((n) => n.kind === 'stack');
-    if (g.nodes.length !== 3 || stacks.length !== 1) throw new Error('This final graph has more than one stack: it can\'t become a single chain.');
-    c.finalChain = stacks[0].chain ?? [];
+    if (g.nodes.length !== 3 || stacks.length !== 1) throw new Error('This final graph has extra nodes: remove them first, or keep the graph.');
+    if (!stacks[0].linked) c.finalChain = stacks[0].chain ?? [];
     delete c.finalGraph;
   },
 });
@@ -125,6 +116,7 @@ def({
   apply(p, a) {
     const { graph, node } = locateNode(p, a.node as string);
     if (node.kind === 'output') throw new Error('The output node stays.');
+    if (node.linked) throw new Error('This node is the clip itself (its sources, base mix or chain): it stays. Edit it in the rack.');
     graph.nodes = graph.nodes.filter((n) => n !== node);
     graph.edges = graph.edges.filter((e) => e.from !== node.id && e.to !== node.id);
   },
@@ -192,16 +184,26 @@ function applySet(p: Project, n: GraphNode, o: Partial<GraphNode>) {
   if (o.frames !== undefined) n.frames = Math.max(0, Math.min(240, Math.round(Number(o.frames))));
 }
 
+type Located = ReturnType<typeof locateNode>;
+/** A stack's chain: its own, or (linked) the clip's chain or the comp's final chain. */
+const chainOfNode = (l: Located, n: GraphNode) => (n.linked ? (l.clip ? l.clip.chain : l.comp.finalChain) : (n.chain ??= []));
+function setChainOf(l: Located, n: GraphNode, chain: GraphNode['chain'] & object) {
+  if (!n.linked) n.chain = chain;
+  else if (l.clip) l.clip.chain = chain;
+  else l.comp.finalChain = chain;
+}
+
 def({
   name: 'node.split',
-  description: 'Split a Stack node in two at an effect: effects before `at` stay, the rest go to a new Stack wired after it (with the same source ports). Returns the new node id.',
+  description: 'Split a Stack in two at an effect: effects before `at` stay (in the clip\'s own chain, for the linked stack); the rest go to a new Stack wired after it, with the same source ports. Returns the new node id.',
   args: { node: str('Stack node id'), at: { type: 'integer', description: 'Index of the first effect of the second stack', min: 1 } },
   apply(p, a) {
-    const { graph, node } = locateNode(p, a.node as string), chain = node.chain ?? [], at = a.at as number;
+    const l = locateNode(p, a.node as string), { graph, node } = l, at = a.at as number;
     if (node.kind !== 'stack') throw new Error('Only Stack nodes split.');
+    const chain = chainOfNode(l, node);
     if (at < 1 || at >= chain.length) throw new Error('Split between two effects.');
     const next: GraphNode = { id: nodeId(), kind: 'stack', x: node.x + 200, y: node.y, chain: chain.slice(at) };
-    node.chain = chain.slice(0, at);
+    setChainOf(l, node, chain.slice(0, at));
     // What the stack fed now comes from the second half; the halves are wired in series and share the sources.
     for (const e of graph.edges) if (e.from === node.id) e.from = next.id;
     const sources = graph.edges.filter((e) => e.to === node.id && e.port > 0).map((e) => ({ ...e, to: next.id }));
@@ -212,22 +214,29 @@ def({
 });
 def({
   name: 'node.join',
-  description: 'Join a Stack node with the Stack it feeds (only that one, on its image port): one stack with both chains.',
+  description: 'Join a Stack with the Stack it feeds (only that one, on its image port) into one. The linked (clip) stack keeps the joined chain.',
   args: { node: str('Stack node id (the first of the two)') },
   apply(p, a) {
-    const { graph, node } = locateNode(p, a.node as string);
+    const l = locateNode(p, a.node as string), { graph, node } = l;
     const out = graph.edges.filter((e) => e.from === node.id);
     const into = out.length === 1 && out[0].port === 0 ? graph.nodes.find((n) => n.id === out[0].to) : undefined;
     if (node.kind !== 'stack' || into?.kind !== 'stack') throw new Error('Join needs a Stack whose only output goes into another Stack\'s image input.');
-    into.chain = [...(node.chain ?? []), ...(into.chain ?? [])];
-    graph.edges = graph.edges.filter((e) => e.from !== node.id && !(e.to === into.id && e.port === 0));
-    for (const e of graph.edges.filter((x) => x.to === node.id)) {
-      // The first stack's image becomes the joined stack's; its sources fill ports the second didn't use.
-      if (e.port === 0 || !graph.edges.some((x) => x.to === into.id && x.port === e.port)) graph.edges.push({ ...e, to: into.id });
+    const chain = [...chainOfNode(l, node), ...chainOfNode(l, into)];
+    // Keep whichever is linked to the clip (else the second); the other goes, its wires moving to the keeper.
+    const [keep, gone] = node.linked ? [node, into] : [into, node];
+    setChainOf(l, keep, chain);
+    graph.edges = graph.edges.filter((e) => !(e.from === node.id && e.to === into.id));
+    const moved: typeof graph.edges = [];
+    for (const e of graph.edges) {
+      if (e.from === gone.id) moved.push({ ...e, from: keep.id });
+      else if (e.to === gone.id) {
+        // The first stack's image becomes the joined one's; sources fill ports the keeper doesn't use.
+        if ((gone === node && e.port === 0) || !graph.edges.some((x) => x.to === keep.id && x.port === e.port)) moved.push({ ...e, to: keep.id });
+      } else moved.push(e);
     }
-    graph.edges = graph.edges.filter((e) => e.to !== node.id);
-    graph.nodes = graph.nodes.filter((n) => n !== node);
-    into.x = Math.min(into.x, node.x);
-    return into.id;
+    graph.edges = moved.filter((e) => e.from !== gone.id && e.to !== gone.id);
+    graph.nodes = graph.nodes.filter((n) => n !== gone);
+    keep.x = Math.min(keep.x, gone.x);
+    return keep.id;
   },
 });

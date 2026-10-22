@@ -24,7 +24,7 @@ try {
   await rendered(page);
   const before = (await page.locator('#out').screenshot()).toString('base64');
 
-  // Open as nodes from the rack: the Nodes view opens, and the picture is unchanged.
+  // Open as nodes from the rack: the Nodes view opens with the clip's linked nodes, and the picture is unchanged.
   await page.click('.srcactions button:has-text("Open as nodes")');
   await page.waitForSelector('.nodes .node');
   const kinds = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].graph.nodes.map((n) => n.kind));
@@ -66,11 +66,11 @@ try {
   const has = (from, to, port) => edges.some((e) => e.from === from && e.to === to && e.port === port);
   assert.ok(has(id('stack'), id('blend'), 0) && has(id('stack'), id('delay'), 0) && has(id('delay'), id('blend'), 1) && has(id('blend'), id('output'), 0), JSON.stringify(edges));
 
-  // Select the stack node: the rack shows its chain, and Add effect puts effects in it.
-  await page.click(`[data-node="${id('stack')}"] header`);
-  await page.selectOption('[aria-label="Add effect"]', 'wave');
-  const chain = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].graph.nodes.find((n) => n.kind === 'stack').chain.map((f) => f.type));
+  // The rack still edits the clip as before: Add effect goes into the clip's own chain (the linked Clip chain node).
+  await page.selectOption('[aria-label="Add effect"] >> nth=0', 'wave');
+  const chain = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.map((f) => f.type));
   assert.ok(chain.includes('wave'), chain.join());
+  assert.ok(await page.locator('.panel h2', { hasText: 'Effect chain' }).isVisible(), 'the usual panels stay');
   // Blend settings from the rack.
   await page.click(`[data-node="${id('blend')}"] header`);
   await page.selectOption('[aria-label="Blend mode"]', 'difference');
@@ -103,17 +103,17 @@ try {
   await page.click('.nodebar button:has-text("Frame all")');
   await page.click(`[data-node="${id('stack')}"] header`);
   const nStacks = () => state(page, (s) => s.project.comps[0].tracks[0].clips[0].graph.nodes.filter((n) => n.kind === 'stack').length);
+  await page.click('.viewtabs button:has-text("Nodes")');
   const before2 = await nStacks();
   await page.locator('.splitfx').last().click();
   assert.equal(await nStacks(), before2 + 1, 'split adds a stack');
   await page.click('.nodebar button:has-text("Frame all")');
-  await page.click(`[data-node="${id('stack')}"] header`);
-  await page.click('button:has-text("Join with next stack")');
+  await page.click('button:has-text("Join next stack into the chain")');
   assert.equal(await nStacks(), before2, 'join merges them');
 
-  // Back to stack is refused while the graph branches.
-  await page.click('.nodebar button:has-text("Back to stack")');
-  await page.waitForFunction(() => /branches/.test(document.querySelector('#status')?.textContent ?? ''));
+  // The graph can't be removed while it has extra nodes.
+  await page.click('.nodebar button:has-text("Remove graph")');
+  await page.waitForFunction(() => /extra nodes/.test(document.querySelector('#status')?.textContent ?? ''));
   assert.ok(await state(page, (s) => !!s.project.comps[0].tracks[0].clips[0].graph));
 } finally {
   await app.close();

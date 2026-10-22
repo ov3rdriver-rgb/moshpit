@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, applyRecipe, asStack, compDependsOn, defaultGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
+  applyAutomation, applyRecipe, asStack, compDependsOn, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
   type Clip, type Comp, type Frame, type Graph, type Pattern, type MediaItem, type SourceProvider, type Timeline, type Track,
 } from '../src';
 
@@ -178,6 +178,14 @@ describe('node graphs', () => {
     const k = clip('k', 0, 20, [{ media: 'a' }, { media: 'b' }]);
     expect((await render(one(asGraph(k)), 'c', 3)).data).toEqual((await render(one(k), 'c', 3)).data);
     expect(asStack(asGraph(k).graph!)).toMatchObject({ sources: k.sources, chain: k.chain });
+  });
+
+  test('a linked graph (the clip keeps its data) renders exactly like the clip, media or mosh', async () => {
+    for (const k of [clip('k', 0, 20, [{ media: 'a' }, { media: 'b' }]), { ...clip('m', 0, 20, [{ media: 'b' }]), kind: 'media' as const }]) {
+      const g = { ...k, graph: linkedGraph(ids) };
+      expect((await render(one(g), 'c', 3)).data).toEqual((await render(one(k), 'c', 3)).data);
+      expect(isPlainLink(g.graph)).toBe(true);
+    }
   });
 
   test('blend, key and delay nodes', async () => {

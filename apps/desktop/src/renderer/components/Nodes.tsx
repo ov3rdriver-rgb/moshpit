@@ -2,7 +2,7 @@
 // node's header to move it, drag from an output (right) to an input (left) to wire it, click a wired input to
 // unwire it. Selecting a node shows its settings in the rack. Navigation works like Blender's node editor:
 // middle-drag pans, the wheel zooms around the cursor (Ctrl/Shift + wheel pan), Home frames everything.
-import { EFFECTS, fixedPorts, inputsOf, type Graph, type GraphNode, type NodeKind } from '@moshpit/engine';
+import { EFFECTS, fixedPorts, inputsOf, type EffectInstance, type Graph, type GraphNode, type NodeKind } from '@moshpit/engine';
 import { useEffect, useRef, useState } from 'react';
 import { sourceName } from '../names';
 import { setStatus, tryRun } from '../controller';
@@ -20,6 +20,8 @@ const KIND_TIP: Record<string, string> = {
 
 /** How many input ports to draw: the fixed count, or (mix, stack) one past the highest wired port. */
 function portCount(g: Graph, n: GraphNode) {
+  // The linked Clip node reads the clip's own sources: it takes no inputs.
+  if (n.linked && n.kind === 'mix') return 0;
   const fixed = fixedPorts(n.kind);
   if (fixed !== null) return fixed;
   const used = inputsOf(g, n.id).length;
@@ -33,12 +35,16 @@ const wire = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
 };
 
-function summary(n: GraphNode): string {
+/** A node's title: linked nodes are the clip (or final chain) itself. */
+const title = (n: GraphNode, final: boolean) => (n.linked ? (n.kind === 'mix' ? 'Clip' : final ? 'Final chain' : 'Clip chain') : KIND_LABEL[n.kind]);
+
+function summary(n: GraphNode, owner: { chain: EffectInstance[]; sources: string[]; mode: string }): string {
   const p = store.getState().project;
+  const chain = (c: EffectInstance[]) => (c.length ? c.map((f) => EFFECTS[f.type]?.label ?? f.type).join(' › ') : 'empty');
   switch (n.kind) {
     case 'source': return n.source ? ('composite' in n.source ? 'the composite' : sourceName(p, n.source)) : '—';
-    case 'mix': return String(n.base?.mode ?? 'single');
-    case 'stack': return n.chain?.length ? n.chain.map((f) => EFFECTS[f.type]?.label ?? f.type).join(' › ') : 'empty';
+    case 'mix': return n.linked ? `${owner.sources.join(', ') || 'no sources'} · ${owner.mode}` : String(n.base?.mode ?? 'single');
+    case 'stack': return chain(n.linked ? owner.chain : (n.chain ?? []));
     case 'blend': return `${n.blend ?? 'normal'} · ${Math.round((n.opacity ?? 1) * 100)}%`;
     case 'key': return `${n.key ?? 'alpha'} matte`;
     case 'delay': return `${n.frames ?? 0} frames back`;
@@ -78,15 +84,20 @@ export function NodeEditor() {
     return () => el.removeEventListener('wheel', onWheel);
   }, [hasGraph]);
   const owner = tab === 'comp' ? `final:${compId}` : clip?.id;
+  const finalChain = useApp((s) => currentComp(s).finalChain);
+  // What linked nodes show: the clip's (or final chain's) own data.
+  const own = tab === 'comp'
+    ? { chain: finalChain, sources: ['the composite'], mode: '' }
+    : { chain: clip?.chain ?? [], sources: (clip?.sources ?? []).map((x) => sourceName(store.getState().project, x)), mode: clip?.kind === 'media' ? 'media clip' : String(clip?.base.mode ?? '') };
 
   if (!graph) {
     const final = tab === 'comp';
     return (
       <div className="nodes empty">
-        <p>{final ? 'The final chain is a stack.' : clip ? 'This clip is a stack: sources → base mix → effect chain.' : 'Select a clip to see its nodes.'}</p>
+        <p>{final ? 'The final chain has no node graph.' : clip ? 'Nodes are optional: add a graph around this clip to branch, blend, key or delay it. Its sources, base mix and chain stay in the rack.' : 'Select a clip to see its nodes.'}</p>
         {(final || clip) && (
           <button
-            type="button" className="btn" title="Turn it into a node graph (it looks exactly the same until you change the wiring)"
+            type="button" className="btn" title="Add a node graph around it (it looks exactly the same until you wire extra nodes)"
             onClick={() => tryRun(final ? 'final.toGraph' : 'clip.toGraph', final ? { comp: compId } : { clip: clip!.id })}
           >
             Open as nodes
@@ -140,13 +151,13 @@ export function NodeEditor() {
         <span className="grow" />
         <button type="button" className="btn mini" title="Frame all: fit every node in view (Home). Middle-drag pans, the wheel zooms" onClick={frameAll}>Frame all</button>
         <button
-          type="button" className="btn mini" title="Turn the graph back into a plain stack (only while it is still a single line)"
+          type="button" className="btn mini" title="Remove the node graph (once there are no extra nodes left)"
           onClick={() => {
-            if (tryRun(tab === 'comp' ? 'final.toStack' : 'clip.toStack', tab === 'comp' ? { comp: compId } : { clip: clip!.id }) !== undefined || !currentGraph(store.getState()))
-              store.setState({ nodeId: null });
+            tryRun(tab === 'comp' ? 'final.toStack' : 'clip.toStack', tab === 'comp' ? { comp: compId } : { clip: clip!.id });
+            if (!currentGraph(store.getState())) store.setState({ nodeId: null });
           }}
         >
-          Back to stack
+          Remove graph
         </button>
       </div>
       <div
@@ -207,20 +218,20 @@ export function NodeEditor() {
           const ins = inputsOf(graph, n.id), count = portCount(graph, n);
           return (
             <div
-              key={n.id} className={`node k-${n.kind}` + (n.id === nodeId ? ' sel' : '')} data-node={n.id}
+              key={n.id} className={`node k-${n.kind}` + (n.linked ? ' linked' : '') + (n.id === nodeId ? ' sel' : '')} data-node={n.id}
               style={{ left: n.x, top: n.y, width: W, minHeight: HEAD + 24 + Math.max(1, count) * PORT }}
               onPointerDown={(e) => e.button === 0 && store.setState({ nodeId: n.id })}
             >
               <header
-                title={KIND_TIP[n.kind] ?? KIND_LABEL[n.kind]}
+                title={n.linked ? 'This is the clip itself: edit its sources, base mix and chain in the rack' : (KIND_TIP[n.kind] ?? KIND_LABEL[n.kind])}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   const p = local(e);
                   setDrag({ id: n.id, dx: p.x - n.x, dy: p.y - n.y, x: n.x, y: n.y });
                 }}
               >
-                {KIND_LABEL[n.kind]}
-                {n.kind !== 'output' && (
+                {title(n, tab === 'comp')}
+                {n.kind !== 'output' && !n.linked && (
                   <button
                     type="button" className="x" title="Remove this node" onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => { tryRun('node.remove', { node: n.id }); store.setState({ nodeId: null }); }}
@@ -229,7 +240,7 @@ export function NodeEditor() {
                   </button>
                 )}
               </header>
-              <div className="sum" title={summary(n)}>{summary(n)}</div>
+              <div className="sum" title={summary(n, own)}>{summary(n, own)}</div>
               {Array.from({ length: count }, (_, i) => (
                 <span
                   key={i} className={'port in' + (ins[i] ? ' on' : '')} data-node={n.id} data-in={i}

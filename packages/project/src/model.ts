@@ -98,8 +98,10 @@ export function locateEffect(p: Project, fxId: string) {
 export function chainOf(p: Project, target: string) {
   if (target.startsWith('final:')) return comp(p, target.slice(6)).finalChain;
   if (target.startsWith('node:')) {
-    const { node } = locateNode(p, target.slice(5));
+    const { node, clip, comp: c } = locateNode(p, target.slice(5));
     if (node.kind !== 'stack') throw new Error('Effects go in a Stack node.');
+    // The linked stack is the clip's own chain (or the comp's final chain).
+    if (node.linked) return clip ? clip.chain : c.finalChain;
     return (node.chain ??= []);
   }
   return locateClip(p, target).clip.chain;

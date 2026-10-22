@@ -19,7 +19,9 @@ export function Splitter() {
           const max = Math.round(window.innerHeight * 0.75);
           store.setState({ panelH: Math.max(PANEL_MIN, Math.min(max, Math.round(h0 + (y0 - m.clientY)))) });
         };
-        const up = () => {
+        // The release position counts too: a quick drag can end before its last move is handled.
+        const up = (m: PointerEvent) => {
+          move(m);
           el.removeEventListener('pointermove', move);
           el.removeEventListener('pointerup', up);
         };
@@ -48,7 +50,8 @@ export function RowGrip({ id }: { id: string }) {
           const h = Math.max(24, Math.min(240, Math.round(h0 + m.clientY - y0)));
           store.setState((st) => ({ trackH: { ...st.trackH, [id]: h } }));
         };
-        const up = () => {
+        const up = (m: PointerEvent) => {
+          move(m);
           el.removeEventListener('pointermove', move);
           el.removeEventListener('pointerup', up);
         };

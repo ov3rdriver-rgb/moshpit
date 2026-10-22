@@ -851,3 +851,5 @@ body {
 
 .nodecanvas{overflow:hidden;outline:none}
 .nodeworld{position:absolute;left:0;top:0;transform-origin:0 0}
+.node.linked{border-style:dashed}
+.node.linked header{color:var(--warn)}

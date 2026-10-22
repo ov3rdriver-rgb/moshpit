@@ -478,55 +478,59 @@ describe('triggers', () => {
 });
 
 describe('node graphs', () => {
-  it('to graph and back; edit nodes; effects and base inside graphs; save and duplicate', () => {
+  it('a graph is an add-on: the clip keeps its sources, base mix and chain, and the rack commands still edit them', () => {
     let p = newProject([IMG]);
-    const clip = firstClip(p).id, fx = firstClip(p).chain.find((f) => f.type === 'rgb')!.id;
+    const clip = firstClip(p).id, types = firstClip(p).chain.map((f) => f.type), rgb = firstClip(p).chain.find((f) => f.type === 'rgb')!.id;
     p = run(p, ['clip.toGraph', { clip }]).p;
     const g = firstClip(p).graph!;
-    expect(g.nodes.map((n) => n.kind).sort()).toEqual(['mix', 'output', ...firstClip(newProject([IMG])).sources.map(() => 'source'), 'stack'].sort());
-    expect(firstClip(p).chain).toEqual([]);
-    // Effect commands reach into the stack; base.set and animators reach the mix node.
-    const stack = g.nodes.find((n) => n.kind === 'stack')!, mix = g.nodes.find((n) => n.kind === 'mix')!;
-    p = run(p, ['param.set', { effect: fx, key: 'rx', value: 33 }], ['base.set', { clip: mix.id, key: 'count', value: 9 }], ['param.animate', { clip: mix.id, param: 'count', lfo: {} }]).p;
-    const r = run(p, ['effect.add', { target: `node:${stack.id}`, type: 'rgb' }]);
+    expect(g.nodes.map((n) => [n.kind, !!n.linked])).toEqual([['mix', true], ['stack', true], ['output', false]]);
+    expect(firstClip(p).chain.map((f) => f.type)).toEqual(types);
+    // Rack-style edits go to the clip as before.
+    p = run(p, ['param.set', { effect: rgb, key: 'rx', value: 33 }], ['effect.add', { target: clip, type: 'wave' }]).p;
+    expect(firstClip(p).chain.at(-1)!.type).toBe('wave');
+    // Linked nodes stay; extra nodes come and go.
+    const stack = g.nodes.find((n) => n.kind === 'stack')!.id, out = g.nodes.find((n) => n.kind === 'output')!.id;
+    expect(() => runCommand(p, 'node.remove', { node: stack })).toThrow(/clip itself/);
+    const r = run(p, ['node.add', { graph: clip, kind: 'delay', set: { frames: 3 } }]);
     p = r.p;
-    let g2 = firstClip(p).graph!;
-    expect(g2.nodes.find((n) => n.id === stack.id)!.chain!.map((f) => f.id)).toContain(r.results[0]);
-    expect(g2.nodes.find((n) => n.id === mix.id)!.base!.count).toBe(9);
-    // A delay between stack and output: no longer a plain stack.
-    const r2 = run(p, ['node.add', { graph: clip, kind: 'delay', set: { frames: 3 } }]);
-    p = r2.p;
-    const out = g2.nodes.find((n) => n.kind === 'output')!.id, delay = r2.results[0] as string;
-    p = run(p, ['node.connect', { from: stack.id, to: delay, port: 0 }], ['node.connect', { from: delay, to: out, port: 0 }]).p;
-    expect(() => runCommand(p, 'node.connect', { from: out, to: stack.id, port: 0 })).toThrow(/output/);
-    expect(() => runCommand(p, 'node.connect', { from: delay, to: stack.id, port: 0 })).toThrow(/loop/);
-    expect(() => runCommand(p, 'clip.toStack', { clip })).toThrow(/branches/);
-    // Saved and reopened intact; a duplicate gets fresh node ids.
+    const delay = r.results[0] as string;
+    p = run(p, ['node.connect', { from: stack, to: delay, port: 0 }], ['node.connect', { from: delay, to: out, port: 0 }]).p;
+    expect(() => runCommand(p, 'node.connect', { from: delay, to: stack, port: 0 })).toThrow(/loop/);
+    expect(() => runCommand(p, 'clip.toStack', { clip })).toThrow(/extra nodes/);
+    // Saved, reopened and duplicated intact (fresh node ids on the copy).
     const back = fromFile(JSON.stringify(toFile(p, (x) => x)), (x) => x);
     expect(firstClip(back).graph!.nodes.find((n) => n.kind === 'delay')!.frames).toBe(3);
     const dup = run(p, ['clip.duplicate', { clip }]);
     const copy = main(dup.p).tracks[0].clips.find((k) => k.id !== clip)!;
-    expect(copy.graph!.nodes.map((n) => n.id).some((id) => g2.nodes.some((n) => n.id === id))).toBe(false);
-    // Remove the delay, rewire, and it turns back into a stack with the edits kept.
-    p = run(p, ['node.remove', { node: delay }], ['node.connect', { from: stack.id, to: out, port: 0 }], ['clip.toStack', { clip }]).p;
-    g2 = undefined as never;
+    expect(copy.graph!.nodes.some((n) => firstClip(p).graph!.nodes.some((m) => m.id === n.id))).toBe(false);
+    // Take the delay out again and the graph can go: the clip is just as it was.
+    p = run(p, ['node.remove', { node: delay }], ['node.connect', { from: stack, to: out, port: 0 }], ['clip.toStack', { clip }]).p;
     expect(firstClip(p).graph).toBeUndefined();
-    expect(firstClip(p).chain.find((f) => f.id === fx)!.params.rx).toBe(33);
-    expect(firstClip(p).base.count).toBe(9);
-    expect(firstClip(p).baseAnim?.count).toBeDefined();
+    expect(firstClip(p).chain.find((f) => f.id === rgb)!.params.rx).toBe(33);
   });
 
-  it('final chain as a graph', () => {
+  it('extra mix nodes take base.set and animators', () => {
+    let p = newProject([IMG]);
+    const clip = firstClip(p).id;
+    p = run(p, ['clip.toGraph', { clip }]).p;
+    const r = run(p, ['node.add', { graph: clip, kind: 'mix' }]);
+    p = run(r.p, ['base.set', { clip: r.results[0], key: 'count', value: 9 }], ['param.animate', { clip: r.results[0], param: 'count', lfo: {} }]).p;
+    const mix = firstClip(p).graph!.nodes.find((n) => n.id === r.results[0])!;
+    expect([mix.base!.count, mix.baseAnim!.count.shape]).toEqual([9, 'sine']);
+  });
+
+  it('final chain graph keeps the final chain', () => {
     let p = newProject([IMG]);
     p = run(p, ['effect.add', { target: `final:${p.mainComp}`, type: 'noise' }], ['final.toGraph', { comp: p.mainComp }]).p;
     expect(main(p).finalGraph!.nodes.map((n) => n.kind)).toEqual(['source', 'stack', 'output']);
-    p = run(p, ['final.toStack', { comp: p.mainComp }]).p;
     expect(main(p).finalChain.map((f) => f.type)).toEqual(['noise']);
+    p = run(p, ['final.toStack', { comp: p.mainComp }]).p;
+    expect(main(p).finalGraph).toBeUndefined();
   });
 });
 
 describe('splitting stacks', () => {
-  it('split a stack in series and join it back', () => {
+  it('split the clip chain into an extra stack and join it back', () => {
     let p = newProject([IMG]);
     const clip = firstClip(p).id, types = firstClip(p).chain.map((f) => f.type);
     p = run(p, ['clip.toGraph', { clip }]).p;
@@ -534,18 +538,16 @@ describe('splitting stacks', () => {
     const r = run(p, ['node.split', { node: stack, at: 2 }]);
     p = r.p;
     const g = firstClip(p).graph!, second = r.results[0] as string;
-    const chainOf = (id: string) => g.nodes.find((n) => n.id === id)!.chain!.map((f) => f.type);
-    expect([...chainOf(stack), ...chainOf(second)]).toEqual(types);
+    // The clip keeps the first two effects; the rest live in the new stack, wired after it.
+    expect(firstClip(p).chain.map((f) => f.type)).toEqual(types.slice(0, 2));
+    expect(g.nodes.find((n) => n.id === second)!.chain!.map((f) => f.type)).toEqual(types.slice(2));
     expect(g.edges.some((e) => e.from === stack && e.to === second && e.port === 0)).toBe(true);
     expect(g.edges.find((e) => e.to === g.nodes.find((n) => n.kind === 'output')!.id)!.from).toBe(second);
-    // The second half reads the same sources on its extra ports.
-    const ports = (id: string) => g.edges.filter((e) => e.to === id && e.port > 0).map((e) => [e.from, e.port]);
-    expect(ports(second)).toEqual(ports(stack));
     expect(() => runCommand(p, 'node.split', { node: stack, at: 0 })).toThrow();
     p = run(p, ['node.join', { node: stack }]).p;
-    expect(firstClip(p).graph!.nodes.filter((n) => n.kind === 'stack').map((n) => n.chain!.map((f) => f.type))).toEqual([types]);
-    // And it's a plain line again.
-    p = run(p, ['clip.toStack', { clip }]).p;
     expect(firstClip(p).chain.map((f) => f.type)).toEqual(types);
+    expect(firstClip(p).graph!.nodes.filter((n) => n.kind === 'stack')).toHaveLength(1);
+    p = run(p, ['clip.toStack', { clip }]).p;
+    expect(firstClip(p).graph).toBeUndefined();
   });
 });

@@ -1,6 +1,8 @@
-// Node graphs ("graph of stacks"): a clip, or a comp's final chain, as a graph whose nodes are sources, base mixes,
-// effect stacks, blends, keys and delays. A clip without a graph renders as before (sources → base mix → chain), and
-// its default graph is exactly that, so converting changes no pixels.
+// Node graphs ("graph of stacks"): an optional add-on around a clip (or a comp's final chain). The clip keeps its
+// sources, base mix and chain, edited in the rack as always; its graph holds two *linked* nodes that read them
+// (the clip's sources + base mix, and the clip's chain), plus whatever extra nodes are wired around them: sources,
+// mixes, stacks, blends, keys and delays. The default graph is just the linked nodes in a line, so it changes no
+// pixels.
 import { BASE_PARAMS, baseMix, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
 import type { EffectInstance } from './model';
@@ -28,6 +30,11 @@ export interface GraphNode {
   y: number;
   /** source */
   source?: NodeSource;
+  /**
+   * mix: reads the owner's sources and base mix (no inputs). stack: runs the owner's chain (its source ports
+   * default to the owner's sources). Linked nodes hold no data of their own; the rack edits it.
+   */
+  linked?: boolean;
   /** mix: base-mix params (and their LFO animators) */
   base?: BaseParams;
   baseAnim?: Record<string, Lfo>;
@@ -70,7 +77,8 @@ export function inputsOf(g: Graph, id: string): (string | undefined)[] {
   return out;
 }
 
-export const graphChains = (g: Graph) => g.nodes.filter((n) => n.kind === 'stack').map((n) => n.chain ?? []);
+/** The chains a graph holds itself (linked stacks run the owner's chain, which isn't in here). */
+export const graphChains = (g: Graph) => g.nodes.filter((n) => n.kind === 'stack' && !n.linked).map((n) => n.chain ?? []);
 
 /** Every effect chain a clip has: its own, plus its graph's stacks. */
 export const clipChains = (c: { chain: EffectInstance[]; graph?: Graph }): EffectInstance[][] => [c.chain, ...(c.graph ? graphChains(c.graph) : [])];
@@ -90,18 +98,37 @@ export function wouldLoop(g: Graph, from: string, to: string): boolean {
 }
 
 /** How far back a graph can read: the longest stack history plus every delay (an upper bound). */
-export function graphHistory(g: Graph, chainHistory: (chain: EffectInstance[]) => number) {
+export function graphHistory(g: Graph, chainHistory: (chain: EffectInstance[]) => number, linkedChain: EffectInstance[] = []) {
   let stacks = 0, delays = 0;
   for (const n of g.nodes) {
-    if (n.kind === 'stack') stacks = Math.max(stacks, chainHistory(n.chain ?? []));
+    if (n.kind === 'stack') stacks = Math.max(stacks, chainHistory(n.linked ? linkedChain : (n.chain ?? [])));
     if (n.kind === 'delay') delays += Math.max(0, Math.round(n.frames ?? 0));
   }
   return stacks + delays;
 }
 
+/** The default graph: the owner's sources + base mix → the owner's chain → output, all linked (no pixel change). */
+export function linkedGraph(ids: () => string, withMix = true): Graph {
+  const mix: GraphNode = { id: ids(), kind: 'mix', linked: true, x: 0, y: 0 };
+  const stack: GraphNode = { id: ids(), kind: 'stack', linked: true, x: 240, y: 0 };
+  const out: GraphNode = { id: ids(), kind: 'output', x: 480, y: 0 };
+  return withMix
+    ? { nodes: [mix, stack, out], edges: [{ from: mix.id, to: stack.id, port: 0 }, { from: stack.id, to: out.id, port: 0 }] }
+    : { nodes: [stack, out], edges: [{ from: stack.id, to: out.id, port: 0 }] };
+}
+
+/** True when a graph adds nothing to its owner: only the linked nodes, in their default line. */
+export function isPlainLink(g: Graph): boolean {
+  if (g.nodes.some((n) => !(n.linked || n.kind === 'output'))) return false;
+  const mix = g.nodes.find((n) => n.kind === 'mix'), stack = g.nodes.find((n) => n.kind === 'stack'), out = g.nodes.find((n) => n.kind === 'output');
+  if (!stack || !out || inputsOf(g, out.id)[0] !== stack.id) return false;
+  const ins = inputsOf(g, stack.id);
+  return mix ? ins[0] === mix.id && ins.length === 1 && g.edges.length === 2 : ins.length === 0 && g.edges.length === 1;
+}
+
 /**
- * The default graph for a clip: each source → base mix → stack (the chain, with the sources on its extra ports) →
- * output. `ids` makes node ids (the caller's id scheme).
+ * A graph whose nodes hold their own sources, base mix and chain (the first M6.5 shape): each source → base mix →
+ * stack (the chain, with the sources on its extra ports) → output. `ids` makes node ids.
  */
 export function defaultGraph(sources: NodeSource[], base: BaseParams, chain: EffectInstance[], ids: () => string): Graph {
   const src = sources.map((s, i) => ({ id: ids(), kind: 'source' as const, x: 0, y: i * 90, source: s }));
@@ -150,6 +177,8 @@ export interface GraphEnv {
   graphAt(f: number): Graph | null;
   /** A source's raw frame at comp frame `f` (and a cache key for it, when it has one). */
   source(s: NodeSource, f: number): Promise<{ frame: Frame; key: string | null } | null>;
+  /** What linked nodes read at comp frame `f`: the owner's raw sources, base mix and chain (null: not there). */
+  linked(f: number): Promise<{ sources: { frame: Frame; key: string | null }[]; base: BaseParams; chain: EffectInstance[] } | null>;
   cache?: StageCache;
   temporalSig?: string;
   memo: Map<string, Promise<Result>>;
@@ -191,20 +220,33 @@ async function compute(env: GraphEnv, id: string, f: number, cut?: number): Prom
       return { frame: fitSources([s.frame], W, H, raster)[0].frame, key: s.key && env.cache ? stageKey('src', s.key, W, H) : null };
     }
     case 'mix': {
-      const base = resolveParams(BASE_PARAMS, node.base);
-      const key = keyOf(base, env.seed);
+      const own = node.linked ? await env.linked(f) : null;
+      if (node.linked && !own) return null;
+      const base = resolveParams(BASE_PARAMS, own ? own.base : node.base);
+      // A linked mix reads the owner's sources (fitted together, as a clip does); others read their inputs.
+      const inputs: Result[] = own ? own.sources.map((s) => ({ frame: s.frame, key: s.key })) : ins;
+      const key = env.cache && inputs.every((i) => !i || i.key) ? stageKey(env.scope, 'mix', inputs.map((i) => i?.key ?? null), base, env.seed, W, H) : null;
       const hit = key ? env.cache!.get<Frame>(key) : undefined;
       if (hit) return { frame: hit, key };
-      const srcs = ins.filter((i): i is NonNullable<Result> => !!i).map((i) => toSource(i.frame, raster));
+      const srcs = own
+        ? fitSources(own.sources.map((s) => s.frame), W, H, raster)
+        : ins.filter((i): i is NonNullable<Result> => !!i).map((i) => toSource(i.frame, raster));
       const frame = srcs.length ? baseMix(srcs, W, H, baseMixRng(env.seed), base, k, raster) : makeFrame(W, H);
       if (key) env.cache!.set(key, frame, frame.data.length);
       return { frame, key };
     }
     case 'stack': {
-      const chain = cut === undefined ? (node.chain ?? []) : (node.chain ?? []).slice(0, cut);
+      const own = node.linked ? await env.linked(f) : null;
+      if (node.linked && !own) return null;
+      const full = own ? own.chain : (node.chain ?? []);
+      const chain = cut === undefined ? full : full.slice(0, cut);
       const img = ins[0]?.frame ?? makeFrame(W, H);
-      const sources = ins.slice(1).map((i) => toSource(i?.frame ?? makeFrame(W, H), raster));
-      const base = keyOf(cut ?? 'all');
+      // Source ports: what's wired, else (linked) the owner's own sources, fitted.
+      const fallback = own ? fitSources(own.sources.map((s) => s.frame), W, H, raster) : [];
+      const n = Math.max(ins.length - 1, fallback.length);
+      const sources = Array.from({ length: n }, (_, i) => (ins[i + 1] ? toSource(ins[i + 1]!.frame, raster) : (fallback[i] ?? toSource(makeFrame(W, H), raster))));
+      const ownKeys = own ? own.sources.map((s) => s.key) : [];
+      const base = env.cache && !ownKeys.includes(null) ? keyOf(cut ?? 'all', ownKeys) : null;
       const cache: ChainCache | undefined = base ? { cache: env.cache!, key: base, temporalSig: env.temporalSig } : undefined;
       const frame = await runChain(img, chain, env.seed, env.local(f), sources, raster, env.notes, (i, n) => evalNode(env, id, f - n, i).then((r) => r?.frame ?? null), cache);
       return { frame, key: base };
@@ -253,7 +295,7 @@ export function compBases(c: Comp): { id: string; base: BaseParams; baseAnim?: R
   return c.tracks.flatMap((t) =>
     t.clips.flatMap((k) => [
       { id: k.id, base: k.base, baseAnim: k.baseAnim, clip: k },
-      ...(k.graph?.nodes ?? []).filter((n) => n.kind === 'mix').map((n) => ({ id: n.id, base: (n.base ??= resolveParams(BASE_PARAMS)), baseAnim: n.baseAnim, clip: k })),
+      ...(k.graph?.nodes ?? []).filter((n) => n.kind === 'mix' && !n.linked).map((n) => ({ id: n.id, base: (n.base ??= resolveParams(BASE_PARAMS)), baseAnim: n.baseAnim, clip: k })),
     ]),
   );
 }
@@ -262,5 +304,5 @@ export function compBases(c: Comp): { id: string; base: BaseParams; baseAnim?: R
 export const graphSources = (g: Graph): ClipSource[] =>
   g.nodes.flatMap((n) => (n.kind === 'source' && n.source && !('composite' in n.source) ? [n.source as ClipSource] : []));
 
-/** A clip's sources, from its graph when it has one. */
-export const sourcesOf = (c: { sources: ClipSource[]; graph?: Graph }) => (c.graph ? graphSources(c.graph) : c.sources);
+/** A clip's sources: its own, plus any its graph's extra source nodes read. */
+export const sourcesOf = (c: { sources: ClipSource[]; graph?: Graph }) => (c.graph ? [...c.sources, ...graphSources(c.graph)] : c.sources);

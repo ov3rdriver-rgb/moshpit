@@ -67,7 +67,10 @@ export interface Clip {
   disabled?: boolean;
   /** LFO animators on base-mix params, by param name. */
   baseAnim?: Record<string, Lfo>;
-  /** A node graph (graph.ts). When present it replaces sources → base mix → chain (which are then empty). */
+  /**
+   * An optional node graph around the clip (graph.ts). Its linked nodes read the clip's sources, base mix and
+   * chain, which the rack edits as usual; extra nodes add branches, blends, keys and delays.
+   */
   graph?: Graph;
   /**
    * Set only while rendering, by a resample trigger: the comp frame whose output of this clip feeds back in
@@ -253,7 +256,7 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
     // Temporal effects re-render the clip's earlier frames, so their video frames are needed too.
-    const back = Math.min(v.frame - clip.start, clip.graph ? graphHistory(clip.graph, historyNeeded) : historyNeeded(clip.chain));
+    const back = Math.min(v.frame - clip.start, clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain));
     const sources = sourcesOf(clip);
     for (let local = v.frame - clip.start - back; local <= v.frame - clip.start; local++)
     for (const s of sources) {
@@ -304,7 +307,7 @@ export function framesNeeded(t: Timeline, compId: string, frame: number, longSid
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   const out = new Map<string, VideoNeed>();
   // A temporal final chain re-renders the whole comp at earlier frames.
-  const finalBack = comp.finalGraph ? graphHistory(comp.finalGraph, historyNeeded) : historyNeeded(comp.finalChain);
+  const finalBack = comp.finalGraph ? graphHistory(comp.finalGraph, historyNeeded, comp.finalChain) : historyNeeded(comp.finalChain);
   for (let f = Math.max(0, frame - finalBack); f <= frame; f++)
     walk(t, { comp, frame: f, W, H, depth: 0 }, (n) => out.set(n.key, n));
   return [...out.values()];
@@ -411,6 +414,18 @@ export async function renderComp(
           const r = await fetchSource(src, g === frame ? comp : at(g), g - clip.start, g, below);
           return r === undefined ? null : r;
         },
+        // Linked nodes read the clip itself: its sources (a media clip uses its first), base mix and chain.
+        linked: async (g) => {
+          const cc = g === frame ? comp : at(g), k = cc.tracks.flatMap((tr) => tr.clips).find((x) => x.id === clipId);
+          if (!k || g < k.start || g >= k.start + k.length) return null;
+          const sources: { frame: Frame; key: string | null }[] = [];
+          for (const s of k.kind === 'media' ? k.sources.slice(0, 1) : k.sources) {
+            const r = await fetchSource(s, cc, g - k.start, g, below);
+            if (r === null) return null;
+            if (r) sources.push(r);
+          }
+          return { sources, base: k.kind === 'media' ? MEDIA_BASE : k.base, chain: k.chain };
+        },
       };
       return runGraph(env, f);
     }
@@ -473,6 +488,13 @@ export async function renderComp(
         if (!('composite' in src)) return null;
         if (g === frame) return { frame: composite, key: null };
         return { frame: (await renderComp(t, compId, g, raster, provider, longSide, depth, { finalCut: 0, memo })).frame, key: null };
+      },
+      // The linked stack runs the final chain on the composite (its one source, as before).
+      linked: async (g) => {
+        if (g < 0) return null;
+        const c = g === frame ? comp : at(g);
+        const frameAt = g === frame ? composite : (await renderComp(t, compId, g, raster, provider, longSide, depth, { finalCut: 0, memo })).frame;
+        return { sources: [{ frame: frameAt, key: null }], base: MEDIA_BASE, chain: c.finalChain };
       },
     };
     return { frame: (await runGraph(env, frame)) ?? composite, notes };

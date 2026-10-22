@@ -256,13 +256,11 @@ export function currentClip(s: AppState): Clip | null {
 export const currentGraph = (s: AppState): Graph | undefined => (s.tab === 'comp' ? currentComp(s).finalGraph : currentClip(s)?.graph);
 export const currentNode = (s: AppState): GraphNode | undefined => currentGraph(s)?.nodes.find((n) => n.id === s.nodeId);
 
-/** The chain the rack shows: the final chain, the clip's chain, or the selected Stack node's. */
-export const currentChain = (s: AppState): EffectInstance[] => {
-  if (currentGraph(s)) {
-    const n = currentNode(s);
-    return n?.kind === 'stack' ? (n.chain ?? []) : EMPTY;
-  }
-  return s.tab === 'comp' ? currentComp(s).finalChain : (currentClip(s)?.chain ?? []);
+/** A chain by rack target: "final:<comp>", "node:<stack node>" (an extra stack), or a clip id. */
+export const chainFor = (s: AppState, target: string): EffectInstance[] => {
+  if (target.startsWith('final:')) return currentComp(s).finalChain;
+  if (target.startsWith('node:')) return currentGraph(s)?.nodes.find((n) => n.id === target.slice(5))?.chain ?? EMPTY;
+  return currentComp(s).tracks.flatMap((t) => t.clips).find((k) => k.id === target)?.chain ?? EMPTY;
 };
 const EMPTY: EffectInstance[] = [];
 

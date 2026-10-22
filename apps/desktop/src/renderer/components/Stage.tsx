@@ -51,7 +51,8 @@ function Monitor() {
           const p = pan.current!;
           store.setState({ view: { ...store.getState().view, x: p.vx + m.clientX - p.x, y: p.vy + m.clientY - p.y } });
         };
-        const up = () => {
+        const up = (m: MouseEvent) => {
+          move(m);
           pan.current = null;
           window.removeEventListener('mousemove', move);
           window.removeEventListener('mouseup', up);

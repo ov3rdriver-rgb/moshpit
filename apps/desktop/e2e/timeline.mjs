@@ -84,6 +84,8 @@ try {
   await row.locator('.rowgrip').dblclick();
   assert.ok(Math.abs((await row.boundingBox()).height - r0) < 2, 'double-click resets the track');
   await page.locator('.splitter').dblclick();
+  // Let the layout settle (the monitor resizes) before aiming at its centre.
+  await page.waitForTimeout(300);
 
   // Monitor view: wheel zooms, middle-drag pans, the badge resets.
   const mb = await page.locator('.mon').boundingBox();

@@ -150,3 +150,10 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Tests: engine (pixel identity, blend, key, delay, automation inside graphs, history video), project (commands, save, duplicate with fresh node ids, back to stack), and `e2e/nodes.mjs`.
 - **Split and join stacks.** In a Stack node's chain, "✂ split here" between two effects moves the effects below into a new Stack node wired after it, sharing the same sources, so you can branch in between. "Join with next stack" merges them back. New commands: `node.split` and `node.join`.
 - **Node canvas navigation, as in Blender's node editor** (the behaviour, written fresh; Blender's code is GPL): middle-drag pans, the wheel zooms around the cursor, Ctrl or Shift + wheel pans, and Home or "Frame all" fits the graph. New nodes appear in the middle of the view.
+- **Nodes are now an add-on.** The rack works exactly as before for every clip.
+  - "Open as nodes" wraps the clip in a graph with two linked nodes: **Clip** (its sources and base mix) and **Clip chain** (its effect chain). You keep editing them in the rack, and extra nodes are wired around them.
+  - Extra stacks show in the rack below the chain.
+  - "✂ split here" works in the clip's own chain and moves the lower effects into an extra stack.
+  - "Back to stack" is now "Remove graph", which works once no extra nodes are left.
+  - The linked default graph is pixel-identical (tested for media and mosh clips).
+- Resize splitter, track grips and the monitor's middle-drag pan apply the release position too (a quick drag could end before its last move was handled, losing the end of the drag).

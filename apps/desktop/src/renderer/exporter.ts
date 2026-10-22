@@ -1,7 +1,8 @@
 // Background export queue: renders a comp frame by frame in the pool and streams frames to an ffmpeg encoder in main.
 // Also resamples a range into a new media item (a ProRes 4444 file) the same way.
-import { FORMATS, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
-import type { Project } from '@moshpit/project';
+import type { Comp } from '@moshpit/engine';
+import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
+import { audibleClips, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
 import { buildRequest, compSize, errMsg, exportPng, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
 import { registerVideo } from './media';
@@ -14,6 +15,18 @@ export const EXPORT_FORMATS: { id: ExportFormatId; label: string }[] = [
   ...(Object.entries(FORMATS) as [ExportFormat, (typeof FORMATS)[ExportFormat]][]).map(([id, f]) => ({ id, label: f.label })),
 ];
 
+/** The comp's audible audio clips inside the range, as pieces for the encoder's mix. */
+function mixdown(p: Project, comp: Comp, range: { in: number; out: number }): AudioInput[] {
+  const fps = comp.fps, r0 = range.in / fps, r1 = range.out / fps;
+  return audibleClips(comp).flatMap(({ clip, gain }) => {
+    const m = p.media.find((x) => x.id === clip.media);
+    const s0 = clip.start / fps, s1 = (clip.start + clip.length) / fps;
+    const from = Math.max(r0, s0), to = Math.min(r1, s1);
+    if (!m?.path || to <= from) return [];
+    return [{ path: m.path, start: clip.in + (from - s0), at: from - r0, duration: to - from, gain }];
+  });
+}
+
 interface Task {
   job: ExportJob;
   project: Project;
@@ -22,6 +35,7 @@ interface Task {
   long: number;
   range: { in: number; out: number };
   out: string;
+  audio: 'tracks' | 'video' | 'none';
   cancelled: boolean;
   /** Runs after a successful encode. */
   then?: () => Promise<void>;
@@ -51,7 +65,7 @@ export async function queueExport() {
   if (!picked) return setStatus('Export cancelled');
   // A PNG sequence goes next to the chosen name as name_00000.png, name_00001.png, …
   const out = format === 'png-seq' ? `${dirname(picked)}/${basename(picked).replace(/\.png$/i, '')}_%05d.png` : picked;
-  enqueue({ project: s.project, compId: comp.id, format, long: Math.min(MAX_EXPORT, s.exportSize || comp.longSide), range: playRange(s), out }, basename(picked), format);
+  enqueue({ project: s.project, compId: comp.id, format, long: Math.min(MAX_EXPORT, s.exportSize || comp.longSide), range: playRange(s), out, audio: s.exportAudio }, basename(picked), format);
 }
 
 /**
@@ -66,7 +80,7 @@ export async function resampleRange() {
   const out = await window.moshpit.resamplePath(`resample-${comp.seed}-${range.in}-${range.out}`);
   enqueue(
     {
-      project: s.project, compId: comp.id, format: 'prores4444', long: comp.longSide, range, out,
+      project: s.project, compId: comp.id, format: 'prores4444', long: comp.longSide, range, out, audio: 'none',
       then: async () => {
         const [f] = await window.moshpit.readMedia([out]);
         if (f?.kind !== 'video') throw new Error('The resampled file could not be read.');
@@ -114,7 +128,7 @@ async function run(t: Task) {
   const [W, H] = compSize(project, comp, t.long);
   // Exports read the original files at full size, never the proxy.
   const feeds = new FeedSet(false, 24);
-  // Audio passes through from the first video with sound on the top-most track live at the range start.
+  // The soundtrack: the comp's audio tracks mixed (default), the first video's own sound, or none.
   const audioSrc = comp.tracks
     .flatMap((tr) => tr.clips.filter((c) => t.range.in >= c.start && t.range.in < c.start + c.length).map((c) => ({ c, tr })))
     .flatMap(({ c }) => c.sources.map((s) => ({ s, c })))
@@ -122,7 +136,11 @@ async function run(t: Task) {
     .find((x) => x?.m?.video?.hasAudio && x.m.path);
   const opts: EncodeOptions = {
     out: t.out, format: t.format, width: W, height: H, fps: comp.fps, frames: job.frames,
-    ...(audioSrc ? { audio: { path: audioSrc.m!.path!, start: (audioSrc.s.in ?? 0) + (t.range.in - audioSrc.c.start) / comp.fps } } : {}),
+    ...(t.audio === 'tracks' && comp.audio.some((a) => a.clips.length)
+      ? { audio: mixdown(project, comp, t.range) }
+      : t.audio !== 'none' && audioSrc
+        ? { audio: [{ path: audioSrc.m!.path!, start: ('in' in audioSrc.s ? (audioSrc.s.in ?? 0) : 0) + (t.range.in - audioSrc.c.start) / comp.fps, at: 0, duration: job.frames / comp.fps, gain: 1 }] }
+        : {}),
   };
   update(id, { state: 'running', startedAt: Date.now() });
   try {

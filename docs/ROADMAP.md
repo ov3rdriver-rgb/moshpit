@@ -40,10 +40,21 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 - [x] Editing: copy/paste, duplicate (Ctrl/Cmd+D), ripple delete (Shift+Delete), close gap, insert drops (Alt), multi-select, new tracks above the current one, track height.
 - [x] Project format v4 with a migration (existing clips become mosh clips and render unchanged).
 
-## M4: Automation
-- [ ] Keyframes on any animatable param (linear, hold, bezier, ease presets), with a curve editor.
-- [ ] Modulators: LFO (Hz or tempo-synced), random, offline audio analysis (RMS, bands, onsets, envelope follower), with a mod matrix view.
-- [ ] Seed modes: every beat or bar, and on trigger.
+## M4: Audio, automation and temporal effects (split into three parts)
+
+### M4a: Audio
+- [x] Audio tracks per comp (any number, for stems), holding audio clips from audio files or videos' sound: move, trim, split, slip, gain, mute, solo, waveforms.
+- [x] Playback mixes the audio tracks in sync with the picture (audio clock leads), with scrub snippets.
+- [x] Export soundtrack: the audio tracks mixed, the first video's own sound, or none.
+- [x] Offline analysis per audio file (level, 8 bands, flux, onsets, tempo), cached; Detect sets BPM and offset.
+
+### M4b: Automation clips
+- [ ] Automation clips (FL Studio style) on automation tracks, targeting any animatable param: curve editor (linear, hold, curved with tension), beat-snapped points, tempo-synced presets, linked copies. (Covers "keyframes on any animatable param".)
+- [ ] Audio-driven automation clips from the M4a analysis (level, band, onsets) with gain, attack, release and invert. Several clips on one param add, then clamp. A mod list shows every routing.
+- [ ] Right-click any slider to create an automation clip; automated sliders are marked and show their live value.
+- [ ] Seed modes: every beat or bar, and on onset.
+
+### M4c: Temporal effects and triggers
 - [ ] Temporal effects: datamosh "simulated" with optical flow and previous-frame feedback; echo frame-buffer feedback; tracker persistent IDs and trails.
 - [ ] Triggers can reseed, toggle an effect, load a recipe or resample.
 

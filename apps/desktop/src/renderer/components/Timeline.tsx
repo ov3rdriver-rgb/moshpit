@@ -4,6 +4,7 @@ import { barBeat, gridLines, snap, tapTempo, type Project, type SnapMode } from 
 import { useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
+import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
 import { seek } from '../player';
 import { actions, currentComp, store, useApp } from '../store';
 
@@ -49,6 +50,7 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
           actions.selectClip(clip.id, true);
           return;
         }
+        store.setState({ audioClipId: null });
         if (!store.getState().selected.includes(clip.id) || store.getState().selected.length === 1) actions.selectClip(clip.id);
         else store.setState({ clipId: clip.id, tab: 'clip' });
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
@@ -238,6 +240,13 @@ const framesPerBeatPx = (bpm: number, fps: number, zoom: number) => ((fps * 60) 
 /** Split the selected clip (or the top clip) at the playhead. */
 export function splitAtPlayhead() {
   const s = store.getState(), comp = currentComp(s);
+  // A selected audio clip splits first.
+  const a = s.audioClipId && comp.audio.flatMap((t) => t.clips).find((c) => c.id === s.audioClipId && s.frame > c.start && s.frame < c.start + c.length);
+  if (a) {
+    const id = tryRun<string>('audio.splitClip', { clip: a.id, frame: s.frame });
+    if (id) store.setState({ audioClipId: id });
+    return;
+  }
   const clip =
     comp.tracks.flatMap((t) => t.clips).find((c) => c.id === s.clipId && s.frame > c.start && s.frame < c.start + c.length) ??
     comp.tracks.map((t) => t.clips.find((c) => s.frame > c.start && s.frame < c.start + c.length)).find(Boolean);
@@ -253,6 +262,12 @@ export function addMarker() {
 
 /** Delete the selected clips; with `ripple`, later clips on their tracks close up. One undo step. */
 export function deleteSelectedClip(ripple = false) {
+  const aid = store.getState().audioClipId;
+  if (aid) {
+    tryRun('audio.removeClip', { clip: aid });
+    store.setState({ audioClipId: null });
+    return;
+  }
   const ids = store.getState().selected;
   if (!ids.length) return;
   const key = `del:${ids.join(',')}`;
@@ -352,6 +367,9 @@ function TempoControls() {
       >
         Tap
       </button>
+      <button type="button" className="btn mini" title="Set BPM and offset from the selected audio clip (or the first one)" onClick={detectTempo}>
+        Detect
+      </button>
       <label htmlFor="offset">offset</label>
       <input
         id="offset" type="number" title="Seconds from the start to the first downbeat" min={0} step={0.01} key={`o${tempo.offset}`} defaultValue={tempo.offset}
@@ -403,6 +421,7 @@ function CompBar() {
         <button type="button" className="btn mini" title="Split at playhead (Ctrl/Cmd+K)" onClick={splitAtPlayhead}>Split</button>
         <button type="button" className="btn mini" title="Marker at playhead (M)" onClick={addMarker}>Marker</button>
         <button type="button" className="btn mini" title="New track above the current one" onClick={addTrack}>+ Track</button>
+        <button type="button" className="btn mini" title="New audio track (for a song, stems, or a video's sound)" onClick={addAudioTrack}>+ Audio</button>
         <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
         <button type="button" className="btn mini" title="Combine selected clips into a mosh clip (Ctrl/Cmd+G)" onClick={combineSelected}>Combine</button>
         <button type="button" className="btn mini" title="Close the gap at the playhead" onClick={closeGap}>Close gap</button>
@@ -469,6 +488,7 @@ export function Timeline() {
         <div className="tlinner" style={{ width: HEAD + comp.frames * zoom + 40 }}>
           <Ruler comp={comp} />
           {comp.tracks.map((t, i) => <TrackRow key={t.id} track={t} index={i} count={comp.tracks.length} rowsRef={rowsRef} />)}
+          <AudioTracks head={HEAD} rowsRef={rowsRef} />
           <div className="playhead" style={{ left: HEAD + (frame + 0.5) * zoom }} />
         </div>
       </div>

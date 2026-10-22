@@ -25,7 +25,7 @@ export const newTrack = (name: string, clips: Clip[] = []): Track => ({
 
 export const newComp = (name: string, over: Partial<Comp> = {}): Comp => ({
   id: uid('comp'), name, fps: 30, frames: 1, longSide: 1024, aspect: 'first image', background: 'transparent', seed: 4417,
-  tracks: [newTrack('Track 1')], finalChain: [], ...over,
+  tracks: [newTrack('Track 1')], finalChain: [], audio: [], ...over,
 });
 
 /** A new project: one still comp with one clip running the prototype's default chain over `sources`. */

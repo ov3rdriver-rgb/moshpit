@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decodeFrame, Encoder, FORMATS, FrameReader, ffmpegBin, filmstrip, makeProxy, probe, quickHash, runToEnd, type ExportFormat } from '../src';
+import { analyze, decodeMono, decodeFrame, Encoder, FORMATS, FrameReader, ffmpegBin, filmstrip, makePlaybackCopy, makeProxy, peaks, probe, probeAudio, quickHash, runToEnd, type ExportFormat } from '../src';
 
 let dir: string, clip: string;
 
@@ -79,7 +79,7 @@ describe('encode', () => {
   for (const [format, codec] of cases) {
     it(`writes ${FORMATS[format].label}`, async () => {
       const out = join(dir, `out-${format}.${FORMATS[format].ext}`);
-      const e = new Encoder({ out, format, width: W, height: H, fps: 25, frames: N, audio: { path: clip, start: 0.5 } });
+      const e = new Encoder({ out, format, width: W, height: H, fps: 25, frames: N, audio: [{ path: clip, start: 0.5, at: 0, duration: 1.5, gain: 1 }] });
       for (let i = 0; i < N; i++) await e.write(frame(i));
       await e.end();
       const i = await probe(out);
@@ -106,5 +106,63 @@ describe('encode', () => {
     await e.write(frame(0));
     await e.cancel();
     expect((await readdir(dir)).includes('cancel.mov')).toBe(false);
+  });
+});
+
+describe('audio', () => {
+  let click: string;
+  beforeAll(async () => {
+    // 12 s of a 128 BPM click: a short 1 kHz burst on every beat, with a quiet low hum underneath.
+    click = join(dir, 'click.wav');
+    await runToEnd(ffmpegBin(), [
+      '-v', 'error', '-y', '-f', 'lavfi', '-i',
+      "aevalsrc='0.8*sin(2*PI*1000*t)*lt(mod(t,60/128),0.03)+0.05*sin(2*PI*55*t)':s=44100:d=12", click,
+    ]);
+  });
+
+  it('probes and decodes', async () => {
+    expect(await probeAudio(click)).toMatchObject({ sampleRate: 44100, channels: 1 });
+    expect((await probeAudio(click)).duration).toBeCloseTo(12, 1);
+    await expect(probeAudio(join(dir, 'out-gif.gif'))).rejects.toThrow(/no audio/);
+    const pcm = await decodeMono(click, 22050);
+    expect(pcm.length).toBeCloseTo(12 * 22050, -2);
+  });
+
+  it('finds the tempo, onsets and peaks of a click track', async () => {
+    const pcm = await decodeMono(click, 22050);
+    const a = analyze(pcm, 22050);
+    expect(a.tempo.bpm).toBeGreaterThan(127);
+    expect(a.tempo.bpm).toBeLessThan(129);
+    expect(a.tempo.confidence).toBeGreaterThan(0.3);
+    // A beat every 0.46875 s; the first lands at 0.
+    expect(Math.min(a.tempo.offset, 60 / 128 - a.tempo.offset)).toBeLessThan(0.03);
+    expect(a.onsets.length).toBeGreaterThan(22);
+    expect(a.onsets.length).toBeLessThan(28);
+    expect(a.rms).toHaveLength(a.rate * 12);
+    expect(a.bands).toHaveLength(8);
+    expect(Math.max(...a.rms)).toBe(255);
+    const pk = peaks(pcm, 22050, 100);
+    expect(pk.length).toBeCloseTo(1200, -1);
+  });
+
+  it('makes a FLAC playback copy and mixes stems into an export', async () => {
+    const flac = join(dir, 'click.flac');
+    await makePlaybackCopy(click, flac);
+    expect(await probeAudio(flac)).toMatchObject({ sampleRate: 48000, channels: 2, codec: 'flac' });
+    const W = 64, H = 48, N = 50, out = join(dir, "mix.mp4");
+    const e = new Encoder({
+      out, format: 'h264', width: W, height: H, fps: 25, frames: N,
+      audio: [
+        { path: click, start: 0, at: 0.5, duration: 1, gain: 1 },
+        { path: clip, start: 0, at: 0, duration: 2, gain: 0.5 },
+      ],
+    });
+    for (let i = 0; i < N; i++) await e.write(new Uint8Array(W * H * 4).fill(i * 4));
+    await e.end();
+    const i = await probe(out);
+    expect(i.hasAudio).toBe(true);
+    const a = await probeAudio(out);
+    expect(a.duration).toBeGreaterThan(1.9);
+    expect(a.duration).toBeLessThan(2.15);
   });
 });

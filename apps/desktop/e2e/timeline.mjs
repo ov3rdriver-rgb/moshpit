@@ -234,7 +234,7 @@ try {
   await menu(app, 'save');
   await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
   const file = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
-  assert.equal(file.version, 4);
+  assert.equal(file.version, 5);
   saved = { comps: file.comps.length, tracks: file.comps[0].tracks.length, markers: file.markers.length, blend: file.comps[0].tracks.find((t) => t.clips.length && t.blend === 'difference')?.blend };
   assert.ok((await readdir(join(dir, 'Untitled.media'))).some((f) => f.endsWith('.mov')), 'resampled video copied next to the project');
 } finally {

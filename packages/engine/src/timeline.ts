@@ -27,6 +27,8 @@ export interface MediaItem {
   /** Absolute path in memory; project-relative in the file. */
   path?: string;
   video?: VideoMeta;
+  /** Present for audio-only files (songs, stems). Videos with sound say so in `video.hasAudio`. */
+  audio?: { duration: number; sampleRate: number; channels: number };
   /** How a resampled range was made, so it can be re-rendered. */
   resample?: { comp: string; from: number; to: number; seed: number };
 }
@@ -71,6 +73,28 @@ export interface Track {
   clips: Clip[];
 }
 
+/** A piece of audio on an audio track: `media` from `in` seconds, at `gain`, for `length` comp frames. */
+export interface AudioClip {
+  id: string;
+  start: number;
+  length: number;
+  media: string;
+  in: number;
+  /** Linear gain (1 is unchanged). */
+  gain: number;
+}
+
+/** An audio track: stems, a mix, or a video's sound. Tracks are mixed for playback and export. */
+export interface AudioTrack {
+  id: string;
+  name: string;
+  /** Linear gain (1 is unchanged). */
+  gain: number;
+  mute: boolean;
+  solo: boolean;
+  clips: AudioClip[];
+}
+
 export interface Comp {
   id: string;
   name: string;
@@ -84,6 +108,8 @@ export interface Comp {
   tracks: Track[];
   /** Runs on the composite of all tracks. */
   finalChain: EffectInstance[];
+  /** Audio tracks, top to bottom; they don't affect the picture. */
+  audio: AudioTrack[];
 }
 
 export interface Tempo {
@@ -133,7 +159,7 @@ function sourceSize(t: Timeline, s: ClipSource, depth = 0): [number, number] | n
   if ('below' in s) return null;
   if ('media' in s) {
     const m = findMedia(t, s.media);
-    return m ? [m.width, m.height] : null;
+    return m && m.width > 0 ? [m.width, m.height] : null;
   }
   const c = findComp(t, s.comp);
   return c && depth < 8 ? compSize(t, c, c.longSide, depth + 1) : null;

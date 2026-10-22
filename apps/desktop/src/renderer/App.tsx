@@ -70,6 +70,7 @@ function TopBar() {
   const comp = useApp(currentComp);
   const exportSize = useApp((s) => s.exportSize);
   const exportFormat = useApp((s) => s.exportFormat);
+  const exportAudio = useApp((s) => s.exportAudio);
   const frames = comp.frames;
   const set = (args: Record<string, unknown>) => tryRun('comp.set', { comp: comp.id, ...args });
   const canUndo = useApp((s) => s.past.length > 0);
@@ -202,6 +203,17 @@ function TopBar() {
               {f.label}
             </option>
           ))}
+        </select>
+        <select
+          aria-label="Export soundtrack"
+          id="exportAudio"
+          title="Soundtrack for video exports: the audio tracks mixed, the first video's own sound, or silence"
+          value={exportAudio}
+          onChange={(e) => store.setState({ exportAudio: e.target.value as 'tracks' | 'video' | 'none' })}
+        >
+          <option value="tracks">audio tracks</option>
+          <option value="video">video sound</option>
+          <option value="none">no sound</option>
         </select>
         <button type="button" className="btn primary" id="export" title="Export in the chosen format and size (video formats go to the export queue)" onClick={queueExport}>
           Export

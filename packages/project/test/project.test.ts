@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  barBeat, COMMANDS, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, barBeat, COMMANDS, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -257,6 +257,37 @@ describe('media clips, combine and editing', () => {
     p = run(p, ['clip.rippleDelete', { clip: d.results[0] as string }]).p;
     expect(locateClip(p, a2).clip.start).toBe(10);
     expect(() => runCommand(p, 'gap.close', { track: t, frame: 5 })).toThrow(/no gap/);
+  });
+});
+
+describe('audio tracks', () => {
+  const SONG = { id: 'song', name: 'song.wav', hash: 'qs', width: 0, height: 0, origin: 'file' as const, path: '/a/song.wav', audio: { duration: 8, sampleRate: 48000, channels: 2 } };
+  it('a still comp takes the length of its first audio; clips overwrite, split and trim like video', () => {
+    let { p } = run(newProject([IMG]), ['media.add', { item: SONG }], ['media.add', { item: VID }]);
+    const r = run(p, ['audio.addTrack', { comp: p.mainComp, name: 'Drums' }], ['audio.addTrack', { comp: p.mainComp }]);
+    p = r.p;
+    const [drums, vox] = r.results as string[];
+    const a = run(p, ['audio.addClip', { track: drums, start: 0, media: 'song' }]);
+    p = a.p;
+    expect(main(p).frames).toBe(240);
+    expect(firstClip(p).length).toBe(240);
+    const clip = a.results[0] as string;
+    p = run(p, ['audio.addClip', { track: drums, start: 60, media: 'vid', length: 30 }]).p;
+    expect(main(p).audio[0].clips.map((k) => [k.start, k.length, +k.in.toFixed(3)])).toEqual([[0, 60, 0], [60, 30, 0], [90, 150, 3]]);
+    const s = run(p, ['audio.splitClip', { clip, frame: 30 }]);
+    p = s.p;
+    expect(main(p).audio[0].clips[1]).toMatchObject({ start: 30, length: 30, in: 1 });
+    p = run(p, ['audio.trimClip', { clip, edge: 'start', frame: 15 }], ['audio.moveClip', { clip, start: 0, track: vox }], ['audio.setTrack', { track: drums, gain: 0.5, solo: true }]).p;
+    expect(main(p).audio[1].clips[0]).toMatchObject({ start: 0, length: 15, in: 0.5 });
+    expect(audibleClips(main(p)).every((x) => x.track.id === drums && x.gain === 0.5)).toBe(true);
+    expect(() => runCommand(p, 'audio.addClip', { track: drums, start: 0, media: 'img' })).toThrow(/no audio/);
+  });
+
+  it('v4 projects open with no audio tracks', () => {
+    const v4 = JSON.parse(JSON.stringify(toFile(newProject([IMG]), (x) => x)));
+    v4.version = 4;
+    delete v4.comps[0].audio;
+    expect(main(fromFile(JSON.stringify(v4), (x) => x)).audio).toEqual([]);
   });
 });
 

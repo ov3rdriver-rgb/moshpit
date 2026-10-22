@@ -121,7 +121,9 @@ function checkSource(p: Project, compId: string, s: ClipSource) {
     return;
   }
   if ('media' in s) {
-    if (!p.media.some((m) => m.id === s.media)) throw new Error(`No media ${s.media}.`);
+    const m = p.media.find((x) => x.id === s.media);
+    if (!m) throw new Error(`No media ${s.media}.`);
+    if (m.audio && !m.video) throw new Error(`${m.name} is audio: put it on an audio track.`);
   } else {
     comp(p, s.comp);
     if (compDependsOn(p, s.comp, compId)) throw new Error('A comp cannot contain itself.');
@@ -228,6 +230,10 @@ def({
       for (const k of t.clips) { k.id = uid('clip'); for (const f of k.chain) f.id = makeInstance(f.type).id; }
     }
     for (const f of c.finalChain) f.id = makeInstance(f.type).id;
+    for (const t of c.audio) {
+      t.id = uid('atrk');
+      for (const k of t.clips) k.id = uid('aclip');
+    }
     p.comps.push(c);
     return c.id;
   },

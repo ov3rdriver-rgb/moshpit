@@ -1,0 +1,190 @@
+// Audio tracks and clips: stems, mixes and videos' sound, placed in time. Same command layer as everything else.
+import type { AudioClip, AudioTrack } from '@moshpit/engine';
+import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
+import { comp, uid, type Project } from './model';
+
+const def = (d: CommandDef) => {
+  COMMANDS[d.name] = d;
+};
+const str = (description: string, optional = false): ArgSpec => ({ type: 'string', description, optional });
+const int = (description: string, optional = false, min?: number): ArgSpec => ({ type: 'integer', description, optional, min });
+const num = (description: string, optional = false, min?: number, max?: number): ArgSpec => ({ type: 'number', description, optional, min, max });
+const bool = (description: string, optional = false): ArgSpec => ({ type: 'boolean', description, optional });
+
+export const newAudioTrack = (name: string): AudioTrack => ({ id: uid('atrk'), name, gain: 1, mute: false, solo: false, clips: [] });
+
+export function locateAudioTrack(p: Project, id: string) {
+  for (const c of p.comps) {
+    const i = c.audio.findIndex((t) => t.id === id);
+    if (i >= 0) return { comp: c, track: c.audio[i], index: i };
+  }
+  throw new Error(`No audio track ${id}.`);
+}
+
+export function locateAudioClip(p: Project, id: string) {
+  for (const c of p.comps)
+    for (const t of c.audio) {
+      const i = t.clips.findIndex((k) => k.id === id);
+      if (i >= 0) return { comp: c, track: t, clip: t.clips[i], index: i };
+    }
+  throw new Error(`No audio clip ${id}.`);
+}
+
+/** Seconds of audio a media item has (an audio file, or a video with sound). */
+export function audioDuration(p: Project, mediaId: string): number {
+  const m = p.media.find((x) => x.id === mediaId);
+  if (!m) throw new Error(`No media ${mediaId}.`);
+  if (m.audio) return m.audio.duration;
+  if (m.video?.hasAudio) return m.video.duration;
+  throw new Error(`${m.name} has no audio.`);
+}
+
+/** Overwrite edit on an audio track: `keep` wins; what it covers goes, what it overlaps is trimmed or split. */
+function settle(clips: AudioClip[], keep: string, fps: number) {
+  const k = clips.find((c) => c.id === keep)!, end = k.start + k.length;
+  for (let i = clips.length - 1; i >= 0; i--) {
+    const c = clips[i];
+    if (c.id === keep) continue;
+    const ce = c.start + c.length;
+    if (ce <= k.start || c.start >= end) continue;
+    if (c.start >= k.start && ce <= end) clips.splice(i, 1);
+    else if (c.start < k.start && ce > end) {
+      clips.push({ ...c, id: uid('aclip'), start: end, length: ce - end, in: c.in + (end - c.start) / fps });
+      c.length = k.start - c.start;
+    } else if (c.start < k.start) c.length = k.start - c.start;
+    else {
+      c.in += (end - c.start) / fps;
+      c.length = ce - end;
+      c.start = end;
+    }
+  }
+  clips.sort((a, b) => a.start - b.start);
+}
+
+def({
+  name: 'audio.addTrack',
+  description: 'Add an audio track to a comp (below the others). Returns its id.',
+  args: { comp: str('Comp id'), name: str('Name', true) },
+  apply(p, a) {
+    const c = comp(p, a.comp as string), t = newAudioTrack((a.name as string) ?? `Audio ${c.audio.length + 1}`);
+    c.audio.push(t);
+    return t.id;
+  },
+});
+def({
+  name: 'audio.removeTrack',
+  description: 'Remove an audio track and its clips.',
+  args: { track: str('Audio track id') },
+  apply(p, a) {
+    const { comp: c, index } = locateAudioTrack(p, a.track as string);
+    c.audio.splice(index, 1);
+  },
+});
+def({
+  name: 'audio.setTrack',
+  description: 'Set an audio track\'s name, gain (linear, 1 = unchanged), mute or solo.',
+  args: { track: str('Audio track id'), name: str('Name', true), gain: num('Linear gain', true, 0, 4), mute: bool('Muted', true), solo: bool('Soloed', true) },
+  apply(p, a) {
+    const { track } = locateAudioTrack(p, a.track as string);
+    for (const k of ['name', 'gain', 'mute', 'solo'] as const) if (a[k] !== undefined) (track as unknown as Record<string, unknown>)[k] = a[k];
+  },
+});
+def({
+  name: 'audio.addClip',
+  description: 'Place audio (an audio file, or a video\'s sound) on an audio track. Length defaults to the rest of the audio. Overwrites what it lands on. Returns its id.',
+  args: {
+    track: str('Audio track id'), start: int('First comp frame', false, 0), media: str('Media id'),
+    in: num('Seconds into the audio', true, 0), length: int('Length in frames', true, 1), gain: num('Linear gain', true, 0, 4),
+  },
+  apply(p, a) {
+    const { comp: c, track } = locateAudioTrack(p, a.track as string);
+    const dur = audioDuration(p, a.media as string), inS = (a.in as number) ?? 0;
+    if (inS >= dur) throw new Error('The in-point is past the end of the audio.');
+    const length = (a.length as number) ?? Math.max(1, Math.round((dur - inS) * c.fps));
+    const clip: AudioClip = { id: uid('aclip'), start: a.start as number, length, media: a.media as string, in: inS, gain: (a.gain as number) ?? 1 };
+    track.clips.push(clip);
+    settle(track.clips, clip.id, c.fps);
+    // A still comp takes the audio's length, so the music sets the timeline when you start with a song.
+    if (c.frames <= 1) {
+      c.frames = clip.start + clip.length;
+      for (const t of c.tracks) for (const k of t.clips) if (k.start === 0 && k.length === 1) k.length = c.frames;
+    }
+    return clip.id;
+  },
+});
+def({
+  name: 'audio.moveClip',
+  description: 'Move an audio clip to a start frame, optionally onto another audio track of the same comp.',
+  args: { clip: str('Audio clip id'), start: int('New first frame', false, 0), track: str('Destination audio track id', true) },
+  apply(p, a) {
+    const { comp: c, track, clip, index } = locateAudioClip(p, a.clip as string);
+    clip.start = a.start as number;
+    let dest = track;
+    if (a.track && a.track !== track.id) {
+      const t = locateAudioTrack(p, a.track as string);
+      if (t.comp.id !== c.id) throw new Error('Audio clips move between tracks of the same comp only.');
+      track.clips.splice(index, 1);
+      t.track.clips.push(clip);
+      dest = t.track;
+    }
+    settle(dest.clips, clip.id, c.fps);
+  },
+});
+def({
+  name: 'audio.trimClip',
+  description: 'Move an audio clip edge to a frame (trimming the start moves its in-point, so the sound stays in place).',
+  args: { clip: str('Audio clip id'), edge: { type: 'enum', description: 'Which edge', options: ['start', 'end'] }, frame: int('Frame for the edge', false, 0) },
+  apply(p, a) {
+    const { comp: c, track, clip } = locateAudioClip(p, a.clip as string);
+    const f = a.frame as number, end = clip.start + clip.length;
+    if (a.edge === 'end') clip.length = Math.max(1, f - clip.start);
+    else {
+      const ns = Math.max(0, Math.min(f, end - 1)), d = ns - clip.start;
+      clip.in = Math.max(0, clip.in + d / c.fps);
+      clip.start = ns;
+      clip.length = end - ns;
+    }
+    settle(track.clips, clip.id, c.fps);
+  },
+});
+def({
+  name: 'audio.splitClip',
+  description: 'Split an audio clip at a comp frame. Returns the id of the second part.',
+  args: { clip: str('Audio clip id'), frame: int('Comp frame', false, 0) },
+  apply(p, a) {
+    const { comp: c, track, clip } = locateAudioClip(p, a.clip as string), f = a.frame as number;
+    if (f <= clip.start || f >= clip.start + clip.length) throw new Error('The split frame must be inside the clip.');
+    const second: AudioClip = { ...clip, id: uid('aclip'), start: f, length: clip.start + clip.length - f, in: clip.in + (f - clip.start) / c.fps };
+    clip.length = f - clip.start;
+    track.clips.push(second);
+    track.clips.sort((x, y) => x.start - y.start);
+    return second.id;
+  },
+});
+def({
+  name: 'audio.removeClip',
+  description: 'Remove an audio clip.',
+  args: { clip: str('Audio clip id') },
+  apply(p, a) {
+    const { track, index } = locateAudioClip(p, a.clip as string);
+    track.clips.splice(index, 1);
+  },
+});
+def({
+  name: 'audio.setClip',
+  description: 'Set an audio clip\'s gain (linear) or in-point (seconds; slipping the sound under the clip).',
+  args: { clip: str('Audio clip id'), gain: num('Linear gain', true, 0, 4), in: num('Seconds into the audio', true, 0) },
+  apply(p, a) {
+    const { clip } = locateAudioClip(p, a.clip as string);
+    if (a.gain !== undefined) clip.gain = a.gain as number;
+    if (a.in !== undefined) clip.in = a.in as number;
+  },
+});
+
+/** Audio clips that sound (unmuted, solo-respecting tracks), with their effective gain. */
+export function audibleClips(c: Project['comps'][number]) {
+  const solo = c.audio.some((t) => t.solo);
+  return c.audio
+    .filter((t) => !t.mute && (!solo || t.solo))
+    .flatMap((t) => t.clips.map((clip) => ({ clip, track: t, gain: t.gain * clip.gain })));
+}

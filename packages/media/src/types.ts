@@ -14,6 +14,36 @@ export interface VideoInfo {
   rotation: number;
 }
 
+export interface AudioInfo {
+  /** Seconds. */
+  duration: number;
+  sampleRate: number;
+  channels: number;
+  codec: string;
+}
+
+/** Offline audio features at `rate` per second; arrays hold 0–255 (normalised per file). */
+export interface AudioAnalysis {
+  rate: number;
+  duration: number;
+  rms: number[];
+  /** Eight log-spaced bands, sub to air (see BAND_NAMES). */
+  bands: number[][];
+  flux: number[];
+  /** Onset times in seconds. */
+  onsets: number[];
+  tempo: { bpm: number; offset: number; confidence: number };
+}
+
+/** One piece of audio in an export mix: `duration` seconds of `path` from `start`, placed at `at` seconds, at `gain`. */
+export interface AudioInput {
+  path: string;
+  start: number;
+  at: number;
+  duration: number;
+  gain: number;
+}
+
 export type ExportFormat = 'png-seq' | 'prores4444' | 'h264' | 'vp9' | 'gif';
 
 export const FORMATS: Record<ExportFormat, { label: string; ext: string; alpha: 'yes' | 'no' | '1-bit'; audio: boolean }> = {
@@ -32,7 +62,7 @@ export interface EncodeOptions {
   height: number;
   fps: number;
   frames: number;
-  /** Pass this file's audio through, starting `start` seconds in. */
-  audio?: { path: string; start: number };
+  /** The audio mix: pieces of files placed in time (stems, a video's sound). Silence fills any gaps. */
+  audio?: AudioInput[];
 }
 

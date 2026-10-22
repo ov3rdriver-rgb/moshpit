@@ -15,6 +15,7 @@ const api: MoshpitApi = {
   readMedia: (paths) => ipcRenderer.invoke('read-media', paths),
   pathForFile: (file) => webUtils.getPathForFile(file),
   videoFilmstrip: (path, duration) => ipcRenderer.invoke('video:filmstrip', path, duration),
+  audioPrepare: (path, hash) => ipcRenderer.invoke('audio:prepare', path, hash),
   videoProxy: (path, hash, duration) => ipcRenderer.invoke('video:proxy', path, hash, duration),
   onProxyProgress: (fn) => {
     const h = (_e: IpcRendererEvent, hash: string, f: number) => fn(hash, f);

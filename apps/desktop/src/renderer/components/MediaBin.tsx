@@ -18,19 +18,26 @@ export function MediaBin() {
   const compId = useApp((s) => currentComp(s).id);
   const strips = useApp((s) => s.strips);
   const [over, setOver] = useState(false);
+  // Clips using an item: picture clips (as a source) and audio clips.
   const uses = (id: string) =>
-    project.comps.reduce((n, c) => n + c.tracks.reduce((m, t) => m + t.clips.filter((k) => k.sources.some((x) => ('media' in x && x.media === id) || ('comp' in x && x.comp === id))).length, 0), 0);
+    project.comps.reduce(
+      (n, c) =>
+        n +
+        c.tracks.reduce((m, t) => m + t.clips.filter((k) => k.sources.some((x) => ('media' in x && x.media === id) || ('comp' in x && x.comp === id))).length, 0) +
+        c.audio.reduce((m, t) => m + t.clips.filter((k) => k.media === id).length, 0),
+      0,
+    );
   const comps = project.comps.filter((c) => c.id !== compId);
   return (
     <section className="panel bin">
-      <div className="ph"><h2>Media bin</h2><span className="aux">drag onto the timeline</span></div>
+      <div className="ph"><h2>Media bin</h2><span className="aux">pictures onto tracks, sound onto audio tracks</span></div>
       <button
-        type="button" className={'drop' + (over ? ' over' : '')} title="Import images and video into the bin" onClick={() => addImagesDialog({ to: 'bin' })}
+        type="button" className={'drop' + (over ? ' over' : '')} title="Import images, video and audio into the bin" onClick={() => addImagesDialog({ to: 'bin' })}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}
         onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); addBrowserFiles(e.dataTransfer.files, { to: 'bin' }); }}
       >
-        Drop images or video here, or click to import
+        Drop images, video or audio here, or click to import
       </button>
       <div className="binlist">
         {project.media.map((m) => {
@@ -41,13 +48,17 @@ export function MediaBin() {
               onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ media: m.id })); e.dataTransfer.effectAllowed = 'copy'; }}
               onDoubleClick={() => ok && placeAtPlayhead({ media: m.id })}
             >
-              <div className="bthumb" style={m.video && strips[m.hash] ? { backgroundImage: `url(${strips[m.hash]})` } : undefined}>
-                {!m.video && ok && <img src={mediaUrl(m.hash)} alt="" draggable={false} />}
+              <div className={'bthumb' + (m.audio ? ' audio' : '')} style={m.video && strips[m.hash] ? { backgroundImage: `url(${strips[m.hash]})` } : undefined}>
+                {m.audio ? '♪' : !m.video && ok && <img src={mediaUrl(m.hash)} alt="" draggable={false} />}
               </div>
               <div className="bmeta">
                 <span className="bname">{m.name}</span>
                 <span className="aux">
-                  {m.video ? `${m.video.duration.toFixed(1)}s · ${Math.round(m.video.fps)} fps` : `${m.width}×${m.height}`}
+                  {m.audio
+                    ? `audio · ${Math.floor(m.audio.duration / 60)}:${String(Math.floor(m.audio.duration % 60)).padStart(2, '0')}`
+                    : m.video
+                      ? `${m.video.duration.toFixed(1)}s · ${Math.round(m.video.fps)} fps${m.video.hasAudio ? ' · sound' : ''}`
+                      : `${m.width}×${m.height}`}
                   {m.origin !== 'file' ? ` · ${m.origin}` : ''} · {uses(m.id) ? `in ${uses(m.id)} clip${uses(m.id) === 1 ? '' : 's'}` : 'unused'}
                 </span>
               </div>

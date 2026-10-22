@@ -2,11 +2,11 @@
 import { BASE_PARAMS, EFFECTS, resolveParams, type Comp, type EffectInstance, type MediaItem } from '@moshpit/engine';
 import { DEFAULT_TEMPO, type Project } from './model';
 
-export const PROJECT_VERSION = 4;
+export const PROJECT_VERSION = 5;
 
 export interface ProjectFile {
   app: 'moshpit';
-  version: 4;
+  version: 5;
   mainComp: string;
   media: MediaItem[];
   comps: Comp[];
@@ -21,7 +21,7 @@ export interface ProjectFile {
 export function toFile(p: Project, rel: (abs: string) => string): ProjectFile {
   return {
     app: 'moshpit',
-    version: 4,
+    version: 5,
     mainComp: p.mainComp,
     media: p.media.map((m) => (m.path ? { ...m, path: rel(m.path) } : m)),
     comps: p.comps,
@@ -76,6 +76,8 @@ export const MIGRATIONS: Record<number, Migration> = {
       tracks: (c.tracks as Obj[]).map((t) => ({ ...t, clips: (t.clips as Obj[]).map((cl) => ({ kind: 'mosh', ...cl })) })),
     })),
   }),
+  // v5: comps gain audio tracks (none in older files).
+  4: (p) => ({ ...p, comps: (p.comps as Obj[]).map((c) => ({ audio: [], ...c })) }),
 };
 
 export function migrate(raw: unknown): ProjectFile {
@@ -114,6 +116,7 @@ export function fromFile(text: string, abs: (rel: string) => string): Project {
     }),
     comps: f.comps.map((c) => ({
       ...c,
+      audio: c.audio ?? [],
       finalChain: cleanChain(c.finalChain ?? []),
       tracks: c.tracks.map((t) => ({
         ...t,

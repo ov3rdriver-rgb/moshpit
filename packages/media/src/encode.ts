@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { ffmpegBin, run, runToEnd } from './ffmpeg';
-import { FORMATS, type EncodeOptions, type ExportFormat } from './types';
+import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from './types';
 
 /** The OS's own H.264 encoder: the OS vendor carries the patent licence, and the LGPL build has no x264. */
 export const h264Encoder = () => (process.platform === 'darwin' ? 'h264_videotoolbox' : 'h264_mf');
@@ -28,6 +28,19 @@ const audioCodec: Partial<Record<ExportFormat, string[]>> = {
 };
 
 /**
+ * Mix the audio pieces (inputs 1…n) into one track the length of the video: each is delayed to its place and
+ * gain-adjusted, then summed without normalising (stems keep their levels), padded with silence and cut to length.
+ */
+function audioMix(pieces: AudioInput[], seconds: number, codec: string[]): string[] {
+  const chains = pieces.map((p, i) => {
+    const ms = Math.max(0, Math.round(p.at * 1000));
+    return `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${p.gain.toFixed(4)},adelay=${ms}:all=1[a${i}]`;
+  });
+  const mix = `${pieces.map((_, i) => `[a${i}]`).join('')}amix=inputs=${pieces.length}:normalize=0:duration=longest,apad,atrim=end=${seconds.toFixed(6)}[aout]`;
+  return ['-filter_complex', [...chains, mix].join(';'), '-map', '0:v', '-map', '[aout]', ...codec];
+}
+
+/**
  * An encoder fed raw RGBA frames. `write` resolves when ffmpeg has taken the frame (backpressure);
  * `end` resolves when the file is complete; `cancel` stops and deletes the partial output.
  */
@@ -38,11 +51,12 @@ export class Encoder {
   private written = 0;
 
   constructor(private o: EncodeOptions) {
-    const audio = o.audio && FORMATS[o.format].audio;
+    const pieces = FORMATS[o.format].audio ? (o.audio ?? []).filter((p) => p.duration > 0) : [];
     const args = [
       '-v', 'error', '-nostdin', '-y',
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${o.width}x${o.height}`, '-r', String(o.fps), '-i', 'pipe:0',
-      ...(audio ? ['-ss', o.audio!.start.toFixed(6), '-i', o.audio!.path, '-map', '0:v', '-map', '1:a?', ...audioCodec[o.format]!, '-shortest'] : []),
+      ...pieces.flatMap((p) => ['-ss', p.start.toFixed(6), '-t', p.duration.toFixed(6), '-i', p.path]),
+      ...(pieces.length ? audioMix(pieces, o.frames / o.fps, audioCodec[o.format]!) : []),
       ...videoArgs(o),
       '-frames:v', String(o.frames), o.out,
     ];

@@ -58,3 +58,11 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - **Fixed:** playback froze when a clip ran past the end of its video (it now holds the last frame, as intended), and playback cancels renders for frames that are already late, so the render queue can't back up.
 - **Fixed:** inserting into a track pushed the split-off tail twice, an overwrite inside a clip dropped its tail, and clips trimmed from the front by an overwrite didn't move their content.
 - **Tests:** engine 78, project 21, media 11, desktop 9. The timeline e2e test now covers bin drag-and-drop, double-click placement, combine, break apart and undo, copy/duplicate/ripple delete, and + Mosh. All three e2e suites pass.
+
+## M4a: Audio (2026-10-22)
+- **Audio tracks for stems:** any number per comp, each with audio clips from audio files (WAV, MP3, FLAC, AIFF, M4A, AAC, OGG, Opus) or a video's sound. Drag from the bin or Explorer onto an audio track. Move, trim, split (Ctrl/Cmd+K) and slip (Alt-drag), with clip and track gain, mute and solo. Waveforms are drawn on the clips. A still comp takes the length of the first audio placed on it.
+- **Playback** mixes the audio tracks through Web Audio, locked to the playhead (the audio clock leads), with short snippets while scrubbing, and seamless looping. Changing mute, solo or gain while playing updates the mix.
+- **Export soundtrack:** the audio tracks mixed down (default), the first video's own sound, or none.
+- **Analysis** per file, cached: level, 8 frequency bands, spectral flux, onsets and tempo. **Detect** sets BPM and offset from the selected (or first) audio clip. The data is ready for audio-driven automation in M4b.
+- **Fixed:** projects with audio files tried to decode them as images for rendering. The bin's usage count now includes audio clips.
+- **Tests:** media 14 (tempo and onsets on a click track, FLAC playback copy, two-stem mixdown), project 23 (audio commands, v4 migration). The new audio e2e test checks two stems on two tracks, waveforms, Detect (128 BPM), playback on the audio clock, mute, an H.264 export (kick present, muted hats 42 dB down), and save/reopen. All four e2e suites pass.

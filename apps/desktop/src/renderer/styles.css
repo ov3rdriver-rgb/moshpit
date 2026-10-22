@@ -682,3 +682,14 @@ body {
 .rack{overflow-x:hidden}
 .prm select,.prm .txt{min-width:0;width:100%}
 .srcactions select{min-width:0;max-width:100%}
+
+/* Audio tracks */
+.trow.audio .thead{background:#0f1712}
+.alane{background:repeating-linear-gradient(90deg,transparent 0 59px,rgba(126,231,160,.03) 59px 60px)}
+.aclip{position:absolute;top:4px;bottom:4px;border:1px solid #2d6b45;border-radius:4px;background:#12281b;overflow:hidden;cursor:grab;touch-action:none}
+.aclip.sel{border-color:#7ee7a0;box-shadow:0 0 0 1px #7ee7a0}
+.aclip .wave{position:absolute;left:0;top:0;pointer-events:none}
+.aclip span{position:absolute;left:4px;top:2px;font-family:var(--mono);font-size:10px;background:rgba(0,0,0,.6);padding:0 4px;border-radius:2px;white-space:nowrap;pointer-events:none}
+.aclip::before,.aclip::after{content:'';position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize;z-index:1}
+.aclip::before{left:0}.aclip::after{right:0}
+.bthumb.audio{color:#7ee7a0;font-size:18px;background:#12281b}

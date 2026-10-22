@@ -20,7 +20,7 @@ const clip = (id: string, start: number, length: number, sources: Clip['sources'
 const track = (id: string, clips: Clip[], over: Partial<Track> = {}): Track =>
   ({ id, name: id, blend: 'normal', opacity: 1, mute: false, solo: false, clips, ...over });
 const comp = (id: string, tracks: Track[], over: Partial<Comp> = {}): Comp => ({
-  id, name: id, fps: 10, frames: 20, longSide: 128, aspect: 'first image', background: 'transparent', seed: 4417, tracks, finalChain: [], ...over,
+  id, name: id, fps: 10, frames: 20, longSide: 128, aspect: 'first image', background: 'transparent', seed: 4417, tracks, finalChain: [], audio: [], ...over,
 });
 const timeline = (comps: Comp[]): Timeline => ({ media: [media('a'), media('b'), VID], comps, tempo: { bpm: 120, offset: 0, beatsPerBar: 4 }, markers: [] });
 

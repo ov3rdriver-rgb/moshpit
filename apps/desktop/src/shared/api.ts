@@ -1,10 +1,19 @@
 // The typed bridge between the renderer and the main process (exposed as window.moshpit).
-import type { EncodeOptions, VideoInfo } from '@moshpit/media/types';
+import type { AudioAnalysis, AudioInfo, EncodeOptions, VideoInfo } from '@moshpit/media/types';
 
 /** An image comes with its bytes; a video is probed in main and stays on disk. */
 export type PickedFile =
   | { kind: 'image'; path: string; name: string; bytes: Uint8Array }
-  | { kind: 'video'; path: string; name: string; probe: ProbeResult };
+  | { kind: 'video'; path: string; name: string; probe: ProbeResult }
+  | { kind: 'audio'; path: string; name: string; probe: { info: AudioInfo; hash: string } };
+
+/** A file's audio, ready for the renderer: a playback URL (moshpit-media://), analysis and waveform peaks. */
+export interface AudioData {
+  url: string;
+  analysis: AudioAnalysis;
+  /** Loudest sample per 10 ms, 0–255. */
+  peaks: number[];
+}
 
 export interface ProbeResult {
   info: VideoInfo;
@@ -63,6 +72,8 @@ export interface MoshpitApi {
   /** The disk path of a dropped File ('' for pasted data). */
   pathForFile(file: File): string;
   videoFilmstrip(path: string, duration: number): Promise<Uint8Array>;
+  /** Playback copy, analysis and peaks for a file's audio (cached by content hash). */
+  audioPrepare(path: string, hash: string): Promise<AudioData>;
   /** Make (or find) the scrubbing proxy. Progress arrives through onProxyProgress. */
   videoProxy(path: string, hash: string, duration: number): Promise<boolean>;
   onProxyProgress(fn: (hash: string, fraction: number) => void): () => void;

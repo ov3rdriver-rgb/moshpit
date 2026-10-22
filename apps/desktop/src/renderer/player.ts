@@ -1,6 +1,7 @@
 // Playback: renders frames ahead across the worker pool and shows each at its time, dropping late ones.
 import { buildRequest, draw, pool, previewLong, scheduleRender, setStatus } from './controller';
 import type { RenderOutput } from './render/protocol';
+import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
 import { currentComp, store, type AppState } from './store';
 import { FeedSet } from './video';
@@ -62,15 +63,18 @@ function tick(now: number) {
   const s = store.getState();
   if (!s.playing) return;
   const { fps } = currentComp(s), r = playRange(s);
-  let target = f0 + Math.floor(((now - t0) * fps) / 1000);
+  // While audio plays, its clock leads (so picture follows sound); otherwise the frame clock does.
+  const at = audioTime();
+  let target = at !== null ? Math.floor(at * fps) : f0 + Math.floor(((now - t0) * fps) / 1000);
   if (target >= r.out) {
-    // Loop: restart the clock at the loop start.
+    // Loop: restart the clock (and the audio) at the loop start.
     f0 = r.in;
     t0 = now;
     target = r.in;
     shown = r.in - 1;
     renders.clear();
     pool.cancel('play');
+    void startAudio(currentComp(s), clockSeconds, r.out / fps);
   }
   due = target;
   // Frames already due but not started are too late to show: drop them so the queue never backs up.
@@ -89,6 +93,12 @@ function tick(now: number) {
   raf = requestAnimationFrame(tick);
 }
 
+/** Comp time (seconds) by the frame timer: where audio should join when it starts or restarts. */
+function clockSeconds() {
+  const fps = currentComp(store.getState()).fps;
+  return (f0 + ((performance.now() - t0) * fps) / 1000) / fps;
+}
+
 export function play() {
   const s = store.getState();
   if (s.playing || currentComp(s).frames <= 1) return;
@@ -103,6 +113,8 @@ export function play() {
   feeds = new FeedSet(true);
   store.setState({ playing: true, dropped: 0, frame: f0 });
   setStatus('Playing');
+  const comp = currentComp(s);
+  void startAudio(comp, clockSeconds, r.out / comp.fps);
   raf = requestAnimationFrame(tick);
 }
 
@@ -110,6 +122,7 @@ export function pause() {
   if (!store.getState().playing) return;
   cancelAnimationFrame(raf);
   epoch++;
+  stopAudio();
   pool.cancel('play');
   renders.clear();
   feeds?.close();
@@ -129,6 +142,9 @@ export function seek(frame: number) {
   if (s.playing) pause();
   store.setState({ frame: f });
   scheduleRender(0);
+  // Hear where you are: a short snippet of the audio at the new position.
+  const comp = currentComp(s);
+  if (comp.audio.some((t) => t.clips.length)) void scrubAudio(comp, f / comp.fps);
 }
 
 export const step = (d: number) => seek(store.getState().frame + d);
@@ -145,3 +161,17 @@ export function timecode(frame: number, fps: number) {
   const f = Math.round(fps), sec = Math.floor(frame / fps);
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}:${String(frame % f).padStart(2, '0')}`;
 }
+
+// Mixing changes while playing (mute, solo, gain, moved clips) restart the audio at the current time.
+store.subscribe((s, prev) => {
+  if (!s.playing) return;
+  const a = currentComp(s).audio, b = prev.project.comps.find((c) => c.id === s.compId)?.audio;
+  if (a === b) return;
+  const t = audioTime(), comp = currentComp(s);
+  if (t !== null || a.some((x) => x.clips.length)) {
+    // Hand the clock back to the frame timer at the current position while the new mix starts.
+    f0 = Math.floor((t ?? s.frame / comp.fps) * comp.fps);
+    t0 = performance.now();
+    void startAudio(comp, clockSeconds, playRange(s).out / comp.fps);
+  }
+});

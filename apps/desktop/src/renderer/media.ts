@@ -69,7 +69,17 @@ export async function registerMedia(
 
 /** Videos stay on disk; main probes them. `available` tracks which video hashes are linked this session. */
 const videos = new Set<string>();
-export const isAvailable = (ref: MediaRef) => (ref.video ? videos.has(ref.hash) : bytesByHash.has(ref.hash));
+export const isAvailable = (ref: MediaRef) => (ref.video || ref.audio ? videos.has(ref.hash) : bytesByHash.has(ref.hash));
+
+/** Audio files (songs, stems) stay on disk too. */
+export function registerAudio(f: Extract<PickedFile, { kind: 'audio' }>): MediaRef {
+  const { info, hash } = f.probe;
+  videos.add(hash);
+  return {
+    id: newMediaId(), name: f.name, hash, width: 0, height: 0, origin: 'file', path: f.path,
+    audio: { duration: info.duration, sampleRate: info.sampleRate, channels: info.channels },
+  };
+}
 
 export function registerVideo(f: Extract<PickedFile, { kind: 'video' }>): MediaRef {
   const { info, hash } = f.probe;
@@ -85,7 +95,9 @@ export async function filesToMedia(files: (PickedFile | { kind: 'image'; name: s
     failed: string[] = [];
   for (const f of files) {
     try {
-      refs.push(f.kind === 'video' ? registerVideo(f) : await registerMedia(f.bytes, f.name, 'file', f.path || undefined));
+      refs.push(
+        f.kind === 'video' ? registerVideo(f) : f.kind === 'audio' ? registerAudio(f) : await registerMedia(f.bytes, f.name, 'file', f.path || undefined),
+      );
     } catch {
       failed.push(f.name);
     }

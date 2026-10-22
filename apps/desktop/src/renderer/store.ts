@@ -72,6 +72,12 @@ export interface AppState {
   strips: Record<string, string>;
   /** Proxy progress per video hash, 0–1. */
   proxyProgress: Record<string, number>;
+  /** Media hashes whose audio (playback copy, analysis, peaks) is ready. */
+  audioReady: Record<string, boolean>;
+  /** The selected audio clip (audio clips select apart from picture clips). */
+  audioClipId: string | null;
+  /** What goes on a video export's soundtrack. */
+  exportAudio: 'tracks' | 'video' | 'none';
   snap: SnapMode;
   /** Timeline zoom in pixels per frame. */
   zoom: number;
@@ -107,6 +113,9 @@ export const createAppStore = (project = newProject()) =>
     jobs: [],
     strips: {},
     proxyProgress: {},
+    audioReady: {},
+    audioClipId: null,
+    exportAudio: 'tracks',
     snap: 'beats',
     zoom: 6,
     view: { z: 1, x: 0, y: 0 },

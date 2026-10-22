@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { EmbeddedMedia, MenuCommand, PickedFile } from '../shared/api';
+import { AUDIO_EXT, handleMediaScheme, probeAudioFile, registerAudioIpc, registerMediaScheme } from './audio';
 import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, stopAllStreams, VIDEO_EXT } from './video';
 
 // E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
@@ -162,6 +163,7 @@ async function readMedia(paths: string[]): Promise<PickedFile[]> {
       const name = basename(p), ext = name.split('.').pop()!.toLowerCase();
       // GIFs are animated more often than not, so they come in as video.
       if (VIDEO_EXT.includes(ext)) return { kind: 'video', path: p, name, probe: await probeVideo(p) };
+      if (AUDIO_EXT.includes(ext)) return { kind: 'audio', path: p, name, probe: await probeAudioFile(p) };
       return { kind: 'image', path: p, name, bytes: new Uint8Array(await readFile(p)) };
     }),
   );
@@ -169,7 +171,12 @@ async function readMedia(paths: string[]): Promise<PickedFile[]> {
 
 ipcMain.handle('open-media', async (_e, multi: boolean) => {
   const paths = await openDialog(
-    [{ name: 'Images and video', extensions: [...IMAGE_EXT, ...VIDEO_EXT] }, { name: 'Images', extensions: IMAGE_EXT }, { name: 'Video', extensions: VIDEO_EXT }],
+    [
+      { name: 'Images, video and audio', extensions: [...IMAGE_EXT, ...VIDEO_EXT, ...AUDIO_EXT] },
+      { name: 'Images', extensions: IMAGE_EXT },
+      { name: 'Video', extensions: VIDEO_EXT },
+      { name: 'Audio', extensions: AUDIO_EXT },
+    ],
     multi,
   );
   return readMedia(paths);
@@ -222,6 +229,7 @@ ipcMain.on('set-title', (_e, title: string, isDirty: boolean) => {
 if (process.env.MOSHPIT_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MOSHPIT_DEBUG_PORT);
 // Test runs (E2E_DIR) may run beside a normal instance, with their own profile.
 if (E2E_DIR) app.setPath('userData', join(E2E_DIR, 'userData'));
+registerMediaScheme();
 if (!E2E_DIR && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_e, argv) => {
@@ -238,7 +246,9 @@ else {
   });
   app.whenReady().then(() => {
     initFfmpeg();
+    handleMediaScheme();
     registerVideoIpc();
+    registerAudioIpc();
     buildMenu();
     createWindow();
     app.on('activate', () => {

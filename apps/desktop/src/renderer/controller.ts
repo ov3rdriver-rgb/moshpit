@@ -5,7 +5,8 @@ import {
 import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
 import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
-import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerMedia, registerVideo } from './media';
+import { prepareAudio } from './audio';
+import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerAudio, registerMedia, registerVideo } from './media';
 import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
 import { actions, currentClip, currentComp, isDirty, store, type StatusKind } from './store';
@@ -62,7 +63,7 @@ export async function buildRequest(
       videos[n.key] = { width: n.width, height: n.height, data: d.slice().buffer };
     }),
   );
-  const images = p.media.filter((m) => !m.video && isAvailable(m)).map((m) => m.hash);
+  const images = p.media.filter((m) => !m.video && !m.audio && isAvailable(m)).map((m) => m.hash);
   return {
     timeline: { media: p.media, comps: p.comps, tempo: p.tempo, markers: p.markers },
     comp: compId, frame, longSide, sourceCap: Math.max(WORK_CAP, longSide), images, videos, flatten: true, png,
@@ -230,7 +231,8 @@ export type AddTarget =
   | { to: 'auto' }
   | { to: 'bin' }
   | { to: 'track'; track: string; start: number; insert: boolean }
-  | { to: 'clip'; clip: string };
+  | { to: 'clip'; clip: string }
+  | { to: 'audio'; track: string; start: number };
 
 /** The sample mosh clip of a fresh project, if the project is still in that state. */
 function sampleClip(p: Project): string | null {
@@ -246,7 +248,8 @@ export async function addFiles(files: Incoming[], target: AddTarget = { to: 'aut
   if (refs.length) {
     const key = `add:${refs[0].id}`;
     try {
-      const samples = target.to === 'auto' ? sampleClip(store.getState().project) : null;
+      // Only pictures replace the samples; audio files always go to the bin.
+      const samples = target.to === 'auto' && refs.every((r) => !r.audio) ? sampleClip(store.getState().project) : null;
       for (const r of refs) actions.run('media.add', { item: r }, key);
       if (samples) {
         // Replace the generated samples in the sample clip, then drop them from the bin.
@@ -257,7 +260,11 @@ export async function addFiles(files: Incoming[], target: AddTarget = { to: 'aut
         for (const m of store.getState().project.media.filter((x) => x.origin === 'sample')) actions.run('media.remove', { media: m.id }, key);
         store.setState({ clipId: samples, selected: [samples] });
       } else if (target.to === 'track') {
-        placeMedia(refs.map((r) => ({ media: r.id })), target.track, target.start, target.insert, key);
+        const pics = refs.filter((r) => !r.audio);
+        if (pics.length) placeMedia(pics.map((r) => ({ media: r.id })), target.track, target.start, target.insert, key);
+        if (pics.length < refs.length) setStatus('Audio files go on audio tracks: drop them on one (or add one with + Audio).', 'err');
+      } else if (target.to === 'audio') {
+        placeAudio(refs.map((r) => r.id), target.track, target.start, key);
       } else if (target.to === 'clip') {
         for (const r of refs) actions.run('source.add', { clip: target.clip, source: { media: r.id } }, key);
       } else {
@@ -268,9 +275,29 @@ export async function addFiles(files: Incoming[], target: AddTarget = { to: 'aut
     } catch (e) {
       setStatus(errMsg(e), 'err');
     }
-    for (const r of refs) if (r.video) prepareVideo(r);
+    for (const r of refs) {
+      if (r.video) prepareVideo(r);
+      void prepareAudio(r);
+    }
   }
   if (failed.length) setStatus(`Could not read ${failed.join(', ')}. Try exporting it as JPG, PNG or MP4.`, 'err');
+}
+
+/** Put media's sound on an audio track, one after another from `start`. Selects the last one. */
+export function placeAudio(mediaIds: string[], track: string, start: number, key: string | null = null) {
+  const k = key ?? `audio:${Date.now()}`;
+  let at = start, last: string | null = null;
+  try {
+    for (const media of mediaIds) {
+      last = actions.run<string>('audio.addClip', { track, start: at, media }, k);
+      const c = store.getState().project.comps.flatMap((x) => x.audio.flatMap((t) => t.clips)).find((x) => x.id === last)!;
+      at = c.start + c.length;
+    }
+  } catch (e) {
+    setStatus(errMsg(e), 'err');
+  }
+  if (!key) actions.endGesture();
+  if (last) store.setState({ audioClipId: last });
 }
 
 /** Drop sources onto a track as media clips, one after another from `start`. Selects the last one. */
@@ -348,9 +375,10 @@ export async function relink(media: MediaItem) {
   const [f] = await window.moshpit.openMedia(false);
   if (!f) return;
   try {
-    const nr = f.kind === 'video' ? registerVideo(f) : await registerMedia(f.bytes, f.name, 'file', f.path);
+    const nr = f.kind === 'video' ? registerVideo(f) : f.kind === 'audio' ? registerAudio(f) : await registerMedia(f.bytes, f.name, 'file', f.path);
     tryRun('media.relink', { media: media.id, item: { ...nr, id: media.id } });
     prepareVideo(nr);
+    void prepareAudio(nr);
   } catch (e) {
     setStatus(`Could not read ${f.name}: ${errMsg(e)}`, 'err');
   }
@@ -466,7 +494,7 @@ async function loadProject(path: string, text: string) {
   const missing: string[] = [];
   for (const m of p.media) {
     if (isAvailable(m)) continue;
-    if (m.video) {
+    if (m.video || m.audio) {
       let f: PickedFile | undefined;
       try {
         [f] = m.path ? await window.moshpit.readMedia([m.path]) : [];
@@ -476,6 +504,10 @@ async function loadProject(path: string, text: string) {
       if (f?.kind === 'video') {
         registerVideo(f);
         prepareVideo(m);
+        void prepareAudio(m);
+      } else if (f?.kind === 'audio') {
+        registerAudio(f);
+        void prepareAudio(m);
       } else missing.push(m.name);
       continue;
     }

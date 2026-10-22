@@ -1,0 +1,896 @@
+{
+ "base": [
+  {
+   "k": "mode",
+   "t": "select",
+   "d": "strips",
+   "o": [
+    "strips",
+    "blocks",
+    "collage",
+    "layer",
+    "luma key",
+    "single"
+   ]
+  },
+  {
+   "k": "count",
+   "t": "range",
+   "min": 2,
+   "max": 60,
+   "step": 1,
+   "d": 6
+  },
+  {
+   "k": "snap",
+   "t": "range",
+   "min": 2,
+   "max": 64,
+   "step": 1,
+   "d": 12
+  },
+  {
+   "k": "zoom",
+   "t": "range",
+   "min": 0,
+   "max": 4,
+   "step": 0.05,
+   "d": 1.2
+  },
+  {
+   "k": "rot",
+   "t": "range",
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "d": 0.3
+  },
+  {
+   "k": "dir",
+   "t": "select",
+   "d": "horizontal",
+   "o": [
+    "horizontal",
+    "vertical"
+   ]
+  },
+  {
+   "k": "op",
+   "t": "select",
+   "d": "difference",
+   "o": [
+    "difference",
+    "screen",
+    "multiply",
+    "exclusion",
+    "overlay",
+    "hard-light",
+    "lighter",
+    "hue",
+    "color-dodge"
+   ]
+  },
+  {
+   "k": "alpha",
+   "t": "range",
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "d": 0.7
+  },
+  {
+   "k": "a",
+   "t": "source",
+   "d": 0
+  },
+  {
+   "k": "b",
+   "t": "source",
+   "d": 1
+  },
+  {
+   "k": "thr",
+   "t": "range",
+   "min": 0,
+   "max": 255,
+   "step": 1,
+   "d": 120
+  },
+  {
+   "k": "inv",
+   "t": "check",
+   "d": false
+  }
+ ],
+ "effects": {
+  "cutout": {
+   "label": "Cut-out subject",
+   "params": [
+    {
+     "k": "key",
+     "t": "select",
+     "d": "background colour",
+     "o": [
+      "background colour",
+      "brights",
+      "darks",
+      "non-skin",
+      "dull colours"
+     ]
+    },
+    {
+     "k": "thr",
+     "t": "range",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "d": 60
+    },
+    {
+     "k": "keep",
+     "t": "select",
+     "d": "largest shape",
+     "o": [
+      "largest shape",
+      "largest 3",
+      "everything"
+     ]
+    },
+    {
+     "k": "holes",
+     "t": "check",
+     "d": true
+    },
+    {
+     "k": "block",
+     "t": "range",
+     "min": 1,
+     "max": 48,
+     "step": 1,
+     "d": 1
+    },
+    {
+     "k": "inv",
+     "t": "check",
+     "d": false
+    }
+   ]
+  },
+  "quad": {
+   "label": "Detail mosaic",
+   "params": [
+    {
+     "k": "min",
+     "t": "range",
+     "min": 1,
+     "max": 32,
+     "step": 1,
+     "d": 4
+    },
+    {
+     "k": "max",
+     "t": "range",
+     "min": 8,
+     "max": 160,
+     "step": 1,
+     "d": 48
+    },
+    {
+     "k": "detail",
+     "t": "range",
+     "min": 1,
+     "max": 80,
+     "step": 1,
+     "d": 14
+    },
+    {
+     "k": "keepFine",
+     "t": "check",
+     "d": true
+    },
+    {
+     "k": "maskOnly",
+     "t": "check",
+     "d": true
+    }
+   ]
+  },
+  "drag": {
+   "label": "Pixel drip",
+   "params": [
+    {
+     "k": "dir",
+     "t": "select",
+     "d": "down",
+     "o": [
+      "down",
+      "up",
+      "left",
+      "right",
+      "down + left",
+      "all four"
+     ]
+    },
+    {
+     "k": "from",
+     "t": "select",
+     "d": "cut-out edges",
+     "o": [
+      "cut-out edges",
+      "bright areas",
+      "dark areas"
+     ]
+    },
+    {
+     "k": "thr",
+     "t": "range",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "d": 140
+    },
+    {
+     "k": "length",
+     "t": "range",
+     "min": 4,
+     "max": 800,
+     "step": 1,
+     "d": 240
+    },
+    {
+     "k": "step",
+     "t": "range",
+     "min": 1,
+     "max": 64,
+     "step": 1,
+     "d": 14
+    },
+    {
+     "k": "chance",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.65
+    }
+   ]
+  },
+  "tracker": {
+   "label": "Tracking overlay",
+   "params": [
+    {
+     "k": "mode",
+     "t": "select",
+     "d": "mesh",
+     "o": [
+      "mesh",
+      "blobs",
+      "points + lines"
+     ]
+    },
+    {
+     "k": "region",
+     "t": "select",
+     "d": "whole frame",
+     "o": [
+      "whole frame",
+      "faces only",
+      "cut-out only"
+     ]
+    },
+    {
+     "k": "points",
+     "t": "range",
+     "min": 8,
+     "max": 300,
+     "step": 1,
+     "d": 90
+    },
+    {
+     "k": "link",
+     "t": "range",
+     "min": 20,
+     "max": 700,
+     "step": 1,
+     "d": 170
+    },
+    {
+     "k": "from",
+     "t": "select",
+     "d": "bright",
+     "o": [
+      "bright",
+      "dark",
+      "skin",
+      "colour",
+      "every colour",
+      "cut-out"
+     ]
+    },
+    {
+     "k": "target",
+     "t": "color",
+     "d": "#ff2a2a"
+    },
+    {
+     "k": "tol",
+     "t": "range",
+     "min": 2,
+     "max": 90,
+     "step": 1,
+     "d": 22
+    },
+    {
+     "k": "groups",
+     "t": "range",
+     "min": 2,
+     "max": 12,
+     "step": 1,
+     "d": 6
+    },
+    {
+     "k": "sat",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.3
+    },
+    {
+     "k": "minSize",
+     "t": "range",
+     "min": 1,
+     "max": 200,
+     "step": 1,
+     "d": 6
+    },
+    {
+     "k": "thr",
+     "t": "range",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "d": 175
+    },
+    {
+     "k": "count",
+     "t": "range",
+     "min": 1,
+     "max": 30,
+     "step": 1,
+     "d": 8
+    },
+    {
+     "k": "invert",
+     "t": "check",
+     "d": true
+    },
+    {
+     "k": "color",
+     "t": "select",
+     "d": "green",
+     "o": [
+      "green",
+      "cyan",
+      "red",
+      "white",
+      "black",
+      "magenta",
+      "blob colour"
+     ]
+    },
+    {
+     "k": "width",
+     "t": "range",
+     "min": 0.5,
+     "max": 6,
+     "step": 0.1,
+     "d": 1.5
+    },
+    {
+     "k": "labels",
+     "t": "check",
+     "d": true
+    }
+   ]
+  },
+  "labels": {
+   "label": "Type labels",
+   "params": [
+    {
+     "k": "text",
+     "t": "text",
+     "d": "Ears, Neck, Hands, Skin, Hair, Head, Legs"
+    },
+    {
+     "k": "count",
+     "t": "range",
+     "min": 1,
+     "max": 40,
+     "step": 1,
+     "d": 10
+    },
+    {
+     "k": "size",
+     "t": "range",
+     "min": 8,
+     "max": 160,
+     "step": 1,
+     "d": 22
+    },
+    {
+     "k": "font",
+     "t": "select",
+     "d": "grotesk",
+     "o": [
+      "grotesk",
+      "mono",
+      "serif"
+     ]
+    },
+    {
+     "k": "color",
+     "t": "select",
+     "d": "black",
+     "o": [
+      "green",
+      "cyan",
+      "red",
+      "white",
+      "black",
+      "magenta"
+     ]
+    },
+    {
+     "k": "rot",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.3
+    },
+    {
+     "k": "tag",
+     "t": "check",
+     "d": false
+    },
+    {
+     "k": "glow",
+     "t": "check",
+     "d": false
+    }
+   ]
+  },
+  "face": {
+   "label": "Face glitch",
+   "params": [
+    {
+     "k": "method",
+     "t": "select",
+     "d": "auto",
+     "o": [
+      "auto",
+      "skin tone"
+     ]
+    },
+    {
+     "k": "action",
+     "t": "select",
+     "d": "melt",
+     "o": [
+      "pixelate",
+      "melt",
+      "sort",
+      "swap",
+      "invert",
+      "ghost"
+     ]
+    },
+    {
+     "k": "size",
+     "t": "range",
+     "min": 2,
+     "max": 120,
+     "step": 1,
+     "d": 40
+    },
+    {
+     "k": "pad",
+     "t": "range",
+     "min": 0,
+     "max": 80,
+     "step": 1,
+     "d": 15
+    },
+    {
+     "k": "src",
+     "t": "source",
+     "d": 1
+    },
+    {
+     "k": "outline",
+     "t": "check",
+     "d": false
+    }
+   ]
+  },
+  "datamosh": {
+   "label": "Datamosh",
+   "params": [
+    {
+     "k": "block",
+     "t": "range",
+     "min": 4,
+     "max": 64,
+     "step": 1,
+     "d": 16
+    },
+    {
+     "k": "amount",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.4
+    },
+    {
+     "k": "drift",
+     "t": "range",
+     "min": 0,
+     "max": 40,
+     "step": 1,
+     "d": 7
+    },
+    {
+     "k": "frames",
+     "t": "range",
+     "min": 1,
+     "max": 14,
+     "step": 1,
+     "d": 6
+    },
+    {
+     "k": "swirl",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.35
+    },
+    {
+     "k": "motion",
+     "t": "source",
+     "d": -1
+    }
+   ]
+  },
+  "jpeg": {
+   "label": "JPEG corrupt",
+   "params": [
+    {
+     "k": "quality",
+     "t": "range",
+     "min": 0.05,
+     "max": 0.95,
+     "step": 0.01,
+     "d": 0.45
+    },
+    {
+     "k": "hits",
+     "t": "range",
+     "min": 1,
+     "max": 120,
+     "step": 1,
+     "d": 10
+    },
+    {
+     "k": "passes",
+     "t": "range",
+     "min": 1,
+     "max": 4,
+     "step": 1,
+     "d": 1
+    }
+   ]
+  },
+  "pixelsort": {
+   "label": "Pixel sort",
+   "params": [
+    {
+     "k": "dir",
+     "t": "select",
+     "d": "vertical",
+     "o": [
+      "vertical",
+      "horizontal"
+     ]
+    },
+    {
+     "k": "key",
+     "t": "select",
+     "d": "brightness",
+     "o": [
+      "brightness",
+      "hue",
+      "red",
+      "blue"
+     ]
+    },
+    {
+     "k": "lo",
+     "t": "range",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "d": 70
+    },
+    {
+     "k": "hi",
+     "t": "range",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "d": 205
+    },
+    {
+     "k": "chunk",
+     "t": "range",
+     "min": 0,
+     "max": 800,
+     "step": 1,
+     "d": 0
+    },
+    {
+     "k": "rev",
+     "t": "check",
+     "d": false
+    }
+   ]
+  },
+  "rgb": {
+   "label": "RGB split",
+   "params": [
+    {
+     "k": "rx",
+     "t": "range",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "d": 14
+    },
+    {
+     "k": "ry",
+     "t": "range",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "d": 0
+    },
+    {
+     "k": "bx",
+     "t": "range",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "d": -10
+    },
+    {
+     "k": "by",
+     "t": "range",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "d": 4
+    }
+   ]
+  },
+  "slices": {
+   "label": "Slice shift",
+   "params": [
+    {
+     "k": "mode",
+     "t": "select",
+     "d": "shift",
+     "o": [
+      "shift",
+      "rgb split",
+      "smear"
+     ]
+    },
+    {
+     "k": "prob",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.35
+    },
+    {
+     "k": "shift",
+     "t": "range",
+     "min": 0,
+     "max": 500,
+     "step": 1,
+     "d": 90
+    },
+    {
+     "k": "height",
+     "t": "range",
+     "min": 2,
+     "max": 160,
+     "step": 1,
+     "d": 26
+    }
+   ]
+  },
+  "mirror": {
+   "label": "Mirror / kaleido",
+   "params": [
+    {
+     "k": "mode",
+     "t": "select",
+     "d": "left → right",
+     "o": [
+      "left → right",
+      "right → left",
+      "top → bottom",
+      "bottom → top",
+      "quad",
+      "kaleido"
+     ]
+    },
+    {
+     "k": "seg",
+     "t": "range",
+     "min": 2,
+     "max": 16,
+     "step": 1,
+     "d": 6
+    },
+    {
+     "k": "rot",
+     "t": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "d": 0
+    },
+    {
+     "k": "zoom",
+     "t": "range",
+     "min": 0.4,
+     "max": 2.5,
+     "step": 0.01,
+     "d": 1
+    }
+   ]
+  },
+  "echo": {
+   "label": "Echo feedback",
+   "params": [
+    {
+     "k": "copies",
+     "t": "range",
+     "min": 1,
+     "max": 12,
+     "step": 1,
+     "d": 4
+    },
+    {
+     "k": "scale",
+     "t": "range",
+     "min": -12,
+     "max": 12,
+     "step": 0.1,
+     "d": 3
+    },
+    {
+     "k": "rot",
+     "t": "range",
+     "min": -12,
+     "max": 12,
+     "step": 0.1,
+     "d": 1.5
+    },
+    {
+     "k": "dx",
+     "t": "range",
+     "min": -80,
+     "max": 80,
+     "step": 1,
+     "d": 10
+    },
+    {
+     "k": "dy",
+     "t": "range",
+     "min": -80,
+     "max": 80,
+     "step": 1,
+     "d": 0
+    },
+    {
+     "k": "op",
+     "t": "select",
+     "d": "difference",
+     "o": [
+      "difference",
+      "screen",
+      "lighter",
+      "exclusion",
+      "hue",
+      "overlay",
+      "color-dodge"
+     ]
+    },
+    {
+     "k": "alpha",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.6
+    }
+   ]
+  },
+  "crush": {
+   "label": "Crush",
+   "params": [
+    {
+     "k": "block",
+     "t": "range",
+     "min": 1,
+     "max": 48,
+     "step": 1,
+     "d": 1
+    },
+    {
+     "k": "levels",
+     "t": "range",
+     "min": 2,
+     "max": 64,
+     "step": 1,
+     "d": 64
+    },
+    {
+     "k": "mono",
+     "t": "check",
+     "d": false
+    }
+   ]
+  },
+  "noise": {
+   "label": "Grain + scanlines",
+   "params": [
+    {
+     "k": "grain",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.12
+    },
+    {
+     "k": "scan",
+     "t": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "d": 0.25
+    },
+    {
+     "k": "spacing",
+     "t": "range",
+     "min": 2,
+     "max": 10,
+     "step": 1,
+     "d": 3
+    },
+    {
+     "k": "mono",
+     "t": "check",
+     "d": true
+    }
+   ]
+  }
+ }
+}

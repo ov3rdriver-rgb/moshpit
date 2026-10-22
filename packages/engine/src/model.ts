@@ -1,0 +1,112 @@
+import { BASE_PARAMS, type BaseParams } from './basemix';
+import { resolveParams } from './params';
+import { EFFECTS } from './registry';
+
+export type SeedMode = { kind: 'fixed' };
+
+export interface EffectInstance {
+  id: string;
+  type: string;
+  on: boolean;
+  params: Record<string, unknown>;
+  seedMode: SeedMode;
+  /** RNG key. Absent → id. Set to "<index>:<type>" for instances imported from the prototype. */
+  seedKey?: string;
+}
+
+export interface Clip {
+  base: BaseParams;
+  chain: EffectInstance[];
+}
+
+/** A single-clip still: what the prototype edits. Becomes a one-clip comp in the M1 project file. */
+export interface Still {
+  version: 1;
+  seed: number;
+  longSide: number;
+  aspect: string;
+  background: 'transparent' | 'white' | 'black' | string;
+  clip: Clip;
+}
+
+export interface PresetV1 {
+  app: 'moshpit';
+  v: 1;
+  seed?: number;
+  size?: number;
+  aspect?: string;
+  bg?: string;
+  base?: Record<string, unknown>;
+  stack: { type: string; on?: boolean; p?: Record<string, unknown> }[];
+}
+
+let uid = 0;
+export const newInstanceId = () => `fx${++uid}`;
+
+function legacyChain(stack: { type: string; on?: boolean; p?: Record<string, unknown> }[]): EffectInstance[] {
+  return stack
+    .filter((f) => EFFECTS[f.type])
+    .map((f, i) => ({
+      id: newInstanceId(),
+      type: f.type,
+      on: f.on !== false,
+      params: resolveParams(EFFECTS[f.type].params, f.p ?? {}),
+      seedMode: { kind: 'fixed' },
+      seedKey: `${i}:${f.type}`,
+    }));
+}
+
+export const defaultStill = (): Still => ({
+  version: 1, seed: 4417, longSide: 1024, aspect: 'first image', background: 'transparent',
+  clip: { base: resolveParams(BASE_PARAMS), chain: [] },
+});
+
+/** Import a prototype preset (`{app:'moshpit', v:1}`), matching the prototype's applyPreset. */
+export function importPresetV1(o: unknown): Still {
+  const p = o as PresetV1;
+  if (!p || typeof p !== 'object' || !Array.isArray(p.stack)) throw new Error('That file is not a Moshpit preset.');
+  const s = defaultStill();
+  s.clip = { base: resolveParams(BASE_PARAMS, p.base ?? {}), chain: legacyChain(p.stack) };
+  if (Number.isFinite(p.seed)) s.seed = p.seed!;
+  if ([512, 768, 1024, 1600, 2048].includes(p.size!)) s.longSide = p.size!;
+  if (typeof p.aspect === 'string') s.aspect = p.aspect;
+  if (['transparent', 'white', 'black'].includes(p.bg!)) s.background = p.bg!;
+  return s;
+}
+
+export function exportPresetV1(s: Still): PresetV1 {
+  return {
+    app: 'moshpit', v: 1, seed: s.seed, size: s.longSide, aspect: s.aspect, bg: s.background,
+    base: { ...s.clip.base }, stack: s.clip.chain.map((f) => ({ type: f.type, on: f.on, p: { ...f.params } })),
+  };
+}
+
+type RecipeDef = { bg: string; base: Record<string, unknown>; stack: [string, Record<string, unknown>][] };
+export const RECIPES: Record<string, RecipeDef> = {
+  'Mosaic drip portrait': { bg: 'white', base: { mode: 'single', a: 0 }, stack: [
+    ['cutout', {}], ['quad', { min: 3, max: 56, detail: 12 }], ['drag', { dir: 'down', length: 300, step: 16, chance: 0.7 }],
+    ['drag', { dir: 'left', length: 140, step: 10, chance: 0.35 }],
+    ['labels', { text: '@xxxx', count: 5, size: 24, color: 'red', rot: 0, tag: true, font: 'grotesk' }], ['noise', { grain: 0.08, scan: 0 }]] },
+  'Body-part collage': { bg: 'transparent', base: { mode: 'collage', count: 30, snap: 12, zoom: 1.4, rot: 0.3 }, stack: [
+    ['quad', { min: 6, max: 24, detail: 28, maskOnly: false, keepFine: true }], ['labels', { count: 16, size: 20, color: 'black', rot: 0.35, font: 'grotesk' }]] },
+  'Landmark mesh': { bg: 'black', base: { mode: 'single', a: 0 }, stack: [
+    ['crush', { mono: true }], ['tracker', { mode: 'mesh', points: 120, link: 160, color: 'green', width: 1.4 }], ['noise', { grain: 0.1, scan: 0.15 }]] },
+  'Blob tracker': { bg: 'black', base: { mode: 'layer', op: 'difference', alpha: 0.8 }, stack: [
+    ['crush', { mono: true, levels: 6 }], ['tracker', { mode: 'blobs', from: 'bright', thr: 150, count: 10, invert: true, color: 'white' }], ['rgb', { rx: 6, bx: -6, by: 0 }]] },
+  'Colour blob tracker': { bg: 'black', base: { mode: 'single', a: 2 }, stack: [
+    ['tracker', { mode: 'blobs', from: 'every colour', groups: 7, sat: 0.4, count: 14, minSize: 8, invert: false, color: 'blob colour', width: 2 }],
+    ['noise', { grain: 0.06, scan: 0.2 }]] },
+  'Classic mosh': { bg: 'transparent', base: { mode: 'strips', count: 6 }, stack: [
+    ['face', { action: 'melt' }], ['datamosh', {}], ['jpeg', {}], ['pixelsort', {}], ['rgb', {}], ['noise', {}]] },
+};
+
+/** Apply a recipe to a still: replaces background, base and chain, keeps seed/size/aspect. */
+export function applyRecipe(s: Still, name: string): Still {
+  const r = RECIPES[name];
+  if (!r) throw new Error(`Unknown recipe: ${name}`);
+  return {
+    ...s,
+    background: r.bg,
+    clip: { base: resolveParams(BASE_PARAMS, r.base), chain: legacyChain(r.stack.map(([type, p]) => ({ type, p }))) },
+  };
+}

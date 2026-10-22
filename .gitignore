@@ -1,0 +1,6 @@
+node_modules/
+dist/
+out/
+.vitest-attachments/
+test-results/
+*.log

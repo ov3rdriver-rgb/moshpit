@@ -1,0 +1,78 @@
+/** RGBA8, not premultiplied. Row-major, 4 bytes per pixel. */
+export interface Frame {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+export type Rng = () => number;
+
+/**
+ * The slice of the Canvas 2D API the engine draws with. The engine never touches
+ * DOM globals; a host (OffscreenCanvas in workers / Electron) supplies a Raster.
+ */
+export interface Ctx2D {
+  globalCompositeOperation: string;
+  globalAlpha: number;
+  fillStyle: string;
+  strokeStyle: string;
+  lineWidth: number;
+  lineCap: string;
+  font: string;
+  textBaseline: string;
+  textAlign: string;
+  shadowColor: string;
+  shadowBlur: number;
+  save(): void;
+  restore(): void;
+  translate(x: number, y: number): void;
+  rotate(a: number): void;
+  scale(x: number, y: number): void;
+  drawImage(img: Drawable, ...args: number[]): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+  strokeRect(x: number, y: number, w: number, h: number): void;
+  beginPath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  arc(x: number, y: number, r: number, a0: number, a1: number): void;
+  ellipse(x: number, y: number, rx: number, ry: number, rot: number, a0: number, a1: number): void;
+  clip(): void;
+  fill(): void;
+  stroke(): void;
+  measureText(t: string): { width: number };
+  fillText(t: string, x: number, y: number): void;
+}
+
+/** Opaque host image (canvas or decoded bitmap). */
+export interface Drawable {
+  readonly width: number;
+  readonly height: number;
+}
+export type Canvas = Drawable & { readonly __canvas?: true };
+
+export interface Raster {
+  canvas(w: number, h: number): Canvas;
+  ctx(c: Canvas): Ctx2D;
+  /** Same semantics as putImageData onto a fresh canvas. */
+  fromFrame(f: Frame): Canvas;
+  /** Same semantics as getImageData of the whole canvas. */
+  toFrame(c: Canvas): Frame;
+  encodeJpeg(c: Canvas, quality: number): Promise<Uint8Array | null>;
+  /** Rejects when the bytes can't be decoded. */
+  decodeImage(bytes: Uint8Array): Promise<Drawable>;
+}
+
+export interface Source {
+  frame: Frame;
+  canvas: Canvas;
+}
+
+export interface EffectContext {
+  rng: Rng;
+  /** longSide / 1024: scale for size params. */
+  k: number;
+  sources: Source[];
+  raster: Raster;
+  /** Short status text shown under the effect (e.g. "2 faces"). */
+  note(msg: string): void;
+}

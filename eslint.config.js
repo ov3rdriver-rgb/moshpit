@@ -1,0 +1,13 @@
+import tseslint from 'typescript-eslint';
+
+export default tseslint.config(
+  { ignores: ['prototype/**', '**/node_modules/**', '**/dist/**', 'packages/engine/test/goldens/**'] },
+  ...tseslint.configs.recommended,
+  {
+    files: ['packages/engine/src/**/*.ts'],
+    rules: {
+      'no-restricted-properties': ['error', { object: 'Math', property: 'random', message: 'Use ctx.rng; the engine must be deterministic.' }],
+      'no-restricted-globals': ['error', 'document', 'window', 'OffscreenCanvas', 'ImageData'],
+    },
+  },
+);

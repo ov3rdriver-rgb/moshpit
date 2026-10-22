@@ -1,0 +1,21 @@
+{
+  "name": "moshpit",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "goldens": "node tools/goldens/generate.mjs",
+    "bench": "pnpm --filter @moshpit/engine bench"
+  },
+  "devDependencies": {
+    "eslint": "^10.13.0",
+    "playwright": "^1.64.1",
+    "prettier": "^3.9.10",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.0"
+  }
+}

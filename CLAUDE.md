@@ -1,0 +1,56 @@
+# Moshpit
+
+Moshpit is a desktop glitch-art tool. It takes a set of images and videos and moshes them together through a stackable chain of effects: datamosh, pixel sort, JPEG corruption, cut-outs, detail mosaic, pixel drips, collage, tracking overlays, type, and more. It renders stills and video, places clips on a timeline, and drives any parameter with keyframes, LFOs, audio, MIDI or OSC.
+
+The owner is a music producer and visual artist. The tool is for making posters, album art, music visuals and live sets. Treat audio-reactivity and tempo sync as core features, not extras.
+
+## Read these first
+
+1. `docs/SPEC.md` describes what the product does: the effect catalogue, the timeline and automation models, the project file and export.
+2. `docs/ARCHITECTURE.md` describes how it is built: the stack, the process layout, the render engine, video I/O and performance.
+3. `docs/ROADMAP.md` lists the milestones with acceptance criteria. Work through them in order.
+4. `prototype/moshpit.html` is the working single-file browser prototype. It is the **reference behaviour** for every effect. Open it in Chrome to see what each effect should do. When the spec and the prototype disagree about how an effect looks, the prototype wins unless the spec explicitly says it is changing something.
+
+## Stack (decided; ask before changing)
+
+- Electron + TypeScript (strict) + Vite.
+- UI: React + Zustand.
+- Render engine: a framework-free TypeScript package (`packages/engine`) that runs in Web Workers and in a hidden Electron window for the CLI.
+- GPU: WebGL2 fragment shaders for per-pixel effects. Use CPU workers for effects that need sorting or connected components.
+- Video and audio I/O: a bundled ffmpeg, LGPL build, spawned from the main process and piping raw frames.
+- Faces: MediaPipe Tasks (Face Landmarker, Face Detector), running locally.
+- MIDI: Web MIDI. OSC: the `osc` package in the main process.
+
+## Repo layout (target)
+
+```
+apps/desktop/        Electron main + preload + React renderer
+packages/engine/     effects, pipeline, timeline evaluation, modulation (no DOM/React imports)
+packages/media/      ffmpeg wrappers: probe, decode, encode, audio analysis
+packages/cli/        `moshpit` command (render, batch, variations)
+prototype/           the original HTML prototype (read-only reference)
+docs/
+```
+
+## Engineering rules
+
+- **Effects are pure.** Signature: `(frame: Frame, params: Resolved<P>, ctx: EffectContext) => Frame | Promise<Frame>`. They have no UI imports and no globals. Any randomness comes from `ctx.rng`. An effect that needs earlier frames declares `temporal: true` and reads them from `ctx.history`.
+- **One schema per effect.** Each effect exports a param schema (number/enum/bool/colour/text/source, with min/max/step/default, plus `animatable` and `visibleWhen`). The UI, the project file, automation and the CLI are all generated from that schema. Extend the prototype's `R/S/C` param pattern; don't hand-build panels.
+- **Determinism.** The same project, seed and frame index must give the same pixels on every run and every machine. Seed every RNG from `(projectSeed, effectInstanceId, frameSeedIndex)`. Never call `Math.random()` inside the engine.
+- **Resolution independence.** Size params are authored at 1024px on the long side and scaled by `k = longSide / 1024`, as in the prototype. Previews at 1/2 or 1/4 resolution must look like the full render.
+- **Alpha everywhere.** Frames are premultiplied-free RGBA8. Every effect preserves alpha unless changing alpha is its job, as with Cut-out.
+- **Project files are versioned.** Every project and preset carries `version`. Add a migration whenever the schema changes, and never break old files.
+- **Tests.** Every effect gets a golden-image test: fixed input, fixed seed, compared against a stored PNG within a perceptual tolerance. While porting, generate the goldens by running the prototype headlessly with Playwright, so the port can be shown to match the prototype.
+- **Performance budgets** (ARCHITECTURE.md lists them). Measure before optimising, and keep a `bench` script per milestone.
+
+## How to work
+
+- Take one milestone at a time from `docs/ROADMAP.md`. At the end of each milestone the app runs, tests pass, the milestone's acceptance checklist is ticked in ROADMAP.md, and a short note goes in `docs/CHANGELOG.md`.
+- Do not build features from later milestones early. If something later forces a design decision now, record it in `docs/DECISIONS.md` and keep going.
+- Ask before changing the stack, adding a paid or GPL dependency, or changing the project file format in a way that breaks old files.
+- Commands (keep this section current as they are created):
+  - `pnpm test`: all workspace tests. Engine tests run in headless Chromium (Vitest browser mode), because the engine draws through OffscreenCanvas.
+  - `pnpm goldens`: re-render the golden PNGs and `schema.json` from `prototype/moshpit.html` with Playwright. Only re-run this when the prototype changes.
+  - `pnpm bench`: still-render timings against the ARCHITECTURE.md budgets.
+  - `pnpm typecheck`, `pnpm lint`, `pnpm format`.
+  - Still to come: `pnpm dev` and `pnpm build` (M1), `pnpm moshpit render <project> -o <out>` (M7).

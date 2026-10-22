@@ -1,0 +1,1110 @@
+{
+ "seed": 4417,
+ "longSide": 512,
+ "cases": [
+  {
+   "id": "fx-cutout",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "cutout",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-quad",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "quad",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-drag",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "drag",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-tracker",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-labels",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "labels",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-face",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-datamosh",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "datamosh",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-jpeg",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "jpeg",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-pixelsort",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "pixelsort",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-rgb",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "rgb",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-slices",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "slices",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-mirror",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "mirror",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-echo",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "echo",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-crush",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "crush",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "fx-noise",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "noise",
+      "on": true,
+      "p": {}
+     }
+    ]
+   }
+  },
+  {
+   "id": "base-strips",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "strips"
+    },
+    "stack": []
+   }
+  },
+  {
+   "id": "base-blocks",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "blocks"
+    },
+    "stack": []
+   }
+  },
+  {
+   "id": "base-collage",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "collage"
+    },
+    "stack": []
+   }
+  },
+  {
+   "id": "base-layer",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "layer"
+    },
+    "stack": []
+   }
+  },
+  {
+   "id": "base-luma-key",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "luma key"
+    },
+    "stack": []
+   }
+  },
+  {
+   "id": "base-single",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single"
+    },
+    "stack": []
+   }
+  },
+  {
+   "id": "x-cutout-drip",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "cutout",
+      "on": true,
+      "p": {}
+     },
+     {
+      "type": "drag",
+      "on": true,
+      "p": {
+       "dir": "all four"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-face-pixelate",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {
+       "action": "pixelate"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-face-sort",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {
+       "action": "sort"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-face-swap",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {
+       "action": "swap",
+       "outline": true
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-face-invert",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {
+       "action": "invert"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-face-ghost",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {
+       "action": "ghost"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-tracker-points",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {
+       "mode": "points + lines"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-tracker-blobs",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 2
+    },
+    "stack": [
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {
+       "mode": "blobs",
+       "from": "every colour",
+       "color": "blob colour"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-tracker-colour",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 1
+    },
+    "stack": [
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {
+       "mode": "blobs",
+       "from": "colour",
+       "target": "#ff45d6"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-mirror-kaleido",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "mirror",
+      "on": true,
+      "p": {
+       "mode": "kaleido",
+       "rot": 30
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-slices-rgb",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "slices",
+      "on": true,
+      "p": {
+       "mode": "rgb split"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-slices-smear",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "slices",
+      "on": true,
+      "p": {
+       "mode": "smear"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-sort-hue",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 1
+    },
+    "stack": [
+     {
+      "type": "pixelsort",
+      "on": true,
+      "p": {
+       "key": "hue",
+       "dir": "horizontal",
+       "chunk": 120,
+       "rev": true
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-crush",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "crush",
+      "on": true,
+      "p": {
+       "block": 8,
+       "levels": 5,
+       "mono": true
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-labels-glow",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "labels",
+      "on": true,
+      "p": {
+       "font": "mono",
+       "tag": true,
+       "glow": true,
+       "color": "magenta"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-jpeg-heavy",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "jpeg",
+      "on": true,
+      "p": {
+       "quality": 0.2,
+       "hits": 40,
+       "passes": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "x-datamosh-src",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "datamosh",
+      "on": true,
+      "p": {
+       "motion": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "recipe-mosaic-drip-portrait",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "white",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "cutout",
+      "on": true,
+      "p": {}
+     },
+     {
+      "type": "quad",
+      "on": true,
+      "p": {
+       "min": 3,
+       "max": 56,
+       "detail": 12
+      }
+     },
+     {
+      "type": "drag",
+      "on": true,
+      "p": {
+       "dir": "down",
+       "length": 300,
+       "step": 16,
+       "chance": 0.7
+      }
+     },
+     {
+      "type": "drag",
+      "on": true,
+      "p": {
+       "dir": "left",
+       "length": 140,
+       "step": 10,
+       "chance": 0.35
+      }
+     },
+     {
+      "type": "labels",
+      "on": true,
+      "p": {
+       "text": "@xxxx",
+       "count": 5,
+       "size": 24,
+       "color": "red",
+       "rot": 0,
+       "tag": true,
+       "font": "grotesk"
+      }
+     },
+     {
+      "type": "noise",
+      "on": true,
+      "p": {
+       "grain": 0.08,
+       "scan": 0
+      }
+     }
+    ]
+   },
+   "recipe": "Mosaic drip portrait"
+  },
+  {
+   "id": "recipe-body-part-collage",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "collage",
+     "count": 30,
+     "snap": 12,
+     "zoom": 1.4,
+     "rot": 0.3
+    },
+    "stack": [
+     {
+      "type": "quad",
+      "on": true,
+      "p": {
+       "min": 6,
+       "max": 24,
+       "detail": 28,
+       "maskOnly": false,
+       "keepFine": true
+      }
+     },
+     {
+      "type": "labels",
+      "on": true,
+      "p": {
+       "count": 16,
+       "size": 20,
+       "color": "black",
+       "rot": 0.35,
+       "font": "grotesk"
+      }
+     }
+    ]
+   },
+   "recipe": "Body-part collage"
+  },
+  {
+   "id": "recipe-landmark-mesh",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "black",
+    "base": {
+     "mode": "single",
+     "a": 0
+    },
+    "stack": [
+     {
+      "type": "crush",
+      "on": true,
+      "p": {
+       "mono": true
+      }
+     },
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {
+       "mode": "mesh",
+       "points": 120,
+       "link": 160,
+       "color": "green",
+       "width": 1.4
+      }
+     },
+     {
+      "type": "noise",
+      "on": true,
+      "p": {
+       "grain": 0.1,
+       "scan": 0.15
+      }
+     }
+    ]
+   },
+   "recipe": "Landmark mesh"
+  },
+  {
+   "id": "recipe-blob-tracker",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "black",
+    "base": {
+     "mode": "layer",
+     "op": "difference",
+     "alpha": 0.8
+    },
+    "stack": [
+     {
+      "type": "crush",
+      "on": true,
+      "p": {
+       "mono": true,
+       "levels": 6
+      }
+     },
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {
+       "mode": "blobs",
+       "from": "bright",
+       "thr": 150,
+       "count": 10,
+       "invert": true,
+       "color": "white"
+      }
+     },
+     {
+      "type": "rgb",
+      "on": true,
+      "p": {
+       "rx": 6,
+       "bx": -6,
+       "by": 0
+      }
+     }
+    ]
+   },
+   "recipe": "Blob tracker"
+  },
+  {
+   "id": "recipe-colour-blob-tracker",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "black",
+    "base": {
+     "mode": "single",
+     "a": 2
+    },
+    "stack": [
+     {
+      "type": "tracker",
+      "on": true,
+      "p": {
+       "mode": "blobs",
+       "from": "every colour",
+       "groups": 7,
+       "sat": 0.4,
+       "count": 14,
+       "minSize": 8,
+       "invert": false,
+       "color": "blob colour",
+       "width": 2
+      }
+     },
+     {
+      "type": "noise",
+      "on": true,
+      "p": {
+       "grain": 0.06,
+       "scan": 0.2
+      }
+     }
+    ]
+   },
+   "recipe": "Colour blob tracker"
+  },
+  {
+   "id": "recipe-classic-mosh",
+   "preset": {
+    "app": "moshpit",
+    "v": 1,
+    "seed": 4417,
+    "aspect": "first image",
+    "bg": "transparent",
+    "base": {
+     "mode": "strips",
+     "count": 6
+    },
+    "stack": [
+     {
+      "type": "face",
+      "on": true,
+      "p": {
+       "action": "melt"
+      }
+     },
+     {
+      "type": "datamosh",
+      "on": true,
+      "p": {}
+     },
+     {
+      "type": "jpeg",
+      "on": true,
+      "p": {}
+     },
+     {
+      "type": "pixelsort",
+      "on": true,
+      "p": {}
+     },
+     {
+      "type": "rgb",
+      "on": true,
+      "p": {}
+     },
+     {
+      "type": "noise",
+      "on": true,
+      "p": {}
+     }
+    ]
+   },
+   "recipe": "Classic mosh"
+  }
+ ]
+}

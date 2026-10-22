@@ -1,0 +1,54 @@
+# Moshpit roadmap
+
+Work the milestones in order. Each one ends with a running app, passing tests, the checklist below ticked, and an entry in `docs/CHANGELOG.md`.
+
+## M0: Engine port and parity harness
+- [x] Monorepo set up: pnpm workspaces, TypeScript strict, Vitest, ESLint, Prettier.
+- [x] Playwright script that loads `prototype/moshpit.html`, injects fixed test images, sets each effect alone with default params and seed 4417, and saves golden PNGs to `packages/engine/test/goldens/`.
+- [x] Every effect and base-mix mode ported to `packages/engine` behind the `defineEffect` schema. Pure CPU for now.
+- [x] Golden tests pass within tolerance (pixel-mean-delta < 1.5 and SSIM > 0.97). Any intentional deviation is listed in DECISIONS.md.
+- [x] The prototype's recipes and preset JSON (v1) load into the engine model.
+
+## M1: Desktop app with stills parity
+- [ ] Electron shell with the prototype's UI rebuilt in React: sources, base mix, chain, monitor, seed, variations, resample (add / replace all / replace #1), recipes, presets, background, aspect, long side.
+- [ ] UI panels generated from the effect schemas.
+- [ ] Rendering runs in a worker pool, and the UI never blocks.
+- [ ] Native open and save of `.mosh` projects. PNG export up to 8K with alpha.
+- [ ] Undo and redo for every edit.
+- [ ] Packaged builds for macOS (arm64 and x64) and Windows x64.
+
+## M2: Video in, video out
+- [ ] Bundled LGPL ffmpeg. Video import with probe, thumbnails and an optional proxy transcode.
+- [ ] Single-comp playback of one video clip through the chain, with transport, scrubbing, loop region and proxy resolution.
+- [ ] Seed modes per effect instance (fixed, every frame, every N frames).
+- [ ] Export: PNG sequence, ProRes 4444, H.264, VP9 with alpha, GIF. Background export queue with progress and cancel.
+- [ ] Audio passthrough on export.
+
+## M3: Timeline
+- [ ] Tracks and clips: move, trim, split, slip; track blend, opacity, mute and solo.
+- [ ] Multi-source clips: the base mix works with video sources, each with its own in-point.
+- [ ] Nested comps as sources. Resample a frame or range into a new media item.
+- [ ] Snapping to frames and markers. Tempo map set manually (BPM and offset) with bar and beat snapping.
+
+## M4: Automation
+- [ ] Keyframes on any animatable param (linear, hold, bezier, ease presets), with a curve editor.
+- [ ] Modulators: LFO (Hz or tempo-synced), random, offline audio analysis (RMS, bands, onsets, envelope follower), with a mod matrix view.
+- [ ] Seed modes: every beat or bar, and on trigger.
+- [ ] Temporal effects: datamosh "simulated" with optical flow and previous-frame feedback; echo frame-buffer feedback; tracker persistent IDs and trails.
+- [ ] Triggers can reseed, toggle an effect, load a recipe or resample.
+
+## M5: GPU and performance
+- [ ] WebGL2 path for the GPU-suitable effects in the ARCHITECTURE.md split. Frames stay on the GPU between GPU effects.
+- [ ] Per-stage frame cache, plus a bench script reporting fps against the budgets in ARCHITECTURE.md.
+- [ ] Budgets met, or the gaps documented with profiles.
+
+## M6: Vision upgrades
+- [ ] MediaPipe Face Landmarker (478-point mesh) as a tracker mesh source and as a face-glitch region.
+- [ ] Segmentation model as a cut-out key mode, with temporal matte smoothing.
+- [ ] Codec datamosh clip operation through ffmpeg (I-frame removal and splice), reproducible from its params.
+
+## M7: Automation surfaces and performance mode
+- [ ] CLI: `render`, `batch` (recipe × folder × N variations), `variations`, and watch-folder mode.
+- [ ] MIDI-learn on any control. OSC input mapping. WebSocket JSON-RPC control API (`setParam`, `trigger`, `loadRecipe`, `render`).
+- [ ] Performance mode: fullscreen output window, live camera and capture input, live audio analysis, recipe switching on triggers.
+- [ ] Later: Syphon and Spout output, and new effects from SPEC.md section 3 (slit-scan, motion-vector visualiser, stutter, flow sort).

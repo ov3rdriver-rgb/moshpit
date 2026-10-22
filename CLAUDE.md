@@ -27,6 +27,7 @@ The owner is a music producer and visual artist. The tool is for making posters,
 apps/desktop/        Electron main + preload + React renderer
 packages/engine/     effects, pipeline, timeline evaluation, modulation (no DOM/React imports)
 packages/media/      ffmpeg wrappers: probe, decode, encode, audio analysis
+packages/project/    project model, .mosh format + migrations, the command layer, tempo/snapping
 packages/cli/        `moshpit` command (render, batch, variations)
 prototype/           the original HTML prototype (read-only reference)
 docs/
@@ -56,6 +57,6 @@ docs/
   - `pnpm dev`: run the desktop app with hot reload. `pnpm build`: build it into `apps/desktop/out`.
   - `pnpm dist`: package installers for the current OS into `apps/desktop/release/`. macOS builds come from `.github/workflows/desktop.yml`.
   - `pnpm ffmpeg`: fetch (Windows) or build (macOS) the bundled LGPL ffmpeg into `apps/desktop/resources/ffmpeg/`. Needed before `dev`, tests and `dist`.
-  - `pnpm e2e`: build, then drive the app with Playwright: the stills smoke test (render, undo, 8K export, save, reopen) and the video test (import, scrub, play, seed modes, every export format). Set `MOSHPIT_EXE` to test a packaged build.
+  - `pnpm e2e`: build, then drive the app with Playwright: the stills smoke test (render, undo, 8K export, save, reopen), the video test (import, scrub, play, seed modes, every export format) and the timeline test (tracks, move/trim/slip/split, snapping, nested comps, range resample). Set `MOSHPIT_EXE` to test a packaged build.
   - `pnpm bench:video`: playback fps and final-render speed against the ARCHITECTURE.md video budgets.
   - Still to come: `pnpm moshpit render <project> -o <out>` (M7).

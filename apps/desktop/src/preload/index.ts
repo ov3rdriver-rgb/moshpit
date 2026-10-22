@@ -31,6 +31,7 @@ const api: MoshpitApi = {
     (globalThis as unknown as { postMessage(m: unknown, origin: string, t: unknown[]): void }).postMessage({ moshpitStream: id }, '*', [port2]);
   },
   pickExportPath: (name, ext) => ipcRenderer.invoke('export:pick', name, ext),
+  resamplePath: (name) => ipcRenderer.invoke('resample:path', name),
   exportStart: (id, o) => ipcRenderer.invoke('export:start', id, o),
   exportFrame: (id, rgba) => ipcRenderer.invoke('export:frame', id, rgba),
   exportEnd: (id) => ipcRenderer.invoke('export:end', id),

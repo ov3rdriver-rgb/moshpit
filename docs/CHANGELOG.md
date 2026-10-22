@@ -32,3 +32,18 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Fixed: leftover prototype HTML in `styles.css` was swallowing the app's full-height rule, and Space on a focused button toggled playback twice.
 - Bench (`pnpm bench:video`, this laptop, CPU path): 1/2 preview at about 29 fps for both a light chain (budget 30) and the default chain (budget 12). A final 1600px H.264 render of the default chain took 1.94× real time (budget ≤ 2×).
 - Tests: engine 70, media 11, desktop 22, plus `pnpm e2e` (stills smoke test and video: import, scrub, play, seed modes, every export format probed). Everything passes in dev and against the packaged Windows build. macOS video is unverified until CI runs.
+
+## M3: Timeline (2026-10-22)
+- **Command layer:** a new `packages/project` package holds the project model, the `.mosh` v3 format (migrating v1 and v2 files), tempo and snapping maths, and 35 named commands with typed argument schemas (comps, tracks, clips, sources, effects, params, recipes, presets, tempo, markers). The app's undo history wraps it, and it's ready for the CLI, JSON-RPC and MCP adapters in M7.
+- **Engine:** `renderComp` composites tracks (blend, opacity, mute, solo), renders nested comps recursively, and runs a comp's final chain. `framesNeeded` lists the video frames a render will need, so the host can decode them first. Six new tests, including a one-clip comp matching the M2 still render pixel for pixel.
+- **Timeline UI:**
+  - A ruler with bars or beats, markers (M) and the loop region.
+  - Tracks with name, blend, opacity, mute/solo and reorder.
+  - Clips you drag to move (also between tracks), trim from either edge, slip (Alt-drag), split (Ctrl/Cmd+K) and delete.
+  - Snapping to frames, beats or bars (N). Tempo set by BPM, offset and time signature, with tap tempo.
+  - Comp switcher with new and duplicate.
+- **Rack:** Clip and Comp tabs. Clips can hold several videos and comps as sources, each with its own in-point. The Comp tab has settings and a final chain.
+- **Resample range:** the loop becomes a new ProRes 4444 video source, recorded so it can be remade and copied next to the project on save.
+- **Playback and export** now render whole comps. Each distinct use of a video gets its own buffered stream.
+- **Tests:** engine 76, media 11, project 14, desktop 9. `pnpm e2e` now runs the stills, video and timeline suites (build two tracks, trim, move onto a beat, slip, undo/redo, split, blend, marker, nested comp, range resample, export and check the frame count, save, reopen). All of them pass in dev and against the packaged Windows build.
+- **Bench** (`pnpm bench:video`): 1/2 preview about 30 fps on a light chain (budget 30) and about 28 fps on the default chain (budget 12). A final 1600px H.264 render took 1.87× real time. These numbers are for one video stream; multi-track playback hasn't been benched yet.

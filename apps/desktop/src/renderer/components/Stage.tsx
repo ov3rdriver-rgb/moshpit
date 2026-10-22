@@ -1,33 +1,97 @@
 import { useEffect, useRef, useState } from 'react';
-import { actions, store, useApp } from '../store';
-import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus } from '../controller';
+import { currentComp, store, useApp } from '../store';
+import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryRun } from '../controller';
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
+import { Timeline } from './Timeline';
 import { Transport } from './Transport';
+
+/** Monitor view: zoom and pan are view-only (not saved, not undone). */
+const MIN_VIEW = 0.1, MAX_VIEW = 32;
 
 function Monitor() {
   const picking = useApp((s) => s.picking);
+  const view = useApp((s) => s.view);
+  const ref = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+
+  useEffect(() => {
+    const el = ref.current!;
+    // Wheel zooms around the cursor; it can't be a passive listener because the page must not scroll.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect(), v = store.getState().view;
+      const px = e.clientX - r.left - r.width / 2, py = e.clientY - r.top - r.height / 2;
+      const z = Math.min(MAX_VIEW, Math.max(MIN_VIEW, v.z * Math.pow(1.0015, -e.deltaY)));
+      // Keep the image point under the cursor fixed: p = t + z·q  ⇒  t' = p − (p − t)·z'/z.
+      store.setState({ view: { z, x: px - ((px - v.x) * z) / v.z, y: py - ((py - v.y) * z) / v.z } });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   return (
-    <div className="mon">
-      <canvas
-        id="out"
-        ref={attachMonitor}
-        width={16}
-        height={16}
-        className={picking ? 'picking' : ''}
-        onClick={(e) => {
-          if (!picking) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          const hex = pickColour((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-          store.setState({ picking: null });
-          if (hex) {
-            actions.setParam(picking.scope, picking.key, hex);
-            actions.endGesture();
-            setStatus('Tracking ' + hex.toUpperCase());
-          }
-        }}
-      />
+    <div
+      className={'mon' + (pan.current ? ' panning' : '')}
+      ref={ref}
+      onMouseDown={(e) => {
+        // Middle button: pan (and stop Windows' autoscroll).
+        if (e.button !== 1) return;
+        e.preventDefault();
+        if (e.detail >= 2) {
+          store.setState({ view: { z: 1, x: 0, y: 0 } });
+          return;
+        }
+        const v = store.getState().view;
+        pan.current = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
+        const move = (m: MouseEvent) => {
+          const p = pan.current!;
+          store.setState({ view: { ...store.getState().view, x: p.vx + m.clientX - p.x, y: p.vy + m.clientY - p.y } });
+        };
+        const up = () => {
+          pan.current = null;
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', up);
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+      }}
+      onAuxClick={(e) => e.button === 1 && e.preventDefault()}
+    >
+      <div className="view" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
+        <canvas
+          id="out"
+          ref={attachMonitor}
+          width={16}
+          height={16}
+          className={(picking ? 'picking' : '') + (view.z >= 2 ? ' pixelated' : '')}
+          onClick={(e) => {
+            if (!picking) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const hex = pickColour((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+            store.setState({ picking: null });
+            if (hex) {
+              tryRun('param.set', { effect: picking.effect, key: picking.key, value: hex });
+              setStatus('Tracking ' + hex.toUpperCase());
+            }
+          }}
+        />
+      </div>
     </div>
+  );
+}
+
+/** Zoom readout with a reset, in the status bar. */
+function ViewBadge() {
+  const view = useApp((s) => s.view);
+  const moved = view.z !== 1 || view.x !== 0 || view.y !== 0;
+  return (
+    <button
+      type="button" className="viewbadge" id="viewZoom" title="Monitor zoom: scroll to zoom, middle-drag to pan, double middle-click or click here to fit"
+      disabled={!moved} onClick={() => store.setState({ view: { z: 1, x: 0, y: 0 } })}
+    >
+      {Math.round(view.z * 100)}%{moved ? ' · fit' : ''}
+    </button>
   );
 }
 
@@ -62,7 +126,7 @@ function Tile({ seed, roll }: { seed: number; roll: number }) {
       type="button"
       className="vtile"
       onClick={() => {
-        actions.setSeed(seed);
+        tryRun('comp.set', { comp: currentComp(store.getState()).id, seed });
         store.setState({ variations: false });
       }}
     >
@@ -146,9 +210,12 @@ export function Stage() {
         <span id="status" className={status.kind}>
           {status.text}
         </span>
-        <span id="dims">{dims}</span>
+        <span id="dims">
+          {dims} <ViewBadge />
+        </span>
       </div>
       <Transport />
+      <Timeline />
       <Jobs />
       {variations && <Variations />}
     </div>

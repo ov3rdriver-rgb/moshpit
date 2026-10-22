@@ -1,0 +1,364 @@
+// The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
+import { TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
+import { barBeat, gridLines, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
+import { useRef, useState } from 'react';
+import { setStatus, tryRun } from '../controller';
+import { seek } from '../player';
+import { actions, currentComp, store, useApp } from '../store';
+
+const HEAD = 168; // track header width
+const EDGE = 6; // px of a clip edge that trims
+
+/** Snap a frame with the current settings, ignoring the dragged clip's own edges. */
+function snapFrame(frame: number, ignore: string | null) {
+  const s = store.getState(), comp = currentComp(s);
+  const edges = comp.tracks.flatMap((t) => t.clips.filter((c) => c.id !== ignore).flatMap((c) => [c.start, c.start + c.length]));
+  return snap(frame, { mode: s.snap, comp, tempo: s.project.tempo, markers: s.project.markers, playhead: s.frame, edges, tolerance: 8 / s.zoom });
+}
+
+function sourceLabel(p: Project, clip: Clip) {
+  const s = clip.sources[0];
+  if (!s) return 'empty';
+  const name = 'media' in s ? p.media.find((m) => m.id === s.media)?.name : `▣ ${p.comps.find((c) => c.id === s.comp)?.name}`;
+  return (name ?? '?') + (clip.sources.length > 1 ? ` +${clip.sources.length - 1}` : '');
+}
+
+type Drag = { kind: 'move' | 'start' | 'end' | 'slip'; clip: Clip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
+
+function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef: React.RefObject<HTMLDivElement | null> }) {
+  const zoom = useApp((s) => s.zoom);
+  const selected = useApp((s) => s.clipId === clip.id);
+  const project = useApp((s) => s.project);
+  const strips = useApp((s) => s.strips);
+  const drag = useRef<Drag | null>(null);
+  const first = clip.sources[0];
+  const vid = first && 'media' in first ? project.media.find((m) => m.id === first.media) : undefined;
+  const strip = vid?.video ? strips[vid.hash] : undefined;
+  return (
+    <div
+      className={'clip' + (selected ? ' sel' : '')}
+      data-clip={clip.id}
+      style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
+      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}`}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        actions.selectClip(clip.id);
+        const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
+        const kind = e.altKey ? 'slip' : x < EDGE ? 'start' : x > r.width - EDGE ? 'end' : 'move';
+        const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>('[data-track]') ?? [])].map((el) => {
+          const b = el.getBoundingClientRect();
+          return { id: el.dataset.track!, top: b.top, bottom: b.bottom };
+        });
+        drag.current = { kind, clip, base: store.getState().project, x0: e.clientX, rows };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const df = (e.clientX - d.x0) / store.getState().zoom, c = d.clip;
+        try {
+          if (d.kind === 'move') {
+            // Snap whichever edge lands nearer a target.
+            const raw = Math.max(0, c.start + df), a = snapFrame(raw, c.id), b = snapFrame(raw + c.length, c.id) - c.length;
+            const start = Math.max(0, Math.abs(a - raw) <= Math.abs(b - raw) ? a : b);
+            const row = d.rows.find((rw) => e.clientY >= rw.top && e.clientY < rw.bottom);
+            actions.runFrom(d.base, 'clip.move', { clip: c.id, start: Math.round(start), ...(row && row.id !== track.id ? { track: row.id } : {}) });
+          } else if (d.kind === 'start') {
+            actions.runFrom(d.base, 'clip.trim', { clip: c.id, edge: 'start', frame: Math.max(0, snapFrame(c.start + df, c.id)) });
+          } else if (d.kind === 'end') {
+            actions.runFrom(d.base, 'clip.trim', { clip: c.id, edge: 'end', frame: Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id)) });
+          } else {
+            actions.runFrom(d.base, 'clip.slip', { clip: c.id, delta: -Math.round(df) });
+          }
+        } catch (err) {
+          setStatus(err instanceof Error ? err.message : String(err), 'err');
+        }
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+      }}
+    >
+      <span>{sourceLabel(project, clip)}</span>
+    </div>
+  );
+}
+
+function TrackRow({ track, index, count, rowsRef }: { track: Track; index: number; count: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
+  const zoom = useApp((s) => s.zoom);
+  const frames = useApp((s) => currentComp(s).frames);
+  return (
+    <div className={'trow' + (track.mute ? ' muted' : '')}>
+      <div className="thead" style={{ width: HEAD }}>
+        <input
+          className="tname" aria-label="Track name" value={track.name}
+          onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
+          onBlur={() => actions.endGesture()}
+        />
+        <div className="tctl">
+          <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute" onClick={() => tryRun('track.set', { track: track.id, mute: !track.mute })}>M</button>
+          <button type="button" className={'tb' + (track.solo ? ' on' : '')} aria-pressed={track.solo} title="Solo" onClick={() => tryRun('track.set', { track: track.id, solo: !track.solo })}>S</button>
+          <select aria-label="Track blend" value={track.blend} onChange={(e) => tryRun('track.set', { track: track.id, blend: e.target.value })}>
+            {TRACK_BLENDS.map((b) => <option key={b}>{b}</option>)}
+          </select>
+          <input
+            type="range" aria-label="Track opacity" min={0} max={1} step={0.01} value={track.opacity}
+            onChange={(e) => tryRun('track.set', { track: track.id, opacity: +e.target.value }, `topac:${track.id}`)}
+            onPointerUp={() => actions.endGesture()}
+          />
+          <button type="button" className="tb" title="Move up" disabled={index === 0} onClick={() => tryRun('track.move', { track: track.id, delta: -1 })}>↑</button>
+          <button type="button" className="tb" title="Move down" disabled={index === count - 1} onClick={() => tryRun('track.move', { track: track.id, delta: 1 })}>↓</button>
+          <button type="button" className="tb" title="Delete track" disabled={count <= 1} onClick={() => tryRun('track.remove', { track: track.id })}>✕</button>
+        </div>
+      </div>
+      <div
+        className="lane" data-track={track.id} style={{ width: frames * zoom }}
+        onPointerDown={(e) => {
+          // Clicking empty lane: deselect and move the playhead.
+          actions.selectClip(null);
+          const r = e.currentTarget.getBoundingClientRect();
+          seek((e.clientX - r.left) / store.getState().zoom);
+        }}
+      >
+        {track.clips.map((c) => <ClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} />)}
+      </div>
+    </div>
+  );
+}
+
+function Ruler({ comp }: { comp: Comp }) {
+  const zoom = useApp((s) => s.zoom);
+  const tempo = useApp((s) => s.project.tempo);
+  const markers = useApp((s) => s.project.markers);
+  const loop = useApp((s) => s.loop);
+  const unit = framesPerBeatPx(tempo.bpm, comp.fps, zoom) >= 14 ? 'beat' : 'bar';
+  const lines = gridLines(tempo, comp.fps, 0, comp.frames, unit);
+  const at = (el: HTMLElement, x: number) => (x - el.getBoundingClientRect().left) / store.getState().zoom;
+  return (
+    <div className="trow ruler-row">
+      <div className="thead" style={{ width: HEAD }}>
+        <span className="aux">{unit === 'beat' ? 'beats' : 'bars'}</span>
+      </div>
+      <div
+        className="ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={comp.frames - 1} tabIndex={0}
+        style={{ width: comp.frames * zoom }}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          seek(at(e.currentTarget, e.clientX));
+        }}
+        onPointerMove={(e) => { if (e.buttons & 1) seek(at(e.currentTarget, e.clientX)); }}
+      >
+        {loop && <LoopRegion loop={loop} zoom={zoom} frames={comp.frames} />}
+        {lines.map((l) => {
+          const bar = l.beat % tempo.beatsPerBar === 0;
+          return (
+            <div key={l.frame} className={'tick' + (bar ? ' bar' : '')} style={{ left: l.frame * zoom }}>
+              {bar && <span>{barBeat(tempo, comp.fps, l.frame).split('.')[0]}</span>}
+            </div>
+          );
+        })}
+        {markers.map((m) => (
+          <div
+            key={m.id} className="marker" style={{ left: m.frame * zoom }} title={`${m.name} (double-click to remove)`}
+            onPointerDown={(e) => { e.stopPropagation(); seek(m.frame); }}
+            onDoubleClick={() => tryRun('marker.remove', { marker: m.id })}
+          >
+            <span>{m.name}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The loop region on the ruler: drag either edge to set in/out, or the middle to move it. Edges snap like clips do.
+ */
+function LoopRegion({ loop, zoom, frames }: { loop: { in: number; out: number }; zoom: number; frames: number }) {
+  const start = (e: React.PointerEvent, part: 'in' | 'out' | 'move') => {
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, l0 = { ...loop }, len = l0.out - l0.in;
+    const move = (m: PointerEvent) => {
+      const df = (m.clientX - x0) / store.getState().zoom;
+      if (part === 'in') store.setState({ loop: { in: Math.max(0, Math.min(l0.out - 1, snapFrame(l0.in + df, null))), out: l0.out } });
+      else if (part === 'out') store.setState({ loop: { in: l0.in, out: Math.min(frames, Math.max(l0.in + 1, snapFrame(l0.out + df, null))) } });
+      else {
+        const a = Math.max(0, Math.min(frames - len, snapFrame(l0.in + df, null)));
+        store.setState({ loop: { in: a, out: a + len } });
+      }
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+  return (
+    <div className="loop" style={{ left: loop.in * zoom, width: (loop.out - loop.in) * zoom }} onPointerDown={(e) => start(e, 'move')} title="Drag to move the loop">
+      <div className="lh in" aria-label="Loop start" onPointerDown={(e) => start(e, 'in')} title="Drag the loop start" />
+      <div className="lh out" aria-label="Loop end" onPointerDown={(e) => start(e, 'out')} title="Drag the loop end" />
+    </div>
+  );
+}
+
+const framesPerBeatPx = (bpm: number, fps: number, zoom: number) => ((fps * 60) / bpm) * zoom;
+
+/** Split the selected clip (or the top clip) at the playhead. */
+export function splitAtPlayhead() {
+  const s = store.getState(), comp = currentComp(s);
+  const clip =
+    comp.tracks.flatMap((t) => t.clips).find((c) => c.id === s.clipId && s.frame > c.start && s.frame < c.start + c.length) ??
+    comp.tracks.map((t) => t.clips.find((c) => s.frame > c.start && s.frame < c.start + c.length)).find(Boolean);
+  if (!clip) return setStatus('Put the playhead inside a clip to split it.', 'err');
+  const id = tryRun<string>('clip.split', { clip: clip.id, frame: s.frame });
+  if (id) actions.selectClip(id);
+}
+
+export function addMarker() {
+  const s = store.getState();
+  tryRun('marker.add', { frame: s.frame });
+}
+
+export function deleteSelectedClip() {
+  const id = store.getState().clipId;
+  if (id) { tryRun('clip.remove', { clip: id }); actions.selectClip(null); }
+}
+
+function TempoControls() {
+  const tempo = useApp((s) => s.project.tempo);
+  const [taps, setTaps] = useState<number[]>([]);
+  return (
+    <div className="ctl">
+      <label htmlFor="bpm">bpm</label>
+      <input
+        id="bpm" type="number" min={20} max={400} step={0.1} key={`b${tempo.bpm}`} defaultValue={tempo.bpm}
+        onBlur={(e) => { const v = +e.target.value; if (v >= 20 && v <= 400 && v !== tempo.bpm) tryRun('tempo.set', { bpm: v }); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      />
+      <button
+        type="button" className="btn mini" title="Tap the beat"
+        onClick={() => {
+          const now = performance.now(), t = [...taps.filter((x) => now - x < 3000), now];
+          setTaps(t);
+          const bpm = tapTempo(t);
+          if (bpm) tryRun('tempo.set', { bpm: Math.min(400, Math.max(20, bpm)) }, 'tap');
+        }}
+      >
+        Tap
+      </button>
+      <label htmlFor="offset">offset</label>
+      <input
+        id="offset" type="number" min={0} step={0.01} key={`o${tempo.offset}`} defaultValue={tempo.offset}
+        onBlur={(e) => { const v = +e.target.value; if (v >= 0 && v !== tempo.offset) tryRun('tempo.set', { offset: v }); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      />
+      <select aria-label="Beats per bar" value={tempo.beatsPerBar} onChange={(e) => tryRun('tempo.set', { beatsPerBar: +e.target.value })}>
+        {[2, 3, 4, 5, 6, 7, 8].map((b) => <option key={b} value={b}>{b}/4</option>)}
+      </select>
+    </div>
+  );
+}
+
+function CompBar() {
+  const comps = useApp((s) => s.project.comps);
+  const comp = useApp(currentComp);
+  const snapMode = useApp((s) => s.snap);
+  const zoom = useApp((s) => s.zoom);
+  return (
+    <div className="tlbar">
+      <div className="ctl">
+        <label htmlFor="comp">comp</label>
+        <select id="comp" value={comp.id} onChange={(e) => actions.selectComp(e.target.value)}>
+          {comps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <button type="button" className="btn mini" onClick={() => { const id = tryRun<string>('comp.add', {}); if (id) actions.selectComp(id); }}>New</button>
+        <button type="button" className="btn mini" onClick={() => { const id = tryRun<string>('comp.duplicate', { comp: comp.id }); if (id) actions.selectComp(id); }}>Duplicate</button>
+      </div>
+      <div className="ctl">
+        <label htmlFor="fps">fps</label>
+        <select id="fps" value={comp.fps} onChange={(e) => tryRun('comp.set', { comp: comp.id, fps: +e.target.value })}>
+          {[12, 15, 24, 25, 30, 48, 50, 60].map((f) => <option key={f}>{f}</option>)}
+          {![12, 15, 24, 25, 30, 48, 50, 60].includes(comp.fps) && <option value={comp.fps}>{comp.fps.toFixed(3)}</option>}
+        </select>
+        <label htmlFor="frames">frames</label>
+        <input
+          id="frames" type="number" min={1} max={100000} key={comp.frames} defaultValue={comp.frames}
+          onBlur={(e) => { const v = Math.max(1, Math.min(100000, Math.floor(+e.target.value) || 1)); if (v !== comp.frames) tryRun('comp.set', { comp: comp.id, frames: v }); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        />
+      </div>
+      <TempoControls />
+      <div className="ctl">
+        <label htmlFor="snap">snap</label>
+        <select id="snap" value={snapMode} onChange={(e) => store.setState({ snap: e.target.value as SnapMode })}>
+          {(['off', 'frames', 'beats', 'bars'] as const).map((m) => <option key={m}>{m}</option>)}
+        </select>
+        <button type="button" className="btn mini" title="Split at playhead (Ctrl/Cmd+K)" onClick={splitAtPlayhead}>Split</button>
+        <button type="button" className="btn mini" title="Marker at playhead (M)" onClick={addMarker}>Marker</button>
+        <button type="button" className="btn mini" onClick={() => tryRun('track.add', { comp: comp.id })}>+ Track</button>
+        <input
+          type="range" aria-label="Zoom" title="Zoom (Ctrl+scroll over the timeline)" min={-6} max={5} step={0.05} value={Math.log2(zoom)}
+          onChange={(e) => setZoom(2 ** +e.target.value)}
+        />
+        <button type="button" className="btn mini" title="Fit the comp in view" onClick={fitZoom}>Fit</button>
+      </div>
+    </div>
+  );
+}
+
+const MIN_ZOOM = 2 ** -6, MAX_ZOOM = 32;
+let scroller: HTMLDivElement | null = null;
+
+/** Set the zoom (pixels per frame), keeping the frame under `anchorX` (px from the lane start in view) in place. */
+function setZoom(z: number, anchorX?: number) {
+  const old = store.getState().zoom, zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+  const el = scroller;
+  const ax = anchorX ?? (el ? el.clientWidth - HEAD : 0) / 2;
+  const frameAt = el ? (el.scrollLeft + ax) / old : 0;
+  store.setState({ zoom });
+  if (el) requestAnimationFrame(() => { el.scrollLeft = Math.max(0, frameAt * zoom - ax); });
+}
+
+/** Ctrl/Cmd+scroll zooms around the pointer (and must not zoom the whole page, so it can't be passive). */
+function onWheel(e: WheelEvent) {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  setZoom(store.getState().zoom * Math.pow(1.0015, -e.deltaY), e.clientX - r.left - HEAD);
+}
+
+/** Zoom so the whole comp fits the visible lane width. */
+export function fitZoom() {
+  const el = scroller, comp = currentComp(store.getState());
+  if (!el) return;
+  setZoom((el.clientWidth - HEAD - 48) / Math.max(1, comp.frames));
+  requestAnimationFrame(() => { el.scrollLeft = 0; });
+}
+
+export function Timeline() {
+  const comp = useApp(currentComp);
+  const frame = useApp((s) => s.frame);
+  const zoom = useApp((s) => s.zoom);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  return (
+    <div className="timeline">
+      <CompBar />
+      <div
+        className="tlscroll"
+        ref={(el) => {
+          rowsRef.current = el;
+          if (el && el !== scroller) el.addEventListener('wheel', onWheel, { passive: false });
+          scroller = el;
+        }}
+      >
+        <div className="tlinner" style={{ width: HEAD + comp.frames * zoom + 40 }}>
+          <Ruler comp={comp} />
+          {comp.tracks.map((t, i) => <TrackRow key={t.id} track={t} index={i} count={comp.tracks.length} rowsRef={rowsRef} />)}
+          <div className="playhead" style={{ left: HEAD + (frame + 0.5) * zoom }} />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -41,12 +41,12 @@ try {
   await menu(app, 'addImages');
   await page.waitForSelector('.th.vid');
   await page.waitForSelector('#timecode');
-  assert.match(await text(page, '#timecode'), /90$/);
+  assert.match(await text(page, '#timecode'), /[/]90 /);
   await rendered(page);
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.scrub')).backgroundImage.startsWith('url'), null, { timeout: 30000 });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage.startsWith('url'), null, { timeout: 30000 });
 
   // Scrub: the playhead moves and the frame renders.
-  const box = await page.locator('.scrub').boundingBox();
+  const box = await page.locator('.ruler').boundingBox();
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
   await page.waitForFunction(() => /46\/90|45\/90|47\/90/.test(document.querySelector('#timecode')?.textContent ?? ''));
   await rendered(page);
@@ -63,6 +63,37 @@ try {
   const dropped = Number((await page.textContent('#dropped').catch(() => '0')) .match(/\d+/)?.[0] ?? 0);
   console.log(`played to frame ${played} in 1.5 s, ${dropped} dropped`);
   assert.ok(played > 10, 'playback advanced');
+
+  // Scrub hard during playback: playback pauses, ffmpeg processes stay bounded, and the last position renders.
+  const ffmpegCount = () => {
+    try {
+      return process.platform === 'win32'
+        ? execFileSync('tasklist', ['/FI', 'IMAGENAME eq ffmpeg.exe', '/NH']).toString().split(/\r?\n/).filter((l) => l.includes('ffmpeg')).length
+        : Number(execFileSync('pgrep', ['-c', 'ffmpeg']).toString().trim());
+    } catch {
+      return 0;
+    }
+  };
+  await page.keyboard.press('Home');
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(400);
+  const rb = await page.locator('.ruler').boundingBox();
+  let peak = 0;
+  await page.mouse.move(rb.x + 5, rb.y + rb.height / 2);
+  await page.mouse.down();
+  for (let i = 0; i < 120; i++) {
+    await page.mouse.move(rb.x + 5 + (rb.width - 10) * Math.abs(Math.sin(i / 9)), rb.y + rb.height / 2);
+    if (i % 10 === 0) peak = Math.max(peak, ffmpegCount());
+  }
+  await page.mouse.up();
+  const target = await page.evaluate(() => window.__moshpitState().frame);
+  await rendered(page);
+  await page.waitForTimeout(1500);
+  const settled = ffmpegCount();
+  console.log(`scrub: peak ${peak} ffmpeg processes, ${settled} after settling, playhead ${target}`);
+  assert.ok(peak <= 10, `too many ffmpeg processes while scrubbing: ${peak}`);
+  assert.ok(settled <= 3, `ffmpeg processes left running: ${settled}`);
+  assert.equal(await page.evaluate(() => window.__moshpitState().playing), false, 'scrubbing pauses playback');
 
   // Seed modes: every frame on the grain effect.
   await page.locator('.fx[data-fx="noise"] .name').click();
@@ -112,7 +143,7 @@ try {
   const page = await app.firstWindow();
   await page.waitForSelector('.th.vid');
   await rendered(page);
-  assert.match(await text(page, '#timecode'), /90$/);
+  assert.match(await text(page, '#timecode'), /[/]90 /);
   await page.locator('.fx[data-fx="noise"] .name').click();
   assert.equal(await page.inputValue('.fx[data-fx="noise"] select[id$="-seedmode"]'), 'everyFrame');
 } finally {

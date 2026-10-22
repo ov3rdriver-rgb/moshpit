@@ -1,0 +1,200 @@
+// End-to-end timeline test: tracks, clip move/trim/slip/split with beat snapping, blend and mute, nested comps,
+// markers, range resample, export and save/reopen.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ffdir = join(root, 'resources/ffmpeg', `${process.platform}-${process.arch}`);
+const exe = process.platform === 'win32' ? '.exe' : '';
+const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-tl-'));
+const shots = process.env.MOSHPIT_SHOTS;
+const packaged = process.env.MOSHPIT_EXE;
+const clip = join(dir, 'clip.mp4');
+execFileSync(join(ffdir, 'ffmpeg' + exe), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=3', '-f', 'lavfi', '-i', 'sine=f=220:d=3', '-c:v', 'mpeg4', '-q:v', '3', '-c:a', 'aac', '-shortest', clip]);
+
+const launch = (args = []) =>
+  electron.launch({
+    ...(packaged ? { executablePath: packaged } : {}),
+    args: packaged ? args : [root, ...args],
+    env: { ...process.env, MOSHPIT_E2E_DIR: dir, MOSHPIT_E2E_OPEN: clip },
+  });
+const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), cmd);
+const rendered = (page) => page.waitForFunction(() => /^Rendered in/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 });
+/** Read app state (the store's debug hook). */
+const state = (page, fn) => page.evaluate(`(${fn})(window.__moshpitState())`);
+const comp = (s) => s.project.comps.find((c) => c.id === s.compId);
+const clipsOf = (page) => state(page, (s) => s.project.comps.find((c) => c.id === s.compId).tracks.map((t) => t.clips.map((c) => ({ id: c.id, start: c.start, length: c.length, in: c.sources[0]?.in ?? 0 }))));
+
+async function dragBy(page, sel, dx, { x = 'mid', alt = false } = {}) {
+  const b = await page.locator(sel).boundingBox();
+  const sx = x === 'end' ? b.x + b.width - 2 : x === 'start' ? b.x + 2 : b.x + b.width / 2, sy = b.y + b.height / 2;
+  if (alt) await page.keyboard.down('Alt');
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(sx + (dx * i) / 8, sy);
+  await page.mouse.up();
+  if (alt) await page.keyboard.up('Alt');
+}
+
+const t0 = Date.now();
+let app = await launch();
+try {
+  const page = await app.firstWindow();
+  await rendered(page);
+  void comp;
+
+  // A 90-frame comp from the video, 120 bpm (15 frames a beat at 30 fps).
+  await menu(app, 'addImages');
+  await page.waitForSelector('#timecode');
+  await rendered(page);
+  assert.equal((await clipsOf(page))[0][0].length, 90);
+
+  // Zooming the timeline scrolls only the timeline: the monitor doesn't move.
+  const monX = async () => { const b = await page.locator('.mon').boundingBox(); return b.x + b.width; };
+  const x0 = await monX();
+  for (const z of ['5', '-4', '2.6']) {
+    await page.locator('[aria-label="Zoom"]').fill(z);
+    assert.ok(Math.abs((await monX()) - x0) < 2, `monitor moved when zooming to 2^${z}`);
+  }
+
+  // Monitor view: wheel zooms, middle-drag pans, the badge resets.
+  const mb = await page.locator('.mon').boundingBox();
+  await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(mb.x + mb.width / 2 + 50, mb.y + mb.height / 2 + 20, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  const view = await state(page, (s) => s.view);
+  assert.ok(view.z > 2 && Math.abs(view.x - 50) < 2 && Math.abs(view.y - 20) < 2, `monitor view ${JSON.stringify(view)}`);
+  await page.click('#viewZoom');
+  assert.deepEqual(await state(page, (s) => s.view), { z: 1, x: 0, y: 0 });
+
+  // Second track on top, with its own clip at the playhead (frame 0): deselect, then add media.
+  await page.click('text=+ Track');
+  const lanes = page.locator('.lane');
+  assert.equal(await lanes.count(), 2);
+  const topLane = await lanes.first().boundingBox();
+  await page.mouse.click(topLane.x + 2, topLane.y + topLane.height / 2);
+  await menu(app, 'addImages');
+  await page.waitForFunction(() => document.querySelectorAll('.clip').length === 2);
+  let clips = await clipsOf(page);
+  assert.equal(clips[0].length, 1, 'top track has the new clip');
+  const top = clips[0][0].id;
+
+  // Trim the top clip to 30 frames, then move it right; beat snapping lands it on a beat.
+  const zoom = await state(page, (s) => s.zoom);
+  await dragBy(page, `[data-clip="${top}"]`, -60 * zoom, { x: 'end' });
+  clips = await clipsOf(page);
+  assert.equal(clips[0][0].start + clips[0][0].length, 30, `trimmed end on a beat: ${JSON.stringify(clips[0][0])}`);
+  await dragBy(page, `[data-clip="${top}"]`, 22 * zoom);
+  clips = await clipsOf(page);
+  assert.equal(clips[0][0].start % 15, 0, `moved onto a beat: ${clips[0][0].start}`);
+  const moved = clips[0][0].start;
+  assert.ok(moved > 0);
+
+  // Slip: content moves under the clip, position stays.
+  await dragBy(page, `[data-clip="${top}"]`, -10 * zoom, { alt: true });
+  clips = await clipsOf(page);
+  assert.equal(clips[0][0].start, moved);
+  assert.ok(clips[0][0].in > 0.2, `slipped in-point ${clips[0][0].in}`);
+
+  // Undo the slip, redo it.
+  await menu(app, 'undo');
+  assert.equal((await clipsOf(page))[0][0].in, 0);
+  await menu(app, 'redo');
+
+  // Split the bottom clip at frame 60 (Ctrl/Cmd+K).
+  const bottom = (await clipsOf(page))[1][0].id;
+  await page.locator(`[data-clip="${bottom}"]`).click({ position: { x: 4, y: 10 } });
+  await page.evaluate(() => window.__moshpitState && 0);
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
+  clips = await clipsOf(page);
+  assert.deepEqual(clips[1].map((c) => [c.start, c.length]), [[0, 60], [60, 30]]);
+
+  // Track blend and opacity on the top track, a marker at the playhead.
+  await page.locator('[aria-label="Track blend"]').first().selectOption('difference');
+  await page.keyboard.press('m');
+  assert.equal(await state(page, (s) => s.project.markers.length), 1);
+  await rendered(page);
+  if (shots) await page.screenshot({ path: join(shots, 'timeline.png') });
+
+  // Nested comp: a new comp with the video, used as a source in Main.
+  await page.click('.tlbar >> text=New');
+  await page.waitForFunction(() => window.__moshpitState().project.comps.length === 2);
+  await page.fill('#frames', '45');
+  await page.press('#frames', 'Enter');
+  const innerLane = await page.locator('.lane').first().boundingBox();
+  await page.mouse.click(innerLane.x + 2, innerLane.y + innerLane.height / 2);
+  await menu(app, 'addImages');
+  await page.waitForFunction(() => document.querySelectorAll('.clip').length === 1);
+  await page.selectOption('#comp', { label: 'Main' });
+  await page.locator(`[data-clip="${top}"]`).click({ position: { x: 4, y: 10 } });
+  await page.selectOption('[aria-label="Add comp as source"]', { label: 'Comp 2' });
+  await page.waitForSelector('.th.nested');
+  await rendered(page);
+
+  // Range resample: loop frames 0–15 into a new video source of the selected clip.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('i');
+  for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('o');
+  const before = await page.locator('.th').count();
+  await page.click('#resampleRange');
+  await page.waitForFunction((n) => document.querySelectorAll('.th').length === n + 1, before, { timeout: 120000 });
+  const res = await state(page, (s) => s.project.media.find((m) => m.origin === 'resample'));
+  assert.ok(res.video && res.resample, 'resample media records how it was made');
+  assert.equal(res.video.frames, 15);
+
+  // Export the loop as H.264 and check its length.
+  await page.selectOption('#format', 'h264');
+  await page.click('#export');
+  await page.waitForFunction(() => [...document.querySelectorAll('.job')].some((j) => j.dataset.state === 'done' && j.textContent.includes('.mp4')), null, { timeout: 120000 });
+  const mp4 = (await readdir(dir)).find((f) => f.endsWith('.mp4') && f !== 'clip.mp4');
+  const n = execFileSync(join(ffdir, 'ffprobe' + exe), ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(dir, mp4)]).toString().trim();
+  assert.equal(Number(n), 15);
+
+  // Loop region: drag the middle to move it, the end handle to extend it (both snap to beats).
+  const z = await state(page, (s) => s.zoom);
+  const lb = await page.locator('.ruler .loop').boundingBox();
+  await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lb.x + lb.width / 2 + 16 * z, lb.y + lb.height / 2, { steps: 5 });
+  await page.mouse.up();
+  assert.deepEqual(await state(page, (s) => s.loop), { in: 15, out: 30 });
+  const hb = await page.locator('.ruler .loop .lh.out').boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2 + 14 * z, hb.y + hb.height / 2, { steps: 5 });
+  await page.mouse.up();
+  assert.deepEqual(await state(page, (s) => s.loop), { in: 15, out: 45 });
+
+  await menu(app, 'save');
+  await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
+  const file = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
+  assert.equal(file.version, 3);
+  assert.ok((await readdir(join(dir, 'Untitled.media'))).some((f) => f.endsWith('.mov')), 'resampled video copied next to the project');
+} finally {
+  await app.close();
+}
+
+app = await launch([join(dir, 'Untitled.mosh')]);
+try {
+  const page = await app.firstWindow();
+  await page.waitForFunction(() => document.querySelectorAll('.clip').length >= 3, null, { timeout: 30000 });
+  await rendered(page);
+  const s = await state(page, (st) => ({ comps: st.project.comps.length, tracks: st.project.comps[0].tracks.length, markers: st.project.markers.length, blend: st.project.comps[0].tracks[0].blend }));
+  assert.deepEqual(s, { comps: 2, tracks: 2, markers: 1, blend: 'difference' });
+  if (shots) await page.screenshot({ path: join(shots, 'timeline-reopened.png') });
+} finally {
+  await app.close();
+}
+
+await rm(dir, { recursive: true, force: true });
+console.log(`timeline e2e passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);

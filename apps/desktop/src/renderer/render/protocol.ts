@@ -1,4 +1,4 @@
-import type { Still } from '@moshpit/engine';
+import type { Timeline } from '@moshpit/engine';
 
 export interface RawFrame {
   width: number;
@@ -8,15 +8,18 @@ export interface RawFrame {
 }
 
 export interface RenderRequest {
-  still: Still;
-  /** The clip's sources, in order: a media hash (images, decoded and cached by the worker) or raw pixels (video frames). */
-  sources: (string | RawFrame)[];
-  /** Comp frame index, for seed modes that re-roll over time. */
+  /** The project's timeline (media, comps, tempo). */
+  timeline: Timeline;
+  comp: string;
   frame: number;
   longSide: number;
-  /** Sources are decoded with their long side capped at this (the prototype used 2048). */
+  /** Image media are decoded with their long side capped at this (the prototype used 2048). */
   sourceCap: number;
-  /** Composite over the still's background (what the monitor and exports show). */
+  /** Image media hashes the render may read; the pool makes sure each worker has their bytes. */
+  images: string[];
+  /** Decoded video frames by engine `videoKey`, as `framesNeeded` listed them. */
+  videos: Record<string, RawFrame>;
+  /** Composite over the comp's background (what the monitor and exports show). */
   flatten: boolean;
   /** Return PNG bytes instead of raw pixels. */
   png: boolean;

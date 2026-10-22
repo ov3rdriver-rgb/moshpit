@@ -1,5 +1,5 @@
 // Engine worker: decodes media once, renders stills off the UI thread.
-import { flatten, renderStill, type Frame } from '@moshpit/engine';
+import { flatten, renderComp, type Frame } from '@moshpit/engine';
 import { offscreenRaster } from '@moshpit/engine/host-offscreen';
 import type { FromWorker, RenderRequest, ToWorker } from './protocol';
 
@@ -38,13 +38,13 @@ async function decode(hash: string, cap: number): Promise<Frame> {
 
 async function render(req: RenderRequest) {
   const t0 = performance.now();
-  const srcs = await Promise.all(
-    req.sources.map((s) =>
-      typeof s === 'string' ? decode(s, req.sourceCap) : { width: s.width, height: s.height, data: new Uint8ClampedArray(s.data) },
-    ),
-  );
-  const { frame, notes } = await renderStill(req.still, srcs, offscreenRaster, req.longSide, req.frame);
-  const out = req.flatten ? flatten(frame, req.still.background) : frame;
+  const videos = new Map(Object.entries(req.videos).map(([k, v]) => [k, { width: v.width, height: v.height, data: new Uint8ClampedArray(v.data) }]));
+  const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, offscreenRaster, {
+    image: (m) => decode(m.hash, req.sourceCap),
+    video: (key) => videos.get(key),
+  }, req.longSide);
+  const bg = req.timeline.comps.find((c) => c.id === req.comp)?.background ?? 'transparent';
+  const out = req.flatten ? flatten(frame, bg) : frame;
   let data: ArrayBuffer;
   if (req.png) {
     const c = offscreenRaster.fromFrame(out) as unknown as OffscreenCanvas;

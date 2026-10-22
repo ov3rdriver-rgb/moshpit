@@ -1,5 +1,5 @@
 import { baseMix, BASE_PARAMS } from './basemix';
-import { seedIndexFor, type Still } from './model';
+import { seedIndexFor, type EffectInstance, type Still } from './model';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
 import { baseMixRng, instanceRng } from './rng';
@@ -36,20 +36,28 @@ export async function renderStill(still: Still, sourceFrames: Frame[], raster: R
   const [W, H] = frameSize(longSide, still.aspect, sourceFrames[0]);
   const k = Math.max(W, H) / 1024, notes: Record<string, string> = {};
   const sources = fitSources(sourceFrames, W, H, raster);
-  let img = sources.length
+  const img = sources.length
     ? baseMix(sources, W, H, baseMixRng(still.seed), resolveParams(BASE_PARAMS, still.clip.base), k, raster)
     : makeFrame(W, H);
-  for (const fx of still.clip.chain) {
+  return { frame: await runChain(img, still.clip.chain, still.seed, frame, sources, raster, notes), notes };
+}
+
+/** Run an effect chain over a frame. `frame` is the frame index seed modes count from. */
+export async function runChain(
+  img: Frame, chain: EffectInstance[], seed: number, frame: number, sources: Source[], raster: Raster, notes: Record<string, string>,
+): Promise<Frame> {
+  const k = Math.max(img.width, img.height) / 1024;
+  for (const fx of chain) {
     const def = EFFECTS[fx.type];
     if (!fx.on || !def) continue;
     const ctx = {
-      rng: instanceRng(still.seed, fx.seedKey ?? fx.id, seedIndexFor(fx.seedMode, frame)),
+      rng: instanceRng(seed, fx.seedKey ?? fx.id, seedIndexFor(fx.seedMode, frame)),
       k, sources, raster,
       note: (m: string) => { notes[fx.id] = m; },
     };
     img = await def.run(cloneFrame(img), resolveParams(def.params, fx.params), ctx);
   }
-  return { frame: img, notes };
+  return img;
 }
 
 /** Composite over the background colour (the prototype's export "flatten"). */

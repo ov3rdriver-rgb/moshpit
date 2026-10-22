@@ -1,10 +1,13 @@
-// Background export queue: renders the comp frame by frame in the pool and streams frames to an ffmpeg encoder in main.
+// Background export queue: renders a comp frame by frame in the pool and streams frames to an ffmpeg encoder in main.
+// Also resamples a range into a new media item (a ProRes 4444 file) the same way.
 import { FORMATS, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
+import type { Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
-import type { Doc, MediaRef } from '../shared/project';
-import { buildRequest, compSize, exportPng, MAX_EXPORT, pool, setStatus, type VideoGetter } from './controller';
-import { store, type ExportFormatId, type ExportJob } from './store';
-import { VideoFeed } from './video';
+import { buildRequest, compSize, errMsg, exportPng, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
+import { registerVideo } from './media';
+import { playRange } from './player';
+import { actions, currentComp, store, type ExportFormatId, type ExportJob } from './store';
+import { FeedSet } from './video';
 
 export const EXPORT_FORMATS: { id: ExportFormatId; label: string }[] = [
   { id: 'png', label: 'PNG (this frame)' },
@@ -13,11 +16,15 @@ export const EXPORT_FORMATS: { id: ExportFormatId; label: string }[] = [
 
 interface Task {
   job: ExportJob;
-  doc: Doc;
+  project: Project;
+  compId: string;
+  format: ExportFormat;
   long: number;
   range: { in: number; out: number };
   out: string;
   cancelled: boolean;
+  /** Runs after a successful encode. */
+  then?: () => Promise<void>;
 }
 
 let nextId = 1;
@@ -28,22 +35,52 @@ function update(id: number, patch: Partial<ExportJob>) {
   store.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)) }));
 }
 
+function enqueue(t: Omit<Task, 'job' | 'cancelled'>, name: string, format: ExportJob['format']) {
+  const job: ExportJob = { id: nextId++, name, format, frames: t.range.out - t.range.in, done: 0, state: 'queued' };
+  tasks.push({ ...t, job, cancelled: false });
+  store.setState((s) => ({ jobs: [...s.jobs, job] }));
+  void pump();
+}
+
 /** Queue an export of the current comp (loop region if set) in the chosen format. */
 export async function queueExport() {
-  const s = store.getState(), format = s.exportFormat;
+  const s = store.getState(), format = s.exportFormat, comp = currentComp(s);
   if (format === 'png') return exportPng();
-  if (!s.doc.sources.length) return setStatus('Add some media first.', 'err');
-  const n = s.doc.timing.frames;
-  const range = s.loop && s.loop.out > s.loop.in ? { ...s.loop } : { in: 0, out: n };
   const f = FORMATS[format];
-  const picked = await window.moshpit.pickExportPath(`moshpit-${s.doc.still.seed}.${f.ext}`, f.ext);
+  const picked = await window.moshpit.pickExportPath(`moshpit-${comp.seed}.${f.ext}`, f.ext);
   if (!picked) return setStatus('Export cancelled');
   // A PNG sequence goes next to the chosen name as name_00000.png, name_00001.png, …
   const out = format === 'png-seq' ? `${dirname(picked)}/${basename(picked).replace(/\.png$/i, '')}_%05d.png` : picked;
-  const job: ExportJob = { id: nextId++, name: basename(picked), format, frames: range.out - range.in, done: 0, state: 'queued' };
-  tasks.push({ job, doc: s.doc, long: Math.min(MAX_EXPORT, s.exportSize || s.doc.still.longSide), range, out, cancelled: false });
-  store.setState((st) => ({ jobs: [...st.jobs, job] }));
-  void pump();
+  enqueue({ project: s.project, compId: comp.id, format, long: Math.min(MAX_EXPORT, s.exportSize || comp.longSide), range: playRange(s), out }, basename(picked), format);
+}
+
+/**
+ * Resample the loop region (or whole comp) into a new video media item: rendered to ProRes 4444 with alpha in the
+ * app's cache, then put into the target clip like a frame resample. Its params are recorded so it can be remade.
+ */
+export async function resampleRange() {
+  const s = store.getState(), comp = currentComp(s), clip = targetClip();
+  if (comp.frames <= 1) return setStatus('Resampling a range needs a comp longer than one frame.', 'err');
+  if (!clip) return setStatus('Select a clip to resample into.', 'err');
+  const range = playRange(s), mode = s.resampleMode;
+  const out = await window.moshpit.resamplePath(`resample-${comp.seed}-${range.in}-${range.out}`);
+  enqueue(
+    {
+      project: s.project, compId: comp.id, format: 'prores4444', long: comp.longSide, range, out,
+      then: async () => {
+        const [f] = await window.moshpit.readMedia([out]);
+        if (f?.kind !== 'video') throw new Error('The resampled file could not be read.');
+        const ref = { ...registerVideo(f), origin: 'resample' as const, resample: { comp: comp.id, from: range.in, to: range.out, seed: comp.seed } };
+        const key = `resample:${ref.id}`;
+        actions.run('media.add', { item: ref }, key);
+        actions.run('resample.apply', { clip, media: ref.id, mode }, key);
+        actions.endGesture();
+        prepareVideo(ref);
+      },
+    },
+    `${basename(out)} (resample)`,
+    'resample',
+  );
 }
 
 export async function cancelExport(id: number) {
@@ -64,8 +101,7 @@ async function pump() {
   running = true;
   try {
     while (tasks.length) {
-      const t = tasks[0];
-      await run(t);
+      await run(tasks[0]);
       tasks.shift();
     }
   } finally {
@@ -74,19 +110,19 @@ async function pump() {
 }
 
 async function run(t: Task) {
-  const { job, doc } = t, id = job.id, fps = doc.timing.fps;
-  const [W, H] = compSize(doc, t.long);
-  const feeds = new Map<string, VideoFeed>();
+  const { job, project } = t, id = job.id, comp = project.comps.find((c) => c.id === t.compId)!;
+  const [W, H] = compSize(project, comp, t.long);
   // Exports read the original files at full size, never the proxy.
-  const getVideo: VideoGetter = (ref: MediaRef, frame, w, h) => {
-    let f = feeds.get(ref.id);
-    if (!f) feeds.set(ref.id, (f = new VideoFeed(ref, w, h, fps, false, 24)));
-    return f.get(frame);
-  };
-  const audioSrc = doc.sources.find((m) => m.video?.hasAudio && m.path);
+  const feeds = new FeedSet(false, 24);
+  // Audio passes through from the first video with sound on the top-most track live at the range start.
+  const audioSrc = comp.tracks
+    .flatMap((tr) => tr.clips.filter((c) => t.range.in >= c.start && t.range.in < c.start + c.length).map((c) => ({ c, tr })))
+    .flatMap(({ c }) => c.sources.map((s) => ({ s, c })))
+    .map(({ s, c }) => ('media' in s ? { m: project.media.find((x) => x.id === s.media), s, c } : null))
+    .find((x) => x?.m?.video?.hasAudio && x.m.path);
   const opts: EncodeOptions = {
-    out: t.out, format: job.format as ExportFormat, width: W, height: H, fps, frames: job.frames,
-    ...(audioSrc ? { audio: { path: audioSrc.path!, start: (audioSrc.in ?? 0) + t.range.in / fps } } : {}),
+    out: t.out, format: t.format, width: W, height: H, fps: comp.fps, frames: job.frames,
+    ...(audioSrc ? { audio: { path: audioSrc.m!.path!, start: (audioSrc.s.in ?? 0) + (t.range.in - audioSrc.c.start) / comp.fps } } : {}),
   };
   update(id, { state: 'running', startedAt: Date.now() });
   try {
@@ -95,7 +131,7 @@ async function run(t: Task) {
     const inflight = new Map<number, Promise<ArrayBuffer>>();
     const want = (f: number) => {
       if (f < t.range.out && !inflight.has(f))
-        inflight.set(f, buildRequest(doc, t.long, f, false, getVideo).then((r) => pool.render(r, 'batch')).then((o) => o.data));
+        inflight.set(f, buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n)).then((r) => pool.render(r, 'batch')).then((o) => o.data));
     };
     for (let f = t.range.in; f < t.range.out; f++) {
       if (t.cancelled) throw new Error('cancelled');
@@ -107,14 +143,15 @@ async function run(t: Task) {
       if (done % 4 === 0 || done === job.frames) update(id, { done });
     }
     await window.moshpit.exportEnd(id);
+    await t.then?.();
     update(id, { state: 'done', done: job.frames });
-    setStatus(`Exported ${job.name}`);
+    setStatus(`${job.format === 'resample' ? 'Resampled' : 'Exported'} ${job.name}`);
   } catch (e) {
     await window.moshpit.exportCancel(id).catch(() => {});
     const cancelled = t.cancelled;
-    update(id, { state: cancelled ? 'cancelled' : 'failed', message: cancelled ? undefined : e instanceof Error ? e.message : String(e) });
-    if (!cancelled) setStatus(`Export of ${job.name} failed`, 'err');
+    update(id, { state: cancelled ? 'cancelled' : 'failed', message: cancelled ? undefined : errMsg(e) });
+    if (!cancelled) setStatus(`${job.name} failed`, 'err');
   } finally {
-    for (const f of feeds.values()) f.close();
+    feeds.close();
   }
 }

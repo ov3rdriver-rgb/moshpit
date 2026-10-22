@@ -1,38 +1,20 @@
 // Video frames for the renderer: one-off frames for scrubbing, and buffered streams for playback and export.
+// Frames are addressed by the engine's VideoNeed: a media item, a frame index at the comp rate, and a size.
+import type { MediaItem, VideoNeed } from '@moshpit/engine';
 import type { StreamMsg, StreamRequest } from '../shared/api';
-import type { MediaRef } from '../shared/project';
+import { StaleRender } from './render/pool';
 
-/** A size that covers W×H at the video's aspect (the engine then centre-crops it), rounded to even pixels. */
-export function decodeSize(ref: MediaRef, W: number, H: number): [number, number] {
-  const sc = Math.max(W / ref.width, H / ref.height);
-  const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
-  return [even(ref.width * sc), even(ref.height * sc)];
-}
+const request = (n: Pick<VideoNeed, 'media' | 'fps' | 'width' | 'height'>, start: number, useProxy: boolean): StreamRequest => ({
+  path: n.media.path!, hash: n.media.hash, useProxy, width: n.width, height: n.height, fps: n.fps, start,
+});
 
-/** The video's first frame at comp rate `fps`, from its in-point. */
-const inFrame = (ref: MediaRef, fps: number) => Math.round((ref.in ?? 0) * fps);
+/** Previews decode the half-size proxy when they need at most half the source's pixels. */
+export const proxyOk = (n: Pick<VideoNeed, 'media' | 'width' | 'height'>) =>
+  Math.max(n.width, n.height) <= Math.max(n.media.width, n.media.height) / 2;
 
-export interface VideoFrame {
-  width: number;
-  height: number;
-  data: Uint8Array;
-}
-
-function request(ref: MediaRef, W: number, H: number, fps: number, start: number, useProxy: boolean, count?: number): StreamRequest {
-  const [width, height] = decodeSize(ref, W, H);
-  return { path: ref.path!, hash: ref.hash, useProxy, width, height, fps, start: inFrame(ref, fps) + start, count };
-}
-
-/** Decode one comp frame of a video (for scrubbing and stills). */
-export async function videoFrame(ref: MediaRef, frame: number, W: number, H: number, fps: number, useProxy: boolean): Promise<VideoFrame> {
-  const req = request(ref, W, H, fps, clampFrame(ref, frame, fps), useProxy);
-  return { width: req.width, height: req.height, data: await window.moshpit.videoFrame(req) };
-}
-
-/** Videos hold their last frame past the end. */
-function clampFrame(ref: MediaRef, frame: number, fps: number) {
-  const last = Math.max(0, Math.floor((ref.video!.duration - (ref.in ?? 0)) * fps) - 1);
-  return Math.min(Math.max(0, frame), last);
+/** Decode one frame (scrubbing, stills, exports of a single frame). */
+export async function decodeNeed(n: VideoNeed, useProxy: boolean): Promise<Uint8Array> {
+  return window.moshpit.videoFrame(request(n, n.index, useProxy));
 }
 
 let streamIds = 0;
@@ -54,8 +36,8 @@ function openStream(req: StreamRequest): Promise<MessagePort> {
 }
 
 /**
- * Sequential frames of one video at comp rate, decoded ahead into a bounded buffer.
- * `get` restarts the stream when asked for a frame outside the buffered window (a seek).
+ * Sequential frames of one video at one size and rate, decoded ahead into a bounded buffer.
+ * `get` restarts the stream when asked for a frame outside the buffered window (a seek or a cut).
  */
 export class VideoFeed {
   private frames = new Map<number, Uint8Array>();
@@ -64,25 +46,27 @@ export class VideoFeed {
   private from = 0;
   private next = 0;
   private ended = false;
-  private size: [number, number];
-  private generation = 0;
   private started = false;
+  private closed = false;
+  private generation = 0;
 
-  constructor(private ref: MediaRef, private W: number, private H: number, private fps: number, private useProxy: boolean, private ahead = 48) {
-    this.size = decodeSize(ref, W, H);
-  }
-
-  get width() { return this.size[0]; }
-  get height() { return this.size[1]; }
+  constructor(
+    private n: { media: MediaItem; fps: number; width: number; height: number },
+    private useProxy: boolean,
+    private ahead = 48,
+  ) {}
 
   private async restart(at: number) {
     this.close();
+    this.closed = false;
     const gen = ++this.generation;
     this.from = this.next = at;
     this.ended = false;
-    const start = clampFrame(this.ref, at, this.fps);
-    const port = await openStream(request(this.ref, this.W, this.H, this.fps, start, this.useProxy));
-    if (gen !== this.generation) { port.postMessage({ close: true }); return; }
+    const port = await openStream(request(this.n, at, this.useProxy));
+    if (gen !== this.generation) {
+      port.postMessage({ close: true });
+      return;
+    }
     this.port = port;
     port.onmessage = (e) => this.onMessage(e.data as StreamMsg, gen);
     port.postMessage({ credits: this.ahead });
@@ -93,47 +77,65 @@ export class VideoFeed {
     if (m.t === 'frame') {
       const f = this.next++;
       const w = this.waiters.get(f);
-      if (w) { this.waiters.delete(f); for (const r of w) r(m.data); this.port?.postMessage({ credits: 1 }); }
-      else this.frames.set(f, m.data);
+      if (w) {
+        this.waiters.delete(f);
+        for (const r of w) r(m.data);
+        this.port?.postMessage({ credits: 1 });
+      } else this.frames.set(f, m.data);
     } else {
-      // At the end of the file, every later frame repeats the last one.
+      // At the end of the file, later frames fall back to single decodes (which hold the last frame).
       this.ended = true;
       if (m.t === 'error') console.error(m.message);
-      for (const [f, ws] of this.waiters) for (const r of ws) r(this.frames.get(Math.min(f, this.next - 1)) ?? null);
+      for (const ws of this.waiters.values()) for (const r of ws) r(null);
       this.waiters.clear();
     }
   }
 
-  /** The frame's pixels; each frame is handed out once and then dropped from the buffer. */
-  async get(frame: number): Promise<VideoFrame> {
-    let data = this.frames.get(frame);
+  /** A frame's pixels; each frame is handed out once and then dropped from the buffer. */
+  async get(index: number): Promise<Uint8Array> {
+    let data = this.frames.get(index);
     if (data) {
-      this.frames.delete(frame);
+      this.frames.delete(index);
       this.port?.postMessage({ credits: 1 });
-    } else if (this.ended && frame >= this.next) {
-      data = await this.single(frame);
+    } else if (this.ended && index >= this.next) {
+      data = await this.single(index);
     } else {
-      if (!this.started || frame < this.from || frame > this.next + this.ahead) {
+      if (!this.started || index < this.from || index > this.next + this.ahead) {
         this.started = true;
-        await this.restart(frame);
+        await this.restart(index);
       }
-      data = (await new Promise<Uint8Array | null>((r) => {
-        const list = this.waiters.get(frame) ?? [];
+      const gen = this.generation;
+      const got = await new Promise<Uint8Array | null>((r) => {
+        const list = this.waiters.get(index) ?? [];
         list.push(r);
-        this.waiters.set(frame, list);
-      })) ?? (await this.single(frame));
+        this.waiters.set(index, list);
+      });
+      // Closed or restarted while waiting: the request is stale. Only a stream that reached the end of
+      // its file falls back to a one-off decode (which holds the last frame).
+      if (!got && (this.closed || gen !== this.generation)) throw new StaleRender();
+      data = got ?? (await this.single(index));
     }
-    // Frames this one passed are no longer needed.
-    for (const f of this.frames.keys()) if (f < frame) { this.frames.delete(f); this.port?.postMessage({ credits: 1 }); }
-    this.from = Math.max(this.from, frame);
-    return { width: this.size[0], height: this.size[1], data };
+    // Frames before this one are no longer needed.
+    for (const f of this.frames.keys())
+      if (f < index) {
+        this.frames.delete(f);
+        this.port?.postMessage({ credits: 1 });
+      }
+    this.from = Math.max(this.from, index);
+    return data;
   }
 
-  private async single(frame: number) {
-    return (await videoFrame(this.ref, frame, this.W, this.H, this.fps, this.useProxy)).data;
+  /** Whether `index` is in this stream's window, so reading it won't restart the stream. */
+  serves(index: number) {
+    return this.started && index >= this.from && index <= this.next + this.ahead;
+  }
+
+  private single(index: number) {
+    return window.moshpit.videoFrame(request(this.n, index, this.useProxy));
   }
 
   close() {
+    this.closed = true;
     this.generation++;
     this.port?.postMessage({ close: true });
     this.port?.close();
@@ -141,5 +143,31 @@ export class VideoFeed {
     this.frames.clear();
     for (const ws of this.waiters.values()) for (const r of ws) r(null);
     this.waiters.clear();
+  }
+}
+
+/**
+ * Streams for one render loop (playback or an export). Each distinct use of a video (the same file in two clips,
+ * or twice in one clip at different in-points) gets its own sequential stream, so they don't keep restarting each other.
+ */
+export class FeedSet {
+  private feeds = new Map<string, VideoFeed[]>();
+  constructor(private preview: boolean, private ahead = 48) {}
+
+  get(n: VideoNeed): Promise<Uint8Array> {
+    const key = `${n.media.id}:${n.media.hash}:${n.width}x${n.height}@${n.fps}`;
+    const list = this.feeds.get(key) ?? [];
+    this.feeds.set(key, list);
+    let f = list.find((x) => x.serves(n.index));
+    if (!f) {
+      if (list.length >= 4) list.shift()!.close();
+      list.push((f = new VideoFeed(n, this.preview && proxyOk(n), this.ahead)));
+    }
+    return f.get(n.index);
+  }
+
+  close() {
+    for (const l of this.feeds.values()) for (const f of l) f.close();
+    this.feeds.clear();
   }
 }

@@ -11,7 +11,7 @@
     "build": "electron-vite build",
     "dist": "electron-vite build && electron-builder --publish never",
     "test": "vitest run",
-    "e2e": "electron-vite build && node e2e/smoke.mjs && node e2e/video.mjs",
+    "e2e": "electron-vite build && node e2e/smoke.mjs && node e2e/video.mjs && node e2e/timeline.mjs",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
     "bench:video": "electron-vite build && node e2e/bench-video.mjs"
   },
@@ -21,6 +21,7 @@
     "@fontsource/major-mono-display": "^5.3.0",
     "@moshpit/engine": "workspace:*",
     "@moshpit/media": "workspace:*",
+    "@moshpit/project": "workspace:*",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

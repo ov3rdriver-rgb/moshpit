@@ -42,6 +42,7 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then exe=$(ls -d release/*/mac*/Moshpit.app)/Contents/MacOS/Moshpit; else exe=release/0.1.0/win-unpacked/Moshpit.exe; fi
           MOSHPIT_EXE="$PWD/$exe" node e2e/smoke.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/video.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/timeline.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: moshpit-${{ matrix.os }}

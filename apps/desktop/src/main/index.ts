@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { EmbeddedMedia, MenuCommand, PickedFile } from '../shared/api';
-import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, VIDEO_EXT } from './video';
+import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, stopAllStreams, VIDEO_EXT } from './video';
 
 // E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
 // MOSHPIT_E2E_OPEN (paths separated by '|') or nothing.
@@ -104,6 +105,9 @@ function createWindow() {
     },
   });
   win.once('ready-to-show', () => win?.show());
+  // A reload or crash leaves no one to read the frame streams: stop their ffmpeg processes.
+  win.webContents.on('did-start-loading', stopAllStreams);
+  win.webContents.on('render-process-gone', stopAllStreams);
   win.webContents.on('did-finish-load', () => {
     if (pendingOpen) {
       win?.webContents.send('open-path', resolve(pendingOpen));
@@ -187,7 +191,9 @@ ipcMain.handle('write-project', async (_e, p: string, text: string, embedded: Em
     const target = resolve(dir, m.rel);
     await mkdir(dirname(target), { recursive: true });
     // Embedded files are named by content hash, so an existing file is already right.
-    if (!(await readOrNull(target))) await writeFile(target, m.bytes);
+    if (existsSync(target)) continue;
+    if (m.from) await copyFile(m.from, target);
+    else if (m.bytes) await writeFile(target, m.bytes);
   }
   await writeFile(p, text, 'utf8');
   app.addRecentDocument(p);
@@ -212,7 +218,11 @@ ipcMain.on('set-title', (_e, title: string, isDirty: boolean) => {
   win?.setDocumentEdited(isDirty);
 });
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// MOSHPIT_DEBUG_PORT opens Chrome DevTools Protocol on that port, so a debugger can attach to a running app.
+if (process.env.MOSHPIT_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MOSHPIT_DEBUG_PORT);
+// Test runs (E2E_DIR) may run beside a normal instance, with their own profile.
+if (E2E_DIR) app.setPath('userData', join(E2E_DIR, 'userData'));
+if (!E2E_DIR && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_e, argv) => {
     const p = argv.slice(1).find((a) => a.endsWith('.mosh'));
@@ -236,6 +246,7 @@ else {
     });
   });
   app.on('before-quit', () => {
+    stopAllStreams();
     void cancelAllExports();
   });
   app.on('window-all-closed', () => {

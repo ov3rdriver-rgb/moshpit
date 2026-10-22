@@ -57,6 +57,7 @@ const sourceFor = (req: { path: string; hash: string; useProxy: boolean }) =>
 function serveStream(port: MessagePortMain, req: StreamRequest) {
   const opts: DecodeOptions = { width: req.width, height: req.height, fps: req.fps, start: req.start, count: req.count };
   const reader = new FrameReader(sourceFor(req), opts, 4);
+  readers.add(reader);
   let credits = 0, index = req.start, wake: (() => void) | null = null, open = true;
   // MessagePortMain can't transfer ArrayBuffers, so frames are copied (fine at preview sizes).
   const send = (m: StreamMsg) => {
@@ -71,7 +72,11 @@ function serveStream(port: MessagePortMain, req: StreamRequest) {
     if (m.close) { open = false; reader.close(); port.close(); }
     if (m.credits) { credits += m.credits; wake?.(); }
   });
-  port.on('close', () => { open = false; reader.close(); });
+  port.on('close', () => {
+    open = false;
+    reader.close();
+    readers.delete(reader);
+  });
   port.start();
   (async () => {
     try {
@@ -90,6 +95,28 @@ function serveStream(port: MessagePortMain, req: StreamRequest) {
 
 const encoders = new Map<number, Encoder>();
 
+/** Running stream readers, so a reload or quit can stop every ffmpeg they started. */
+const readers = new Set<FrameReader>();
+export function stopAllStreams() {
+  for (const r of readers) r.close();
+  readers.clear();
+}
+
+/** One-off decodes are capped (each is an ffmpeg process); the rest wait their turn. */
+const MAX_DECODES = 2;
+let activeDecodes = 0;
+const waitingDecodes: (() => void)[] = [];
+async function limitDecodes<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeDecodes >= MAX_DECODES) await new Promise<void>((r) => waitingDecodes.push(r));
+  activeDecodes++;
+  try {
+    return await fn();
+  } finally {
+    activeDecodes--;
+    waitingDecodes.shift()?.();
+  }
+}
+
 export function registerVideoIpc() {
   ipcMain.handle('video:probe', (_e, path: string) => probeVideo(path));
   ipcMain.handle('video:filmstrip', (_e, path: string, duration: number) => filmstrip(path, duration, 16, 40));
@@ -97,10 +124,15 @@ export function registerVideoIpc() {
     ensureProxy(path, hash, duration, e.sender).then(() => true),
   );
   ipcMain.handle('video:frame', (_e, req: StreamRequest) =>
-    decodeFrame(sourceFor(req), { width: req.width, height: req.height, fps: req.fps, start: req.start }),
+    limitDecodes(() => decodeFrame(sourceFor(req), { width: req.width, height: req.height, fps: req.fps, start: req.start })),
   );
   ipcMain.on('video:stream', (e, req: StreamRequest) => serveStream(e.ports[0], req));
 
+  ipcMain.handle('resample:path', async (_e, name: string) => {
+    const dir = join(app.getPath('userData'), 'resamples');
+    await mkdir(dir, { recursive: true });
+    return join(dir, `${name.replace(/[^\w.-]+/g, '_')}-${Date.now().toString(36)}.mov`);
+  });
   ipcMain.handle('export:start', (_e, id: number, o: EncodeOptions) => {
     encoders.set(id, new Encoder(o));
   });

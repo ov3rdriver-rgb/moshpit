@@ -26,7 +26,8 @@ export interface EffectInstance {
   seedKey?: string;
 }
 
-export interface Clip {
+/** A still's single clip: base mix and chain. Timeline clips (timeline.ts) add time and sources. */
+export interface StillClip {
   base: BaseParams;
   chain: EffectInstance[];
 }
@@ -38,7 +39,7 @@ export interface Still {
   longSide: number;
   aspect: string;
   background: 'transparent' | 'white' | 'black' | string;
-  clip: Clip;
+  clip: StillClip;
 }
 
 export interface PresetV1 {

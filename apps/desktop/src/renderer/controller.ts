@@ -1,13 +1,15 @@
-// Glue between the store, the render pool and the main process: rendering, files, export.
-import { exportPresetV1, frameSize, type Frame } from '@moshpit/engine';
-import type { MoshpitApi, PickedFile } from '../shared/api';
+// Glue between the store, the render pool and the main process: rendering, media, files, presets.
+import {
+  compSize as engineCompSize, exportPresetV1, framesNeeded, type Comp, type MediaItem, type Still, type VideoNeed,
+} from '@moshpit/engine';
+import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
+import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
-import { fromProject, toProject, type Doc, type MediaRef } from '../shared/project';
 import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerMedia, registerVideo } from './media';
 import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
-import { videoFrame, type VideoFrame } from './video';
-import { actions, initialDoc, isDirty, store, type StatusKind } from './store';
+import { actions, currentClip, currentComp, isDirty, store, type StatusKind } from './store';
+import { decodeNeed, proxyOk } from './video';
 
 declare global {
   interface Window {
@@ -16,7 +18,7 @@ declare global {
 }
 
 export const MAX_EXPORT = 8192;
-/** Long side sources are decoded at for working renders (the prototype's cap). */
+/** Long side image media are decoded at for working renders (the prototype's cap). */
 const WORK_CAP = 2048;
 const VARIATION_SIZE = 400;
 
@@ -24,44 +26,56 @@ export const pool = new RenderPool();
 attachPool(pool);
 
 export const setStatus = (text: string, kind: StatusKind = '') => store.setState({ status: { text, kind } });
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const randomSeed = () => Math.floor(Math.random() * 999999);
 
-/** Output size of a render: the engine's frame size from the first source's dimensions. */
-export function compSize(doc: Doc, longSide: number): [number, number] {
-  const s = doc.sources[0];
-  return frameSize(longSide, doc.still.aspect, s && ({ width: s.width, height: s.height } as Frame));
+/** Run a command, reporting a rejection in the status bar instead of throwing. */
+export function tryRun<T = unknown>(name: string, args: Record<string, unknown>, key: string | null = null): T | undefined {
+  try {
+    return actions.run<T>(name, args, key);
+  } catch (e) {
+    setStatus(errMsg(e), 'err');
+    return undefined;
+  }
 }
 
-export const hasVideo = (doc: Doc) => doc.sources.some((s) => s.video);
+export const compSize = (p: Project, comp: Comp, longSide = comp.longSide) => engineCompSize(p, comp, longSide);
 
-/** Supplies a video source's pixels for a comp frame at a render size. */
-export type VideoGetter = (ref: MediaRef, frame: number, W: number, H: number) => Promise<VideoFrame>;
+// ---------- render requests ----------
 
-/** One-off decodes (scrubbing, stills). The proxy is used when the render is at most half the source size. */
-export const singleFrames: VideoGetter = (ref, frame, W, H) =>
-  videoFrame(ref, frame, W, H, store.getState().doc.timing.fps, Math.max(W, H) <= Math.max(ref.width, ref.height) / 2);
+/** Supplies a video frame's pixels. */
+export type VideoGetter = (n: VideoNeed) => Promise<Uint8Array>;
 
+/** One-off decodes: previews may use the proxy, finals never do. */
+export const previewFrames: VideoGetter = (n) => decodeNeed(n, proxyOk(n));
+export const finalFrames: VideoGetter = (n) => decodeNeed(n, false);
+
+/** Everything a worker needs to render `compId` at `frame`: the timeline, image hashes and decoded video frames. */
 export async function buildRequest(
-  doc: Doc,
-  longSide: number,
-  frame: number,
-  png: boolean,
-  getVideo: VideoGetter = singleFrames,
+  p: Project, compId: string, frame: number, longSide: number, png: boolean, getVideo: VideoGetter,
 ): Promise<RenderRequest> {
-  const [W, H] = compSize(doc, longSide);
-  const sources = await Promise.all(
-    doc.sources.map(async (s): Promise<string | RawFrame> => {
-      if (!s.video) return s.hash;
-      const f = await getVideo(s, frame, W, H);
-      return { width: f.width, height: f.height, data: f.data.slice().buffer };
+  const needs = framesNeeded(p, compId, frame, longSide);
+  const videos: Record<string, RawFrame> = {};
+  await Promise.all(
+    needs.map(async (n) => {
+      const d = await getVideo(n);
+      videos[n.key] = { width: n.width, height: n.height, data: d.slice().buffer };
     }),
   );
-  return { still: doc.still, sources, frame, longSide, sourceCap: Math.max(WORK_CAP, longSide), flatten: true, png };
+  const images = p.media.filter((m) => !m.video && isAvailable(m)).map((m) => m.hash);
+  return {
+    timeline: { media: p.media, comps: p.comps, tempo: p.tempo, markers: p.markers },
+    comp: compId, frame, longSide, sourceCap: Math.max(WORK_CAP, longSide), images, videos, flatten: true, png,
+  };
 }
 
-const render = async (doc: Doc, longSide: number, lane: Lane, png = false, frame = store.getState().frame) =>
-  pool.render(await buildRequest(doc, longSide, frame, png), lane);
+const render = async (p: Project, compId: string, frame: number, longSide: number, lane: Lane, png = false, getVideo = previewFrames) =>
+  pool.render(await buildRequest(p, compId, frame, longSide, png, getVideo), lane);
+
+/** Sources the comp graph needs that aren't linked this session. */
+function missingMedia(p: Project) {
+  return p.media.filter((m) => !isAvailable(m));
+}
 
 // ---------- monitor ----------
 
@@ -73,12 +87,11 @@ export function attachMonitor(c: HTMLCanvasElement | null) {
 }
 
 export function draw(o: RenderOutput) {
+  last = o;
   if (!monitor) return;
   monitor.width = o.width;
   monitor.height = o.height;
-  monitor
-    .getContext('2d')!
-    .putImageData(new ImageData(new Uint8ClampedArray(o.data), o.width, o.height), 0, 0);
+  monitor.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(o.data), o.width, o.height), 0, 0);
 }
 
 /** True while a slider is being dragged: previews render at half size, then full size on release. */
@@ -98,31 +111,49 @@ export function scheduleRender(delay = 60) {
   timer = window.setTimeout(renderPreview, delay);
 }
 
+/** Preview long side: video-length comps preview at the proxy resolution, stills at full size (as in M1). */
+export const previewLong = (comp: Comp) => (comp.frames > 1 ? Math.round(comp.longSide / store.getState().proxy) : comp.longSide);
+
+/** Previews run one at a time: decodes start ffmpeg, so overlapping them during a scrub would pile up processes. */
+let previewBusy = false;
+let previewAgain = false;
+
 async function renderPreview() {
-  const { doc } = store.getState();
-  if (!doc.sources.length) {
-    setStatus('Add some images to start moshing.');
+  if (previewBusy) {
+    previewAgain = true;
     return;
   }
-  if (doc.sources.some((s) => !isAvailable(s))) {
-    setStatus('Some sources are missing. Relink them to render.', 'err');
+  previewBusy = true;
+  try {
+    await renderPreviewOnce();
+  } finally {
+    previewBusy = false;
+    if (previewAgain) {
+      previewAgain = false;
+      void renderPreview();
+    }
+  }
+}
+
+async function renderPreviewOnce() {
+  const s = store.getState();
+  if (s.playing) return;
+  const comp = currentComp(s), p = s.project;
+  const missing = missingMedia(p);
+  if (missing.length) {
+    setStatus(`Missing media: ${missing.map((m) => m.name).join(', ')}. Relink it in Sources.`, 'err');
     return;
   }
-  const { proxy, frame, playing } = store.getState();
-  if (playing) return;
-  const mine = ++generation,
-    // Video comps preview at the proxy resolution; stills at full size, as in M1.
-    full = hasVideo(doc) ? Math.round(doc.still.longSide / proxy) : doc.still.longSide;
+  const mine = ++generation, full = previewLong(comp);
   const long = drafting ? Math.max(256, Math.round(full / 2)) : full;
   setStatus('Rendering…', 'busy');
   try {
-    const o = await render(doc, long, 'preview', false, frame);
+    const o = await render(p, comp.id, s.frame, long, 'preview');
     if (mine !== generation) return;
-    last = o;
     draw(o);
     store.setState({
       notes: o.notes,
-      dims: `${o.width}×${o.height}px · seed ${doc.still.seed}${long !== doc.still.longSide ? ` · preview 1/${Math.round(doc.still.longSide / long)}` : ''}`,
+      dims: `${o.width}×${o.height}px · seed ${comp.seed}${long !== comp.longSide ? ` · preview 1/${Math.round(comp.longSide / long)}` : ''}`,
     });
     setStatus(`Rendered in ${Math.round(o.ms)} ms`);
   } catch (e) {
@@ -137,46 +168,47 @@ export function pickColour(fx: number, fy: number): string | null {
   if (!monitor) return null;
   const x = Math.min(monitor.width - 1, Math.max(0, Math.floor(fx * monitor.width)));
   const y = Math.min(monitor.height - 1, Math.max(0, Math.floor(fy * monitor.height)));
-  const p = monitor.getContext('2d')!.getImageData(x, y, 1, 1).data;
-  return '#' + [p[0], p[1], p[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+  const px = monitor.getContext('2d')!.getImageData(x, y, 1, 1).data;
+  return '#' + [px[0], px[1], px[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
 // ---------- seed, variations, resample ----------
 
 export function reseed() {
-  actions.setSeed(randomSeed());
+  tryRun('comp.set', { comp: currentComp(store.getState()).id, seed: randomSeed() });
 }
 
-/** Render one variation tile at a given seed, as a flattened RGBA image. */
+/** Render one variation tile of the current comp and frame at a given seed. */
 export function renderVariation(seed: number) {
-  const { doc } = store.getState();
-  return render(
-    { ...doc, still: { ...doc.still, seed } },
-    Math.min(VARIATION_SIZE, doc.still.longSide),
-    'batch',
-  );
+  const s = store.getState(), comp = currentComp(s);
+  const p = { ...s.project, comps: s.project.comps.map((c) => (c.id === comp.id ? { ...c, seed } : c)) };
+  return render(p, comp.id, s.frame, Math.min(VARIATION_SIZE, comp.longSide), 'batch');
 }
 
-export async function resample() {
-  const s = store.getState();
-  if (!s.doc.sources.length) {
-    setStatus('Add some images first.', 'err');
-    return;
+/** The clip resample and source edits apply to: the selected clip, else the top clip under the playhead. */
+export function targetClip(): string | null {
+  const s = store.getState(), sel = currentClip(s);
+  if (sel) return sel.id;
+  for (const t of currentComp(s).tracks) {
+    const c = t.clips.find((k) => s.frame >= k.start && s.frame < k.start + k.length);
+    if (c) return c.id;
   }
+  return null;
+}
+
+/** Resample the current frame into a still media item. */
+export async function resample() {
+  const s = store.getState(), comp = currentComp(s), clip = targetClip();
+  if (!clip) return setStatus('Select a clip to resample into.', 'err');
   setStatus('Resampling…', 'busy');
   try {
-    const o = await render(s.doc, s.doc.still.longSide, 'batch', true, s.frame);
-    const ref = await registerMedia(new Uint8Array(o.data), `resample-${s.doc.still.seed}`, 'resample');
-    const before = store.getState().doc.sources.length,
-      mode = store.getState().resampleMode;
-    actions.resample(ref, mode);
-    setStatus(
-      mode === 'add'
-        ? `Added render as source ${before + 1}`
-        : mode === 'first'
-          ? 'Render replaced source 1'
-          : 'Render is now the only source',
-    );
+    const o = await render(s.project, comp.id, s.frame, comp.longSide, 'batch', true, finalFrames);
+    const ref = await registerMedia(new Uint8Array(o.data), `resample-${comp.seed}`, 'resample');
+    const mode = store.getState().resampleMode, key = `resample:${ref.id}`;
+    actions.run('media.add', { item: ref }, key);
+    actions.run('resample.apply', { clip, media: ref.id, mode }, key);
+    actions.endGesture();
+    setStatus(mode === 'add' ? 'Added the render as a source' : mode === 'first' ? 'The render replaced source 1' : 'The render is now the only source');
   } catch (e) {
     setStatus('Resample failed: ' + errMsg(e), 'err');
   }
@@ -186,30 +218,56 @@ export async function resample() {
 
 type Incoming = PickedFile | { kind: 'image'; name: string; bytes: Uint8Array; path?: string };
 
+/**
+ * Add files as media and as sources of the target clip (or a new clip on the top track at the playhead).
+ * All of it is one undo step. Generated samples give way to the first real media, as in the prototype.
+ */
 export async function addFiles(files: Incoming[]) {
   if (!files.length) return;
-  const videos = files.filter((f) => f.kind === 'video');
-  // One video per clip until the timeline (M3) gives each source its own in-point.
-  const already = store.getState().doc.sources.some((s) => s.video);
-  const accepted = files.filter((f) => f.kind !== 'video' || (!already && f === videos[0]));
-  const { refs, failed } = await filesToMedia(accepted);
-  if (refs.length) actions.addSources(refs);
-  for (const r of refs) if (r.video) prepareVideo(r);
+  const { refs, failed } = await filesToMedia(files);
+  if (refs.length) {
+    const s = store.getState(), comp = currentComp(s), key = `add:${refs[0].id}`;
+    try {
+      for (const r of refs) actions.run('media.add', { item: r }, key);
+      // With no clip selected, new media becomes a new clip on the top track at the playhead.
+      let clip = currentClip(s)?.id ?? null;
+      if (!clip) {
+        clip = actions.run<string>('clip.add', { track: comp.tracks[0].id, start: s.frame, sources: refs.map((r) => ({ media: r.id })), recipe: 'Classic mosh' }, key);
+      } else {
+        const sources = locateClip(store.getState().project, clip).clip.sources;
+        const onlySamples = sources.length > 0 && sources.every((x) => 'media' in x && s.project.media.find((m) => m.id === x.media)?.origin === 'sample');
+        if (onlySamples) for (let i = sources.length - 1; i >= 0; i--) actions.run('source.remove', { clip, index: i }, key);
+        for (const r of refs) actions.run('source.add', { clip, source: { media: r.id } }, key);
+      }
+      actions.endGesture();
+      store.setState({ clipId: clip });
+    } catch (e) {
+      setStatus(errMsg(e), 'err');
+    }
+    for (const r of refs) if (r.video) prepareVideo(r);
+  }
   if (failed.length) setStatus(`Could not read ${failed.join(', ')}. Try exporting it as JPG, PNG or MP4.`, 'err');
-  else if (accepted.length < files.length) setStatus('A clip takes one video for now; the timeline (M3) will allow more.', 'err');
 }
 
-/** Filmstrip and proxy for a video source, made in the background. */
-export function prepareVideo(ref: MediaRef) {
+/** Add an existing comp as a source of the target clip. */
+export function addCompSource(compId: string) {
+  const clip = targetClip();
+  if (!clip) return setStatus('Select a clip first.', 'err');
+  tryRun('source.add', { clip, source: { comp: compId } });
+}
+
+/** Filmstrip and proxy for a video, made in the background. */
+export function prepareVideo(ref: MediaItem) {
   if (!ref.video || !ref.path) return;
   const { hash } = ref;
-  window.moshpit.videoFilmstrip(ref.path, ref.video.duration).then(
-    (png) => {
-      const url = URL.createObjectURL(new Blob([png as BlobPart], { type: 'image/png' }));
-      store.setState((s) => ({ strips: { ...s.strips, [hash]: url } }));
-    },
-    (e) => console.error(e),
-  );
+  if (!store.getState().strips[hash])
+    window.moshpit.videoFilmstrip(ref.path, ref.video.duration).then(
+      (png) => {
+        const url = URL.createObjectURL(new Blob([png as BlobPart], { type: 'image/png' }));
+        store.setState((s) => ({ strips: { ...s.strips, [hash]: url } }));
+      },
+      (e) => console.error(e),
+    );
   window.moshpit.videoProxy(ref.path, hash, ref.video.duration).then(
     () => store.setState((s) => ({ proxyProgress: { ...s.proxyProgress, [hash]: 1 } })),
     (e) => setStatus('Could not make a proxy: ' + errMsg(e), 'err'),
@@ -225,10 +283,7 @@ export async function addBrowserFiles(list: FileList | File[]) {
   const all = [...list].map((f) => ({ f, path: window.moshpit.pathForFile(f) }));
   const onDisk = all.filter((x) => x.path).map((x) => x.path);
   const pasted = all.filter((x) => !x.path && x.f.type.startsWith('image/')).map((x) => x.f);
-  if (!onDisk.length && !pasted.length) {
-    setStatus('Those files are not images or videos.', 'err');
-    return;
-  }
+  if (!onDisk.length && !pasted.length) return setStatus('Those files are not images or videos.', 'err');
   let picked: PickedFile[] = [];
   if (onDisk.length) {
     try {
@@ -243,32 +298,27 @@ export async function addBrowserFiles(list: FileList | File[]) {
   await addFiles([...picked, ...fromPaste]);
 }
 
-export async function relink(ref: MediaRef) {
+export async function relink(media: MediaItem) {
   const [f] = await window.moshpit.openMedia(false);
   if (!f) return;
   try {
     const nr = f.kind === 'video' ? registerVideo(f) : await registerMedia(f.bytes, f.name, 'file', f.path);
-    actions.relinkSource(ref.id, { ...nr, ...(ref.in ? { in: ref.in } : {}) });
+    tryRun('media.relink', { media: media.id, item: { ...nr, id: media.id } });
     prepareVideo(nr);
   } catch (e) {
     setStatus(`Could not read ${f.name}: ${errMsg(e)}`, 'err');
   }
 }
 
-// ---------- export ----------
+// ---------- export (single frame) ----------
 
 export async function exportPng() {
-  const s = store.getState(),
-    long = Math.min(MAX_EXPORT, s.exportSize || s.doc.still.longSide);
-  if (!s.doc.sources.length) {
-    setStatus('Add some images first.', 'err');
-    return;
-  }
+  const s = store.getState(), comp = currentComp(s), long = Math.min(MAX_EXPORT, s.exportSize || comp.longSide);
   setStatus(`Rendering ${long}px for export…`, 'busy');
   try {
-    const o = await render(s.doc, long, 'batch', true, s.frame);
-    const p = await window.moshpit.savePng(`moshpit-${s.doc.still.seed}.png`, new Uint8Array(o.data));
-    setStatus(p ? `Exported ${o.width}×${o.height} to ${basename(p)}` : 'Export cancelled');
+    const o = await render(s.project, comp.id, s.frame, long, 'batch', true, finalFrames);
+    const path = await window.moshpit.savePng(`moshpit-${comp.seed}.png`, new Uint8Array(o.data));
+    setStatus(path ? `Exported ${o.width}×${o.height} to ${basename(path)}` : 'Export cancelled');
   } catch (e) {
     setStatus('Export failed: ' + errMsg(e), 'err');
   }
@@ -276,20 +326,22 @@ export async function exportPng() {
 
 // ---------- presets ----------
 
+/** A v1 preset from the selected clip's base and chain plus its comp's settings. */
 export async function exportPreset() {
-  const { still } = store.getState().doc;
-  const p = await window.moshpit.savePreset(
-    `moshpit-preset-${still.seed}.json`,
-    JSON.stringify(exportPresetV1(still), null, 2),
-  );
-  if (p) setStatus('Saved preset ' + basename(p));
+  const s = store.getState(), comp = currentComp(s), clip = currentClip(s);
+  if (!clip) return setStatus('Select a clip to save its preset.', 'err');
+  const still: Still = { version: 1, seed: comp.seed, longSide: comp.longSide, aspect: comp.aspect, background: comp.background, clip: { base: clip.base, chain: clip.chain } };
+  const path = await window.moshpit.savePreset(`moshpit-preset-${comp.seed}.json`, JSON.stringify(exportPresetV1(still), null, 2));
+  if (path) setStatus('Saved preset ' + basename(path));
 }
 
 export async function importPreset() {
+  const clip = targetClip();
+  if (!clip) return setStatus('Select a clip to load a preset into.', 'err');
   const f = await window.moshpit.openPreset();
   if (!f) return;
   try {
-    actions.importPreset(JSON.parse(f.text));
+    actions.run('preset.import', { clip, preset: JSON.parse(f.text) });
     setStatus('Loaded preset ' + f.name);
   } catch (e) {
     setStatus(errMsg(e) || 'That file is not a Moshpit preset.', 'err');
@@ -306,28 +358,24 @@ export async function saveProject(saveAs = false) {
   if (!path || saveAs) path = await window.moshpit.pickProjectPath(path ? basename(path) : 'Untitled.mosh');
   if (!path) return false;
   if (!/\.mosh$/i.test(path)) path += '.mosh';
-  const dir = dirname(path),
-    embedded: { rel: string; bytes: Uint8Array }[] = [];
-  // Samples and resamples have no file of their own: write them next to the project, named by hash.
-  const sources = s.doc.sources.map((m) => {
+  const dir = dirname(path), mediaDir = MEDIA_DIR(path), embedded: EmbeddedMedia[] = [];
+  // Samples and resamples have no file of their own (or live in the app's cache): write them next to the project.
+  const media = s.project.media.map((m) => {
     if (m.origin === 'file' && m.path) return m;
-    const rel = `${MEDIA_DIR(path!)}/${m.hash.slice(0, 16)}.png`;
-    const bytes = mediaBytes(m.hash);
+    if (m.path && m.path.replace(/\\/g, '/').includes(`/${mediaDir}/`)) return m;
+    if (m.video && m.path) {
+      const rel = `${mediaDir}/${basename(m.path)}`;
+      embedded.push({ rel, from: m.path });
+      return { ...m, path: resolve(dir, rel) };
+    }
+    const rel = `${mediaDir}/${m.hash.slice(0, 16)}.png`, bytes = mediaBytes(m.hash);
     if (bytes) embedded.push({ rel, bytes });
     return { ...m, path: resolve(dir, rel) };
   });
-  const doc = { ...s.doc, sources };
+  const project = { ...s.project, media };
   try {
-    await window.moshpit.writeProject(
-      path,
-      JSON.stringify(
-        toProject(doc, (abs) => relative(dir, abs)),
-        null,
-        2,
-      ),
-      embedded,
-    );
-    store.setState({ doc, saved: doc, projectPath: path });
+    await window.moshpit.writeProject(path, JSON.stringify(toFile(project, (abs) => relative(dir, abs)), null, 2), embedded);
+    store.setState({ project, saved: project, projectPath: path });
     setStatus('Saved ' + basename(path));
     return true;
   } catch (e) {
@@ -340,11 +388,9 @@ async function confirmDiscard() {
   return !isDirty(store.getState()) || window.confirm('This project has unsaved changes. Discard them?');
 }
 
-export async function newProject() {
+export async function newProjectCmd() {
   if (!(await confirmDiscard())) return;
-  const doc = initialDoc();
-  doc.sources = await makeSamples();
-  actions.load(doc, null);
+  actions.load(newProject(await makeSamples()), null);
   setStatus('New project');
 }
 
@@ -365,15 +411,14 @@ export async function openProjectPath(path: string) {
 
 async function loadProject(path: string, text: string) {
   const dir = dirname(path);
-  let doc: Doc;
+  let p: Project;
   try {
-    doc = fromProject(text, (rel) => resolve(dir, rel));
+    p = fromFile(text, (rel) => resolve(dir, rel));
   } catch (e) {
-    setStatus(errMsg(e), 'err');
-    return;
+    return setStatus(errMsg(e), 'err');
   }
   const missing: string[] = [];
-  for (const m of doc.sources) {
+  for (const m of p.media) {
     if (isAvailable(m)) continue;
     if (m.video) {
       let f: PickedFile | undefined;
@@ -399,13 +444,8 @@ async function loadProject(path: string, text: string) {
       missing.push(m.name);
     }
   }
-  actions.load(doc, path);
-  setStatus(
-    missing.length
-      ? `Missing media: ${missing.join(', ')}. Click a source to relink it.`
-      : 'Opened ' + basename(path),
-    missing.length ? 'err' : '',
-  );
+  actions.load(p, path);
+  setStatus(missing.length ? `Missing media: ${missing.join(', ')}. Relink it in Sources.` : 'Opened ' + basename(path), missing.length ? 'err' : '');
 }
 
 // ---------- boot ----------
@@ -415,24 +455,23 @@ export async function boot() {
   if (booted) return;
   booted = true;
   store.subscribe((s, prev) => {
-    if (s.doc !== prev.doc) scheduleRender(drafting ? 0 : 60);
-    if (s.doc !== prev.doc || s.saved !== prev.saved || s.projectPath !== prev.projectPath) syncTitle();
+    if (s.project !== prev.project || s.compId !== prev.compId) scheduleRender(drafting ? 0 : 60);
+    if (s.project !== prev.project || s.saved !== prev.saved || s.projectPath !== prev.projectPath) syncTitle();
   });
   syncTitle();
   window.moshpit.onProxyProgress((hash, f) => store.setState((st) => ({ proxyProgress: { ...st.proxyProgress, [hash]: f } })));
   const samples = await makeSamples();
   // A project opened at launch may have arrived while the samples were generating.
   const s = store.getState();
-  if (s.projectPath || s.doc.sources.length) return;
-  const doc = { ...s.doc, sources: samples };
-  store.setState({ doc, saved: doc });
+  if (s.projectPath || s.project.media.length) return;
+  actions.load(newProject(samples), null);
+  const clip = store.getState().clipId;
+  const chain = clip ? locateClip(store.getState().project, clip).clip.chain : [];
+  store.setState({ open: Object.fromEntries(chain.slice(1, 2).map((f) => [f.id, true])) });
 }
 
 function syncTitle() {
-  const s = store.getState(),
-    dirty = isDirty(s);
-  window.moshpit.setTitle(
-    `${s.projectPath ? basename(s.projectPath) : 'Untitled'}${dirty ? ' •' : ''} — Moshpit`,
-    dirty,
-  );
+  const s = store.getState(), dirty = isDirty(s);
+  window.moshpit.setTitle(`${s.projectPath ? basename(s.projectPath) : 'Untitled'}${dirty ? ' •' : ''} — Moshpit`, dirty);
 }
+

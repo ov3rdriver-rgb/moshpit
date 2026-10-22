@@ -2,6 +2,8 @@
 
 Work the milestones in order. Each one ends with a running app, passing tests, the checklist below ticked, and an entry in `docs/CHANGELOG.md`.
 
+Each milestone also ends with a short **polish pass**: work through the open items in `docs/BACKLOG.md` that belong to what was just built, using the app hands-on. Small issues found along the way are fixed immediately with a regression test.
+
 ## M0: Engine port and parity harness
 - [x] Monorepo set up: pnpm workspaces, TypeScript strict, Vitest, ESLint, Prettier.
 - [x] Playwright script that loads `prototype/moshpit.html`, injects fixed test images, sets each effect alone with default params and seed 4417, and saves golden PNGs to `packages/engine/test/goldens/`.
@@ -25,10 +27,10 @@ Work the milestones in order. Each one ends with a running app, passing tests, t
 - [x] Audio passthrough on export.
 
 ## M3: Timeline
-- [ ] Tracks and clips: move, trim, split, slip; track blend, opacity, mute and solo.
-- [ ] Multi-source clips: the base mix works with video sources, each with its own in-point.
-- [ ] Nested comps as sources. Resample a frame or range into a new media item.
-- [ ] Snapping to frames and markers. Tempo map set manually (BPM and offset) with bar and beat snapping.
+- [x] Tracks and clips: move, trim, split, slip; track blend, opacity, mute and solo.
+- [x] Multi-source clips: the base mix works with video sources, each with its own in-point.
+- [x] Nested comps as sources. Resample a frame or range into a new media item.
+- [x] Snapping to frames and markers. Tempo map set manually (BPM and offset) with bar and beat snapping.
 
 ## M4: Automation
 - [ ] Keyframes on any animatable param (linear, hold, bezier, ease presets), with a curve editor.

@@ -1,0 +1,96 @@
+import { describe, expect, test } from 'vitest';
+import { offscreenRaster } from '../host/offscreen';
+import {
+  applyRecipe, compDependsOn, defaultStill, framesNeeded, makeFrame, renderComp, renderStill,
+  type Clip, type Comp, type Frame, type MediaItem, type SourceProvider, type Timeline, type Track,
+} from '../src';
+
+function img(W: number, H: number, seed: number): Frame {
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < W * H; i++) data.set([(i * seed) % 255, (i * 3 + seed * 40) % 255, (i % W) * 3, 255], i * 4);
+  return { width: W, height: H, data };
+}
+const IMG: Record<string, Frame> = { a: img(120, 80, 7), b: img(80, 120, 11) };
+const media = (id: string): MediaItem => ({ id, name: id, hash: id, width: IMG[id].width, height: IMG[id].height, origin: 'file' });
+const VID: MediaItem = { id: 'v', name: 'v', hash: 'v', width: 160, height: 90, origin: 'file', video: { fps: 10, duration: 2, frames: 20, hasAudio: false } };
+
+const still = applyRecipe(defaultStill(), 'Classic mosh');
+const clip = (id: string, start: number, length: number, sources: Clip['sources'], chain = still.clip.chain): Clip =>
+  ({ id, start, length, sources, base: still.clip.base, chain });
+const track = (id: string, clips: Clip[], over: Partial<Track> = {}): Track =>
+  ({ id, name: id, blend: 'normal', opacity: 1, mute: false, solo: false, clips, ...over });
+const comp = (id: string, tracks: Track[], over: Partial<Comp> = {}): Comp => ({
+  id, name: id, fps: 10, frames: 20, longSide: 128, aspect: 'first image', background: 'transparent', seed: 4417, tracks, finalChain: [], ...over,
+});
+const timeline = (comps: Comp[]): Timeline => ({ media: [media('a'), media('b'), VID], comps, tempo: { bpm: 120, offset: 0, beatsPerBar: 4 }, markers: [] });
+
+const provider = (videoFrames: Record<string, Frame> = {}): SourceProvider => ({
+  image: async (m) => IMG[m.id],
+  video: (key) => videoFrames[key],
+});
+const render = (t: Timeline, id: string, frame: number, p = provider()) => renderComp(t, id, frame, offscreenRaster, p).then((r) => r.frame);
+const mean = (f: Frame) => f.data.reduce((s, v) => s + v, 0) / f.data.length;
+
+describe('timeline', () => {
+  test('a one-clip comp renders exactly like the still it came from', async () => {
+    const t = timeline([comp('c', [track('t', [clip('k', 0, 20, [{ media: 'a' }, { media: 'b' }])])])]);
+    const s = { ...still, longSide: 128 };
+    const ref = await renderStill(s, [IMG.a, IMG.b], offscreenRaster, 128, 0);
+    expect((await render(t, 'c', 0)).data).toEqual(ref.frame.data);
+  });
+
+  test('clips are live only within their range; empty frames are transparent', async () => {
+    const t = timeline([comp('c', [track('t', [clip('k', 5, 5, [{ media: 'a' }], [])])])]);
+    expect(mean(await render(t, 'c', 2))).toBe(0);
+    expect(mean(await render(t, 'c', 6))).toBeGreaterThan(0);
+    expect(mean(await render(t, 'c', 10))).toBe(0);
+  });
+
+  test('seed modes count from the clip start, so moving a clip keeps its look', async () => {
+    const chain = [{ ...still.clip.chain.at(-1)!, seedMode: { kind: 'everyFrame' as const } }];
+    const at = (start: number) => timeline([comp('c', [track('t', [clip('k', start, 10, [{ media: 'a' }], chain)])])]);
+    expect((await render(at(0), 'c', 3)).data).toEqual((await render(at(7), 'c', 10)).data);
+  });
+
+  test('mute, solo, opacity and blend', async () => {
+    const top = track('top', [clip('k1', 0, 20, [{ media: 'a' }], [])]);
+    const bottom = track('bottom', [clip('k2', 0, 20, [{ media: 'b' }], [])]);
+    const base = await render(timeline([comp('c', [top, bottom])]), 'c', 0);
+    const onlyTop = await render(timeline([comp('c', [top])]), 'c', 0);
+    expect(base.data).toEqual(onlyTop.data); // opaque normal top track covers the bottom
+    const muted = await render(timeline([comp('c', [{ ...top, mute: true }, bottom])]), 'c', 0);
+    const onlyBottom = await render(timeline([comp('c', [bottom], { aspect: '120:80' })]), 'c', 0);
+    expect(muted.data).toEqual(onlyBottom.data);
+    const soloed = await render(timeline([comp('c', [top, { ...bottom, solo: true }])]), 'c', 0);
+    expect(soloed.data).toEqual(onlyBottom.data);
+    const half = await render(timeline([comp('c', [{ ...top, opacity: 0.5 }, bottom])]), 'c', 0);
+    expect(half.data).not.toEqual(base.data);
+    expect(half.data).not.toEqual(onlyBottom.data);
+    const diff = await render(timeline([comp('c', [{ ...top, blend: 'difference' }, bottom])]), 'c', 0);
+    expect(diff.data).not.toEqual(base.data);
+  });
+
+  test('video sources are requested by key and nested comps recurse', async () => {
+    const inner = comp('inner', [track('t', [clip('k', 0, 20, [{ media: 'v', in: 0.5 }], [])])], { aspect: '16:9' });
+    const outer = comp('outer', [track('t', [clip('k2', 2, 10, [{ comp: 'inner', in: 3 }], [])])], { aspect: '1:1' });
+    const t = timeline([inner, outer]);
+    const needs = framesNeeded(t, 'outer', 4);
+    expect(needs).toHaveLength(1);
+    // in-point 0.5 s at 10 fps = frame 5; nested in-point 3 + clip-local 2 = inner frame 5; 5 + 5 = 10.
+    expect(needs[0]).toMatchObject({ index: 10, fps: 10 });
+    const frames = Object.fromEntries(needs.map((n) => [n.key, makeFrame(n.width, n.height, new Uint8ClampedArray(n.width * n.height * 4).fill(200))]));
+    const out = await render(t, 'outer', 4, provider(frames));
+    expect([out.width, out.height]).toEqual([128, 128]);
+    expect(mean(out)).toBeGreaterThan(100);
+    await expect(render(t, 'outer', 4)).rejects.toThrow(/not supplied/);
+  });
+
+  test('cycle detection', () => {
+    const a = comp('a', [track('t', [clip('k', 0, 1, [{ comp: 'b' }])])]);
+    const b = comp('b', [track('t', [clip('k', 0, 1, [{ media: 'a' }])])]);
+    const t = timeline([a, b]);
+    expect(compDependsOn(t, 'b', 'a')).toBe(false);
+    expect(compDependsOn(t, 'a', 'b')).toBe(true);
+    expect(compDependsOn(t, 'b', 'b')).toBe(true);
+  });
+});

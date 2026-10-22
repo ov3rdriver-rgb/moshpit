@@ -1,7 +1,7 @@
 // Encoded media bytes by content hash. Pixels never enter the store; the store holds MediaRefs.
 import { mulberry32 } from '@moshpit/engine';
 import type { PickedFile } from '../shared/api';
-import type { MediaOrigin, MediaRef } from '../shared/project';
+import type { MediaItem as MediaRef, MediaOrigin } from '@moshpit/engine';
 import type { RenderPool } from './render/pool';
 
 const bytesByHash = new Map<string, Uint8Array>();

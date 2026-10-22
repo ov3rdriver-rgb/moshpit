@@ -10,24 +10,35 @@ import {
   exportPreset,
   importPreset,
   MAX_EXPORT,
-  newProject,
+  newProjectCmd,
   openProjectDialog,
   openProjectPath,
   reseed,
   resample,
   saveProject,
   setStatus,
+  targetClip,
+  tryRun,
 } from './controller';
+import { addMarker, deleteSelectedClip, splitAtPlayhead } from './components/Timeline';
 import { EXPORT_FORMATS, queueExport } from './exporter';
 import { seek, setLoop, step, togglePlay } from './player';
-import { actions, store, useApp, type ExportFormatId } from './store';
+import { actions, currentComp, store, useApp, type ExportFormatId } from './store';
 
 const ASPECTS = ['first image', '1:1', '4:5', '16:9', '9:16'];
+/** Which chain card each recipe opens, matching the prototype. */
+const RECIPE_OPEN: Record<string, number> = {
+  'Mosaic drip portrait': 1, 'Body-part collage': 1, 'Landmark mesh': 2, 'Blob tracker': 2, 'Colour blob tracker': 0, 'Classic mosh': 1,
+};
 const LONG_SIDES = [512, 768, 1024, 1600, 2048];
 const EXPORT_SIZES = [0, 2048, 4096, 6144, MAX_EXPORT];
 
 const isTextField = (t: EventTarget | null) =>
   t instanceof HTMLElement && !!t.closest('input,select,textarea');
+/** Typing into a field: text-like inputs and textareas (not sliders, checkboxes or dropdowns). */
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLTextAreaElement ||
+  (t instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button', 'color'].includes(t.type));
 
 function undoRedo(redo: boolean) {
   // In a text field, undo edits the text; elsewhere it undoes the last document edit.
@@ -39,7 +50,7 @@ function undoRedo(redo: boolean) {
 }
 
 export const COMMANDS: Record<MenuCommand, () => unknown> = {
-  new: newProject,
+  new: newProjectCmd,
   open: openProjectDialog,
   save: () => saveProject(),
   saveAs: () => saveProject(true),
@@ -56,10 +67,11 @@ export const COMMANDS: Record<MenuCommand, () => unknown> = {
 };
 
 function TopBar() {
-  const still = useApp((s) => s.doc.still);
+  const comp = useApp(currentComp);
   const exportSize = useApp((s) => s.exportSize);
   const exportFormat = useApp((s) => s.exportFormat);
-  const frames = useApp((s) => s.doc.timing.frames);
+  const frames = comp.frames;
+  const set = (args: Record<string, unknown>) => tryRun('comp.set', { comp: comp.id, ...args });
   const canUndo = useApp((s) => s.past.length > 0);
   const canRedo = useApp((s) => s.future.length > 0);
   return (
@@ -88,11 +100,11 @@ function TopBar() {
           type="number"
           min={0}
           max={999999}
-          key={still.seed}
-          defaultValue={still.seed}
+          key={comp.seed}
+          defaultValue={comp.seed}
           onBlur={(e) => {
             const v = Math.min(999999, Math.max(0, Math.floor(+e.target.value) || 0));
-            if (v !== still.seed) actions.setSeed(v);
+            if (v !== comp.seed) set({ seed: v });
             else e.target.value = String(v);
           }}
           onKeyDown={(e) => {
@@ -105,7 +117,7 @@ function TopBar() {
       </div>
       <div className="ctl">
         <label htmlFor="aspect">frame</label>
-        <select id="aspect" value={still.aspect} onChange={(e) => actions.setAspect(e.target.value)}>
+        <select id="aspect" value={comp.aspect} onChange={(e) => set({ aspect: e.target.value })}>
           {ASPECTS.map((a) => (
             <option key={a}>{a}</option>
           ))}
@@ -117,10 +129,14 @@ function TopBar() {
           id="recipe"
           value=""
           onChange={(e) => {
-            if (e.target.value) {
-              actions.applyRecipe(e.target.value);
-              setStatus('Loaded recipe ' + e.target.value);
-            }
+            const clip = targetClip();
+            if (!e.target.value) return;
+            if (!clip) return setStatus('Select a clip to apply a recipe to.', 'err');
+            tryRun('recipe.apply', { clip, recipe: e.target.value });
+            const chain = store.getState().project.comps.flatMap((c) => c.tracks.flatMap((t) => t.clips)).find((c) => c.id === clip)?.chain ?? [];
+            const open = RECIPE_OPEN[e.target.value] ?? 0;
+            store.setState({ open: chain[open] ? { [chain[open].id]: true } : {} });
+            setStatus('Loaded recipe ' + e.target.value);
           }}
         >
           <option value="">Load a recipe…</option>
@@ -131,7 +147,7 @@ function TopBar() {
       </div>
       <div className="ctl">
         <label htmlFor="bg">background</label>
-        <select id="bg" value={still.background} onChange={(e) => actions.setBackground(e.target.value)}>
+        <select id="bg" value={comp.background} onChange={(e) => set({ background: e.target.value })}>
           {['transparent', 'white', 'black'].map((b) => (
             <option key={b}>{b}</option>
           ))}
@@ -139,7 +155,7 @@ function TopBar() {
       </div>
       <div className="ctl">
         <label htmlFor="size">long side</label>
-        <select id="size" value={still.longSide} onChange={(e) => actions.setLongSide(+e.target.value)}>
+        <select id="size" value={comp.longSide} onChange={(e) => set({ longSide: +e.target.value })}>
           {LONG_SIDES.map((n) => (
             <option key={n} value={n}>
               {n}
@@ -206,7 +222,19 @@ export function App() {
         store.setState({ variations: false });
         return;
       }
-      if (isTextField(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Space plays from anywhere except while typing, so it still works after using a dropdown or slider.
+      if (e.key === ' ' && !isTyping(e.target) && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        togglePlay();
+        return;
+      }
+      if (isTextField(e.target)) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        splitAtPlayhead();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'r' || e.key === 'R') reseed();
       else if (e.key === 's' || e.key === 'S') resample();
       else if (e.key === ' ') {
@@ -219,6 +247,12 @@ export function App() {
       else if (e.key === 'Home') seek(0);
       else if (e.key === 'i' || e.key === 'I') setLoop('in');
       else if (e.key === 'o' || e.key === 'O') setLoop('out');
+      else if (e.key === 'm' || e.key === 'M') addMarker();
+      else if (e.key === 'n' || e.key === 'N') {
+        const order = ['off', 'frames', 'beats', 'bars'] as const, s = store.getState().snap;
+        store.setState({ snap: order[(order.indexOf(s) + 1) % order.length] });
+        setStatus('Snap: ' + store.getState().snap);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelectedClip();
     };
     const onPaste = (e: ClipboardEvent) => {
       const fs = [...(e.clipboardData?.files ?? [])];

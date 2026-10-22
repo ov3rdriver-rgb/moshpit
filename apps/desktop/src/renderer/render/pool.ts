@@ -89,7 +89,7 @@ export class RenderPool {
     for (const slot of this.slots) {
       if (slot.job || !this.queue.length) continue;
       const job = this.queue.shift()!;
-      const missing = job.req.sources.filter((h): h is string => typeof h === 'string' && !slot.media.has(h));
+      const missing = job.req.images.filter((h) => !slot.media.has(h));
       for (const h of missing) {
         const bytes = this.media.get(h);
         if (!bytes) {
@@ -103,7 +103,7 @@ export class RenderPool {
       }
       slot.job = job;
       // Raw frames are transferred, not copied: the caller hands them over.
-      const transfer = job.req.sources.flatMap((s) => (typeof s === 'string' ? [] : [s.data]));
+      const transfer = Object.values(job.req.videos).map((v) => v.data);
       slot.worker.postMessage({ t: 'render', id: job.id, req: job.req } satisfies ToWorker, transfer);
     }
   }

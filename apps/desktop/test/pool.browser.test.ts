@@ -1,4 +1,4 @@
-import { applyRecipe, defaultStill } from '@moshpit/engine';
+import { newProject } from '@moshpit/project';
 import { afterAll, describe, expect, it } from 'vitest';
 import { RenderPool, StaleRender } from '../src/renderer/render/pool';
 import type { RenderRequest } from '../src/renderer/render/protocol';
@@ -19,14 +19,14 @@ async function testImage(w: number, h: number) {
 const pool = new RenderPool(3);
 afterAll(() => pool.dispose());
 
-const req = (over: Partial<RenderRequest> = {}): RenderRequest => ({
-  still: applyRecipe(defaultStill(), 'Classic mosh'),
-  sources: ['a', 'b'],
-  longSide: 256,
-  sourceCap: 2048,
-  flatten: true,
-  png: false,
-  frame: 0,
+const project = newProject([
+  { id: 'a', name: 'a', hash: 'a', width: 400, height: 300, origin: 'file' },
+  { id: 'b', name: 'b', hash: 'b', width: 300, height: 400, origin: 'file' },
+]);
+const req = (over: Partial<RenderRequest> = {}, seed = 4417): RenderRequest => ({
+  timeline: { ...project, comps: project.comps.map((c) => ({ ...c, longSide: 256, seed })) },
+  comp: project.mainComp, frame: 0, longSide: 256, sourceCap: 2048, images: ['a', 'b'], videos: {},
+  flatten: true, png: false,
   ...over,
 });
 
@@ -41,7 +41,7 @@ describe('render pool', () => {
 
   it('keeps only the newest pending preview', async () => {
     const jobs = Array.from({ length: 8 }, (_, i) =>
-      pool.render(req({ still: { ...req().still, seed: i } }), 'preview'),
+      pool.render(req({}, i), 'preview'),
     );
     const results = await Promise.allSettled(jobs);
     expect(results.at(-1)!.status).toBe('fulfilled');
@@ -79,6 +79,6 @@ describe('render pool', () => {
   });
 
   it('reports unknown media as an error', async () => {
-    await expect(pool.render(req({ sources: ['missing'] }))).rejects.toThrow(/not loaded/);
+    await expect(pool.render(req({ images: ['missing'] }))).rejects.toThrow(/not loaded/);
   });
 });

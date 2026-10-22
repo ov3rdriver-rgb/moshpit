@@ -33,7 +33,9 @@ export type StreamMsg =
 export interface EmbeddedMedia {
   /** Path relative to the project file. */
   rel: string;
-  bytes: Uint8Array;
+  /** The file's bytes, or a file to copy (resampled videos in the app's cache). */
+  bytes?: Uint8Array;
+  from?: string;
 }
 
 export type MenuCommand =
@@ -71,6 +73,8 @@ export interface MoshpitApi {
    */
   videoStream(req: StreamRequest, id: number): void;
   pickExportPath(suggestedName: string, ext: string): Promise<string | null>;
+  /** A fresh path for a resampled range in the app's cache (copied next to the project on save). */
+  resamplePath(name: string): Promise<string>;
   exportStart(id: number, o: EncodeOptions): Promise<void>;
   exportFrame(id: number, rgba: Uint8Array): Promise<void>;
   exportEnd(id: number): Promise<void>;

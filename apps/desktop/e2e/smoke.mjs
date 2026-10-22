@@ -37,6 +37,8 @@ const t0 = Date.now();
 let app = await launch();
 try {
   const page = await app.firstWindow();
+  // Wait for the generated samples, so the first import replaces them (as on a real first launch).
+  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
   assert.equal(await page.locator('.th').count(), 3, 'three sample sources');
   assert.equal(await page.locator('.fx').count(), 6, 'default chain');
@@ -109,7 +111,7 @@ try {
   const media = await readdir(join(dir, 'Untitled.media'));
   assert.equal(media.length, 4);
   const project = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
-  assert.equal(project.version, 3);
+  assert.equal(project.version, 4);
   assert.ok(project.media.every((m) => m.path.startsWith('Untitled.media/')));
   assert.match(
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()),

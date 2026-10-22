@@ -1,6 +1,7 @@
 // Param panels generated from engine schemas: one control per param kind, nothing hand-built.
-import type { ParamDef, ParamSchema } from '@moshpit/engine';
+import { paramHelp, type ParamDef, type ParamSchema } from '@moshpit/engine';
 import { setDrafting, setStatus, tryRun } from '../controller';
+import { sourceName } from '../names';
 import { actions, currentClip, store, useApp } from '../store';
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -13,23 +14,26 @@ function setValue(t: ParamTarget, key: string, value: unknown) {
   else tryRun('base.set', { clip: t.base, key, value }, `base:${t.base}:${key}`);
 }
 
-function ParamControl({ target, k, def, value }: { target: ParamTarget; k: string; def: ParamDef; value: unknown }) {
+function ParamControl({ target, k, def, value, help }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
   const scope = 'effect' in target ? target.effect : `base-${target.base}`;
   const id = `${scope}-${k}`;
   const set = (v: unknown) => setValue(target, k, v);
   const sourceCount = useApp((s) => currentClip(s)?.sources.length ?? 0);
   const sourceNames = useApp((s) => {
     const c = currentClip(s);
-    return (c?.sources ?? []).map((x) => ('media' in x ? s.project.media.find((m) => m.id === x.media)?.name : `comp: ${s.project.comps.find((cc) => cc.id === x.comp)?.name}`) ?? '?').join('\u0000');
+    return (c?.sources ?? []).map((x) => sourceName(s.project, x)).join('\u0000');
   });
   const picking = useApp((s) => s.picking);
-  const label = <label htmlFor={id}>{def.label}</label>;
+  const tip =
+    (help ?? def.label) +
+    (def.kind === 'number' ? ` (${def.min} to ${def.max}, now ${def.step < 1 ? (value as number).toFixed(2) : value})` : '');
+  const label = <label htmlFor={id} title={tip}>{def.label}</label>;
 
   switch (def.kind) {
     case 'number': {
       const fmt = (v: number) => (def.step < 1 ? v.toFixed(2) : String(v));
       return (
-        <div className="prm">
+        <div className="prm" title={tip}>
           {label}
           <input
             type="range" id={id} min={def.min} max={def.max} step={def.step} value={value as number}
@@ -46,7 +50,7 @@ function ParamControl({ target, k, def, value }: { target: ParamTarget; k: strin
       return (
         <div className="prm wide">
           {label}
-          <select id={id} value={value as string} onChange={(e) => { set(e.target.value); actions.endGesture(); }}>
+          <select id={id} title={tip} value={value as string} onChange={(e) => { set(e.target.value); actions.endGesture(); }}>
             {def.options.map((o) => <option key={o}>{o}</option>)}
           </select>
         </div>
@@ -56,7 +60,7 @@ function ParamControl({ target, k, def, value }: { target: ParamTarget; k: strin
       return (
         <div className="prm wide">
           {label}
-          <select id={id} value={String(v < 0 && def.allowSelf ? -1 : wrap(v, n))} onChange={(e) => { set(+e.target.value); actions.endGesture(); }}>
+          <select id={id} title={tip} value={String(v < 0 && def.allowSelf ? -1 : wrap(v, n))} onChange={(e) => { set(+e.target.value); actions.endGesture(); }}>
             {def.allowSelf && <option value="-1">this frame</option>}
             {names.map((name, i) => <option key={i} value={String(i)}>{`${i + 1} · ${name}`}</option>)}
           </select>
@@ -69,10 +73,10 @@ function ParamControl({ target, k, def, value }: { target: ParamTarget; k: strin
         <div className="prm wide">
           {label}
           <div className="colorpick">
-            <input type="color" id={id} value={value as string} onChange={(e) => set(e.target.value)} />
+            <input type="color" id={id} title={tip} value={value as string} onChange={(e) => set(e.target.value)} />
             {'effect' in target && (
               <button
-                type="button" className={'btn mini' + (active ? ' on' : '')}
+                type="button" className={'btn mini' + (active ? ' on' : '')} title="Click a pixel in the monitor to use its colour (Esc cancels)"
                 onClick={() => {
                   store.setState({ picking: active ? null : { effect: target.effect, key: k } });
                   setStatus(active ? 'Colour pick cancelled' : 'Click the image to pick a colour', active ? '' : 'busy');
@@ -89,24 +93,25 @@ function ParamControl({ target, k, def, value }: { target: ParamTarget; k: strin
       return (
         <div className="prm wide">
           {label}
-          <input type="text" className="txt" id={id} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
+          <input type="text" className="txt" id={id} title={tip} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
         </div>
       );
     case 'bool':
       return (
         <div className="prm wide">
           {label}
-          <input type="checkbox" id={id} checked={!!value} onChange={(e) => { set(e.target.checked); actions.endGesture(); }} />
+          <input type="checkbox" id={id} title={tip} checked={!!value} onChange={(e) => { set(e.target.checked); actions.endGesture(); }} />
         </div>
       );
   }
 }
 
-export function ParamList({ target, schema, values }: { target: ParamTarget; schema: ParamSchema; values: Record<string, unknown> }) {
+/** `helpFor` is the help table key: an effect type, or 'base' for the base mix. */
+export function ParamList({ target, schema, values, helpFor }: { target: ParamTarget; schema: ParamSchema; values: Record<string, unknown>; helpFor: string }) {
   return (
     <>
       {Object.entries(schema).map(([k, def]) =>
-        def.visibleWhen && !def.visibleWhen(values) ? null : <ParamControl key={k} target={target} k={k} def={def} value={values[k]} />,
+        def.visibleWhen && !def.visibleWhen(values) ? null : <ParamControl key={k} target={target} k={k} def={def} value={values[k]} help={paramHelp(helpFor, k)} />,
       )}
     </>
   );

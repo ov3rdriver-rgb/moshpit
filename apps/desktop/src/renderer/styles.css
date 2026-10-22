@@ -659,3 +659,26 @@ body {
 .ruler .loop .lh:hover{opacity:.5}
 .ruler .loop .lh.in{left:-5px}
 .ruler .loop .lh.out{right:-5px}
+
+/* Media bin, clip kinds, drops */
+.binlist{display:flex;flex-direction:column;gap:4px}
+.bitem{display:flex;gap:8px;align-items:center;padding:4px;border:1px solid var(--line);border-radius:4px;background:var(--panel2);cursor:grab}
+.bitem:hover{border-color:var(--cy)}
+.bitem.missing{border-color:var(--mg);cursor:default}
+.bthumb{flex:none;width:56px;height:36px;border-radius:3px;background:#0d0f16 no-repeat left center/auto 100%;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.bthumb img{width:100%;height:100%;object-fit:cover}
+.bmeta{display:flex;flex-direction:column;min-width:0;flex:1}
+.bname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bmeta .aux{font-family:var(--mono);font-size:10px;color:var(--muted)}
+.srcactions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.th.below .vthumb{background:repeating-linear-gradient(135deg,#171b2a 0 6px,#1f2438 6px 12px)}
+.clip.mosh{background-color:#3a1f3f;border-color:#6a3a72}
+.clip.sel{border-color:var(--cy)}
+.clip.primary{box-shadow:0 0 0 1px var(--cy)}
+.lane.over{background:rgba(62,224,255,.08)}
+.trow.current .thead{border-left:2px solid var(--cy)}
+.tlbar select[aria-label="Track height"]{padding:2px 4px;font-size:11px}
+/* Long names in dropdowns must not widen the rack */
+.rack{overflow-x:hidden}
+.prm select,.prm .txt{min-width:0;width:100%}
+.srcactions select{min-width:0;max-width:100%}

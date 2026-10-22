@@ -35,6 +35,8 @@ const t0 = Date.now();
 let app = await launch();
 try {
   const page = await app.firstWindow();
+  // Wait for the generated samples, so the first import replaces them (as on a real first launch).
+  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
 
   // Import: the video replaces the samples and sets the comp to 90 frames at 30 fps.
@@ -94,6 +96,17 @@ try {
   assert.ok(peak <= 10, `too many ffmpeg processes while scrubbing: ${peak}`);
   assert.ok(settled <= 3, `ffmpeg processes left running: ${settled}`);
   assert.equal(await page.evaluate(() => window.__moshpitState().playing), false, 'scrubbing pauses playback');
+
+  // A clip whose in-point runs it past the end of its video holds the last frame and keeps playing.
+  await page.evaluate(() => { const s = window.__moshpitState(), c = s.project.comps[0].tracks[0].clips[0]; window.__moshpitRun('source.set', { clip: c.id, index: 0, in: 2.5 }); });
+  await page.keyboard.press('Home');
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(2000);
+  await page.keyboard.press(' ');
+  const held = await page.evaluate(() => window.__moshpitState().frame);
+  console.log(`played past the video's end to frame ${held}`);
+  assert.ok(held > 40, `playback stalled at frame ${held} after the video ended`);
+  await page.evaluate(() => { const s = window.__moshpitState(), c = s.project.comps[0].tracks[0].clips[0]; window.__moshpitRun('source.set', { clip: c.id, index: 0, in: 0 }); });
 
   // Seed modes: every frame on the grain effect.
   await page.locator('.fx[data-fx="noise"] .name').click();

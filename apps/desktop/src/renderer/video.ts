@@ -47,6 +47,8 @@ export class VideoFeed {
   private next = 0;
   private ended = false;
   private started = false;
+  /** The last few frames handed out, so a repeated request doesn't wait on a stream that has moved past it. */
+  private recent = new Map<number, Uint8Array>();
   private closed = false;
   private generation = 0;
 
@@ -93,11 +95,15 @@ export class VideoFeed {
 
   /** A frame's pixels; each frame is handed out once and then dropped from the buffer. */
   async get(index: number): Promise<Uint8Array> {
+    // The same frame asked for again (a clip held on the last frame of its video, or two clips at one in-point).
+    const again = this.recent.get(index);
+    if (again) return again;
     let data = this.frames.get(index);
     if (data) {
       this.frames.delete(index);
       this.port?.postMessage({ credits: 1 });
-    } else if (this.ended && index >= this.next) {
+    } else if (this.ended && (index >= this.next || index >= this.from)) {
+      // The stream has finished: anything it didn't deliver comes from a one-off decode.
       data = await this.single(index);
     } else {
       if (!this.started || index < this.from || index > this.next + this.ahead) {
@@ -122,6 +128,8 @@ export class VideoFeed {
         this.port?.postMessage({ credits: 1 });
       }
     this.from = Math.max(this.from, index);
+    this.recent.set(index, data);
+    if (this.recent.size > 4) this.recent.delete(this.recent.keys().next().value!);
     return data;
   }
 
@@ -136,6 +144,7 @@ export class VideoFeed {
 
   close() {
     this.closed = true;
+    this.recent.clear();
     this.generation++;
     this.port?.postMessage({ close: true });
     this.port?.close();

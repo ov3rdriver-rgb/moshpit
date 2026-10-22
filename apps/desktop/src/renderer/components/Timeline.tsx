@@ -2,7 +2,8 @@
 import { TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
 import { barBeat, gridLines, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { useRef, useState } from 'react';
-import { setStatus, tryRun } from '../controller';
+import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
+import { BIN_MIME, sourceName } from '../names';
 import { seek } from '../player';
 import { actions, currentComp, store, useApp } from '../store';
 
@@ -18,16 +19,16 @@ function snapFrame(frame: number, ignore: string | null) {
 
 function sourceLabel(p: Project, clip: Clip) {
   const s = clip.sources[0];
-  if (!s) return 'empty';
-  const name = 'media' in s ? p.media.find((m) => m.id === s.media)?.name : `▣ ${p.comps.find((c) => c.id === s.comp)?.name}`;
-  return (name ?? '?') + (clip.sources.length > 1 ? ` +${clip.sources.length - 1}` : '');
+  if (!s) return clip.kind === 'mosh' ? 'mosh (no sources)' : 'empty';
+  return (clip.kind === 'mosh' ? '◆ ' : '') + sourceName(p, s) + (clip.sources.length > 1 ? ` +${clip.sources.length - 1}` : '');
 }
 
 type Drag = { kind: 'move' | 'start' | 'end' | 'slip'; clip: Clip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
 
 function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
-  const selected = useApp((s) => s.clipId === clip.id);
+  const selected = useApp((s) => s.selected.includes(clip.id));
+  const primary = useApp((s) => s.clipId === clip.id);
   const project = useApp((s) => s.project);
   const strips = useApp((s) => s.strips);
   const drag = useRef<Drag | null>(null);
@@ -36,13 +37,20 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
   const strip = vid?.video ? strips[vid.hash] : undefined;
   return (
     <div
-      className={'clip' + (selected ? ' sel' : '')}
+      className={'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '')}
       data-clip={clip.id}
       style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
       title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}`}
       onPointerDown={(e) => {
         e.stopPropagation();
-        actions.selectClip(clip.id);
+        store.setState({ trackId: track.id });
+        // Ctrl/Cmd/Shift-click adds to the selection (for Combine); a plain click selects and starts a drag.
+        if (e.ctrlKey || e.metaKey || e.shiftKey) {
+          actions.selectClip(clip.id, true);
+          return;
+        }
+        if (!store.getState().selected.includes(clip.id) || store.getState().selected.length === 1) actions.selectClip(clip.id);
+        else store.setState({ clipId: clip.id, tab: 'clip' });
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
         const kind = e.altKey ? 'slip' : x < EDGE ? 'start' : x > r.width - EDGE ? 'end' : 'move';
         const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>('[data-track]') ?? [])].map((el) => {
@@ -86,22 +94,25 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
 function TrackRow({ track, index, count, rowsRef }: { track: Track; index: number; count: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
+  const current = useApp((s) => s.trackId === track.id);
+  const rowH = useApp((s) => s.rowH);
+  const [over, setOver] = useState(false);
   return (
-    <div className={'trow' + (track.mute ? ' muted' : '')}>
+    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '')} style={{ height: rowH }}>
       <div className="thead" style={{ width: HEAD }}>
         <input
-          className="tname" aria-label="Track name" value={track.name}
+          className="tname" aria-label="Track name" title="Track name" value={track.name}
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
         <div className="tctl">
           <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute" onClick={() => tryRun('track.set', { track: track.id, mute: !track.mute })}>M</button>
           <button type="button" className={'tb' + (track.solo ? ' on' : '')} aria-pressed={track.solo} title="Solo" onClick={() => tryRun('track.set', { track: track.id, solo: !track.solo })}>S</button>
-          <select aria-label="Track blend" value={track.blend} onChange={(e) => tryRun('track.set', { track: track.id, blend: e.target.value })}>
+          <select aria-label="Track blend" title="How this track blends onto the tracks below" value={track.blend} onChange={(e) => tryRun('track.set', { track: track.id, blend: e.target.value })}>
             {TRACK_BLENDS.map((b) => <option key={b}>{b}</option>)}
           </select>
           <input
-            type="range" aria-label="Track opacity" min={0} max={1} step={0.01} value={track.opacity}
+            type="range" aria-label="Track opacity" title={`Track opacity (${Math.round(track.opacity * 100)}%)`} min={0} max={1} step={0.01} value={track.opacity}
             onChange={(e) => tryRun('track.set', { track: track.id, opacity: +e.target.value }, `topac:${track.id}`)}
             onPointerUp={() => actions.endGesture()}
           />
@@ -111,12 +122,31 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
         </div>
       </div>
       <div
-        className="lane" data-track={track.id} style={{ width: frames * zoom }}
+        className={'lane' + (over ? ' over' : '')} data-track={track.id} style={{ width: frames * zoom }}
         onPointerDown={(e) => {
-          // Clicking empty lane: deselect and move the playhead.
+          // Clicking empty lane: deselect, make this the current track and move the playhead.
           actions.selectClip(null);
+          store.setState({ trackId: track.id });
           const r = e.currentTarget.getBoundingClientRect();
           seek((e.clientX - r.left) / store.getState().zoom);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          // Drop from the bin or your files: media clips at the pointer (snapped). Alt inserts instead of overwriting.
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(false);
+          const r = e.currentTarget.getBoundingClientRect();
+          const start = Math.max(0, snapFrame((e.clientX - r.left) / store.getState().zoom, null));
+          const insert = e.altKey;
+          const bin = e.dataTransfer.getData(BIN_MIME);
+          if (bin) placeMedia([JSON.parse(bin)], track.id, start, insert);
+          else if (e.dataTransfer.files.length) addBrowserFiles(e.dataTransfer.files, { to: 'track', track: track.id, start, insert });
         }}
       >
         {track.clips.map((c) => <ClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} />)}
@@ -221,9 +251,83 @@ export function addMarker() {
   tryRun('marker.add', { frame: s.frame });
 }
 
-export function deleteSelectedClip() {
+/** Delete the selected clips; with `ripple`, later clips on their tracks close up. One undo step. */
+export function deleteSelectedClip(ripple = false) {
+  const ids = store.getState().selected;
+  if (!ids.length) return;
+  const key = `del:${ids.join(',')}`;
+  for (const clip of ids) tryRun(ripple ? 'clip.rippleDelete' : 'clip.remove', { clip }, key);
+  actions.endGesture();
+  actions.selectClip(null);
+}
+
+/** Combine the selected clips (or the one selected clip) into a mosh clip. */
+export function combineSelected() {
+  const ids = store.getState().selected;
+  if (!ids.length) return setStatus('Select clips to combine (Ctrl/Cmd-click to select several).', 'err');
+  const id = tryRun<string>('clip.combine', { clips: ids });
+  if (id) actions.selectClip(id);
+}
+
+export function breakApartSelected() {
   const id = store.getState().clipId;
-  if (id) { tryRun('clip.remove', { clip: id }); actions.selectClip(null); }
+  if (!id) return;
+  const ids = tryRun<string[]>('clip.breakApart', { clip: id });
+  if (ids?.length) store.setState({ selected: ids, clipId: ids[0] });
+}
+
+export function duplicateSelected() {
+  const id = store.getState().clipId;
+  if (!id) return;
+  const copy = tryRun<string>('clip.duplicate', { clip: id });
+  if (copy) actions.selectClip(copy);
+}
+
+export function copySelected() {
+  const s = store.getState(), id = s.clipId;
+  const clip = id && currentComp(s).tracks.flatMap((t) => t.clips).find((c) => c.id === id);
+  if (!clip) return false;
+  store.setState({ clipboard: structuredClone(clip) });
+  setStatus('Copied clip');
+  return true;
+}
+
+/** Paste the copied clip at the playhead on the current track (or the top track). */
+export function pasteClip() {
+  const s = store.getState(), comp = currentComp(s);
+  if (!s.clipboard) return false;
+  const track = (s.trackId && comp.tracks.find((t) => t.id === s.trackId)?.id) ?? comp.tracks[0].id;
+  const id = tryRun<string>('clip.paste', { track, start: s.frame, clip: s.clipboard });
+  if (id) actions.selectClip(id);
+  return true;
+}
+
+/** Close the gap under the playhead on the current track. */
+export function closeGap() {
+  const s = store.getState(), comp = currentComp(s);
+  const track = (s.trackId && comp.tracks.find((t) => t.id === s.trackId)?.id) ?? comp.tracks[0].id;
+  tryRun('gap.close', { track, frame: s.frame });
+}
+
+/** A mosh clip over the tracks below: an adjustment layer that moshes. Placed on a new track above the current one. */
+export function addMoshClip() {
+  const s = store.getState(), comp = currentComp(s), key = `mosh:${Date.now()}`;
+  const idx = Math.max(0, comp.tracks.findIndex((t) => t.id === s.trackId));
+  const track = actions.run<string>('track.add', { comp: comp.id, index: idx, name: 'Mosh' }, key);
+  const start = s.loop ? s.loop.in : s.frame;
+  const length = s.loop ? s.loop.out - s.loop.in : Math.max(1, comp.frames - start);
+  const id = actions.run<string>('clip.add', { track, start, length, sources: [{ below: true }], recipe: 'Classic mosh' }, key);
+  actions.endGesture();
+  store.setState({ trackId: track });
+  actions.selectClip(id);
+}
+
+/** Add a track above the current one (or on top). */
+export function addTrack() {
+  const s = store.getState(), comp = currentComp(s);
+  const idx = Math.max(0, comp.tracks.findIndex((t) => t.id === s.trackId));
+  const id = tryRun<string>('track.add', { comp: comp.id, index: idx });
+  if (id) store.setState({ trackId: id });
 }
 
 function TempoControls() {
@@ -233,7 +337,7 @@ function TempoControls() {
     <div className="ctl">
       <label htmlFor="bpm">bpm</label>
       <input
-        id="bpm" type="number" min={20} max={400} step={0.1} key={`b${tempo.bpm}`} defaultValue={tempo.bpm}
+        id="bpm" type="number" title="Tempo in beats per minute, for the beat grid and snapping" min={20} max={400} step={0.1} key={`b${tempo.bpm}`} defaultValue={tempo.bpm}
         onBlur={(e) => { const v = +e.target.value; if (v >= 20 && v <= 400 && v !== tempo.bpm) tryRun('tempo.set', { bpm: v }); }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
       />
@@ -250,11 +354,11 @@ function TempoControls() {
       </button>
       <label htmlFor="offset">offset</label>
       <input
-        id="offset" type="number" min={0} step={0.01} key={`o${tempo.offset}`} defaultValue={tempo.offset}
+        id="offset" type="number" title="Seconds from the start to the first downbeat" min={0} step={0.01} key={`o${tempo.offset}`} defaultValue={tempo.offset}
         onBlur={(e) => { const v = +e.target.value; if (v >= 0 && v !== tempo.offset) tryRun('tempo.set', { offset: v }); }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
       />
-      <select aria-label="Beats per bar" value={tempo.beatsPerBar} onChange={(e) => tryRun('tempo.set', { beatsPerBar: +e.target.value })}>
+      <select aria-label="Beats per bar" title="Time signature: beats per bar" value={tempo.beatsPerBar} onChange={(e) => tryRun('tempo.set', { beatsPerBar: +e.target.value })}>
         {[2, 3, 4, 5, 6, 7, 8].map((b) => <option key={b} value={b}>{b}/4</option>)}
       </select>
     </div>
@@ -266,25 +370,26 @@ function CompBar() {
   const comp = useApp(currentComp);
   const snapMode = useApp((s) => s.snap);
   const zoom = useApp((s) => s.zoom);
+  const rowH = useApp((s) => s.rowH);
   return (
     <div className="tlbar">
       <div className="ctl">
         <label htmlFor="comp">comp</label>
-        <select id="comp" value={comp.id} onChange={(e) => actions.selectComp(e.target.value)}>
+        <select id="comp" title="The comp you're viewing and editing" value={comp.id} onChange={(e) => actions.selectComp(e.target.value)}>
           {comps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <button type="button" className="btn mini" onClick={() => { const id = tryRun<string>('comp.add', {}); if (id) actions.selectComp(id); }}>New</button>
-        <button type="button" className="btn mini" onClick={() => { const id = tryRun<string>('comp.duplicate', { comp: comp.id }); if (id) actions.selectComp(id); }}>Duplicate</button>
+        <button type="button" className="btn mini" title="New empty comp (use it as a source in other comps)" onClick={() => { const id = tryRun<string>('comp.add', {}); if (id) actions.selectComp(id); }}>New</button>
+        <button type="button" className="btn mini" title="Copy this comp, tracks and all" onClick={() => { const id = tryRun<string>('comp.duplicate', { comp: comp.id }); if (id) actions.selectComp(id); }}>Duplicate</button>
       </div>
       <div className="ctl">
         <label htmlFor="fps">fps</label>
-        <select id="fps" value={comp.fps} onChange={(e) => tryRun('comp.set', { comp: comp.id, fps: +e.target.value })}>
+        <select id="fps" title="Comp frame rate" value={comp.fps} onChange={(e) => tryRun('comp.set', { comp: comp.id, fps: +e.target.value })}>
           {[12, 15, 24, 25, 30, 48, 50, 60].map((f) => <option key={f}>{f}</option>)}
           {![12, 15, 24, 25, 30, 48, 50, 60].includes(comp.fps) && <option value={comp.fps}>{comp.fps.toFixed(3)}</option>}
         </select>
         <label htmlFor="frames">frames</label>
         <input
-          id="frames" type="number" min={1} max={100000} key={comp.frames} defaultValue={comp.frames}
+          id="frames" type="number" title="Comp length in frames (1 is a still)" min={1} max={100000} key={comp.frames} defaultValue={comp.frames}
           onBlur={(e) => { const v = Math.max(1, Math.min(100000, Math.floor(+e.target.value) || 1)); if (v !== comp.frames) tryRun('comp.set', { comp: comp.id, frames: v }); }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         />
@@ -292,12 +397,20 @@ function CompBar() {
       <TempoControls />
       <div className="ctl">
         <label htmlFor="snap">snap</label>
-        <select id="snap" value={snapMode} onChange={(e) => store.setState({ snap: e.target.value as SnapMode })}>
+        <select id="snap" title="What clip edges, the loop and drops snap to (N cycles)" value={snapMode} onChange={(e) => store.setState({ snap: e.target.value as SnapMode })}>
           {(['off', 'frames', 'beats', 'bars'] as const).map((m) => <option key={m}>{m}</option>)}
         </select>
         <button type="button" className="btn mini" title="Split at playhead (Ctrl/Cmd+K)" onClick={splitAtPlayhead}>Split</button>
         <button type="button" className="btn mini" title="Marker at playhead (M)" onClick={addMarker}>Marker</button>
-        <button type="button" className="btn mini" onClick={() => tryRun('track.add', { comp: comp.id })}>+ Track</button>
+        <button type="button" className="btn mini" title="New track above the current one" onClick={addTrack}>+ Track</button>
+        <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
+        <button type="button" className="btn mini" title="Combine selected clips into a mosh clip (Ctrl/Cmd+G)" onClick={combineSelected}>Combine</button>
+        <button type="button" className="btn mini" title="Close the gap at the playhead" onClick={closeGap}>Close gap</button>
+        <select aria-label="Track height" title="Track height" value={rowH} onChange={(e) => store.setState({ rowH: +e.target.value })}>
+          <option value={32}>small</option>
+          <option value={44}>medium</option>
+          <option value={72}>large</option>
+        </select>
         <input
           type="range" aria-label="Zoom" title="Zoom (Ctrl+scroll over the timeline)" min={-6} max={5} step={0.05} value={Math.log2(zoom)}
           onChange={(e) => setZoom(2 ** +e.target.value)}

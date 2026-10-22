@@ -79,3 +79,14 @@ describe('presets and recipes', () => {
     expect(() => importPresetV1({ hello: 1 })).toThrow('not a Moshpit preset');
   });
 });
+
+describe('help text', () => {
+  test('every effect and every param (and the base mix) has help', async () => {
+    const { EFFECT_HELP, PARAM_HELP } = await import('../src');
+    for (const e of EFFECT_LIST) {
+      expect(EFFECT_HELP[e.type], e.type).toBeTruthy();
+      for (const k of Object.keys(e.params)) expect(PARAM_HELP[e.type]?.[k], `${e.type}.${k}`).toBeTruthy();
+    }
+    for (const k of Object.keys(BASE_PARAMS)) expect(PARAM_HELP.base[k], `base.${k}`).toBeTruthy();
+  });
+});

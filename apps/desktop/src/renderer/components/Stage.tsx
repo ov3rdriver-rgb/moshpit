@@ -144,7 +144,7 @@ function Variations() {
     <div className="overlay" role="dialog" aria-label="Variations">
       <div className="ph">
         <h2>Variations · click one to keep its seed</h2>
-        <button type="button" className="btn" onClick={() => store.setState({ variations: false })}>
+        <button type="button" className="btn" title="Close without changing the seed (Esc)" onClick={() => store.setState({ variations: false })}>
           Close
         </button>
       </div>
@@ -187,13 +187,13 @@ function Jobs() {
               {j.message ? ` · ${j.message}` : ''}
             </span>
             {(j.state === 'running' || j.state === 'queued') && (
-              <button type="button" className="btn mini" onClick={() => cancelExport(j.id)}>Cancel</button>
+              <button type="button" className="btn mini" title="Stop this export and delete the partial file" onClick={() => cancelExport(j.id)}>Cancel</button>
             )}
           </div>
         );
       })}
       {jobs.some((j) => j.state !== 'running' && j.state !== 'queued') && (
-        <button type="button" className="btn mini" onClick={clearFinished}>Clear finished</button>
+        <button type="button" className="btn mini" title="Remove finished, failed and cancelled exports from this list" onClick={clearFinished}>Clear finished</button>
       )}
     </div>
   );

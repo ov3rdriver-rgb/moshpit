@@ -19,6 +19,8 @@ function run(p: Project, ...steps: [string, Record<string, unknown>][]) {
   }
   return { p, results };
 }
+/** A source's in-point (tracks-below sources have none). */
+const inOf = (c: { sources: object[] }, i: number) => (c.sources[i] as { in?: number }).in ?? 0;
 const main = (p: Project) => p.comps.find((c) => c.id === p.mainComp)!;
 const firstClip = (p: Project) => main(p).tracks[0].clips[0];
 
@@ -38,6 +40,14 @@ describe('file format', () => {
     expect(firstClip(p).chain[0].params.rx).toBeDefined();
     expect(p.media[0].path).toBe('/p/a.png');
     expect(p.tempo).toEqual({ bpm: 120, offset: 0, beatsPerBar: 4 });
+  });
+
+  it('v3 clips open as mosh clips', () => {
+    const p = newProject([IMG]);
+    const v3 = JSON.parse(JSON.stringify(toFile(p, (a) => a)));
+    v3.version = 3;
+    for (const c of v3.comps) for (const t of c.tracks) for (const k of t.clips) delete k.kind;
+    expect(firstClip(fromFile(JSON.stringify(v3), (r) => r)).kind).toBe('mosh');
   });
 
   it('opens a v2 (M2) project with a video and in-point', () => {
@@ -105,14 +115,14 @@ describe('commands', () => {
     p = run(p, ['clip.trim', { clip: id, edge: 'start', frame: 130 }]).p;
     expect(locateClip(p, id).clip).toMatchObject({ start: 130, length: 65, sources: [{ media: 'vid', in: 1.4 }] });
     p = run(p, ['clip.slip', { clip: id, delta: -10 }]).p;
-    expect(locateClip(p, id).clip.sources[0].in).toBeCloseTo(1);
+    expect(inOf(locateClip(p, id).clip, 0)).toBeCloseTo(1);
     p = run(p, ['clip.move', { clip: id, start: 100 }]).p;
     expect(firstClip(p).length).toBe(100);
     const s = run(p, ['clip.split', { clip: id, frame: 120 }]);
     p = s.p;
     const a = locateClip(p, id).clip, b = locateClip(p, s.results[0] as string).clip;
     expect([a.start, a.length, b.start, b.length]).toEqual([100, 20, 120, 45]);
-    expect(b.sources[0].in).toBeCloseTo(1 + 20 / 25);
+    expect(inOf(b, 0)).toBeCloseTo(1 + 20 / 25);
     expect(b.chain.map((f) => f.seedKey ?? f.id)).toEqual(a.chain.map((f) => f.seedKey ?? f.id));
     p = run(p, ['clip.trim', { clip: s.results[0] as string, edge: 'end', frame: 150 }]).p;
     expect(locateClip(p, s.results[0] as string).clip.length).toBe(30);
@@ -156,6 +166,97 @@ describe('commands', () => {
     const r = run(newProject(), ['tempo.set', { bpm: 128, offset: 0.25 }], ['marker.add', { frame: 40, name: 'drop' }], ['marker.add', { frame: 10 }]);
     expect(r.p.tempo).toMatchObject({ bpm: 128, offset: 0.25 });
     expect(r.p.markers.map((m) => m.frame)).toEqual([10, 40]);
+  });
+});
+
+describe('media clips, combine and editing', () => {
+  const setup = () => {
+    let { p } = run(newProject([IMG]), ['media.add', { item: VID }]);
+    p = run(p, ['comp.set', { comp: p.mainComp, frames: 200, fps: 25 }]).p;
+    const t = main(p).tracks[0].id;
+    p = run(p, ['clip.remove', { clip: firstClip(p).id }]).p;
+    return { p, t };
+  };
+
+  it('media clips hold one source and default to the media length', () => {
+    const { p: p0, t } = setup();
+    const r = run(p0, ['clip.addMedia', { track: t, start: 10, source: { media: 'vid', in: 1 } }], ['clip.addMedia', { track: t, start: 100, source: { media: 'img' }, length: 20 }]);
+    const [v, i] = r.results as string[];
+    expect(locateClip(r.p, v).clip).toMatchObject({ kind: 'media', start: 10, length: 75, chain: [] });
+    expect(locateClip(r.p, i).clip).toMatchObject({ kind: 'media', start: 100, length: 20 });
+    expect(() => runCommand(r.p, 'source.add', { clip: v, source: { media: 'img' } })).toThrow(/one source/);
+    expect(() => runCommand(r.p, 'base.set', { clip: v, key: 'mode', value: 'strips' })).toThrow(/no base mix/);
+    expect(() => runCommand(r.p, 'clip.addMedia', { track: t, start: 0, source: { below: true } })).toThrow(/mosh clips/);
+    const conv = run(r.p, ['clip.convert', { clip: v }], ['source.add', { clip: v, source: { below: true } }]).p;
+    expect(locateClip(conv, v).clip).toMatchObject({ kind: 'mosh', sources: [{ media: 'vid', in: 1 }, { below: true }] });
+  });
+
+  it('insert pushes later clips right (splitting one that spans the point); overwrite trims', () => {
+    const { p: p0, t } = setup();
+    const r = run(p0, ['clip.addMedia', { track: t, start: 0, source: { media: 'img' }, length: 50 }], ['clip.addMedia', { track: t, start: 60, source: { media: 'img' }, length: 10 }]);
+    const ins = run(r.p, ['clip.addMedia', { track: t, start: 20, source: { media: 'img' }, length: 15, insert: true }]).p;
+    expect(main(ins).tracks[0].clips.map((k) => [k.start, k.length])).toEqual([[0, 20], [20, 15], [35, 30], [75, 10]]);
+    const over = run(r.p, ['clip.addMedia', { track: t, start: 20, source: { media: 'img' }, length: 15 }]).p;
+    expect(main(over).tracks[0].clips.map((k) => [k.start, k.length])).toEqual([[0, 20], [20, 15], [35, 15], [60, 10]]);
+  });
+
+  it('overwriting inside a video clip keeps its tail, content in place', () => {
+    const { p: p0, t } = setup();
+    const r = run(p0, ['clip.addMedia', { track: t, start: 0, source: { media: 'vid' } }], ['clip.addMedia', { track: t, start: 20, source: { media: 'img' }, length: 10 }]);
+    const tail = main(r.p).tracks[0].clips[2];
+    expect([tail.start, tail.length]).toEqual([30, 70]);
+    expect(inOf(tail, 0)).toBeCloseTo(30 / 25);
+  });
+
+  it('combine and break apart round-trip sources onto tracks', () => {
+    const { p: p0, t } = setup();
+    const added = run(p0, ['track.add', { comp: p0.mainComp, index: 1 }]);
+    let p = added.p;
+    const results = added.results;
+    const t2 = results[0] as string;
+    const a = run(p, ['clip.addMedia', { track: t, start: 10, source: { media: 'vid', in: 1 } }], ['clip.addMedia', { track: t2, start: 20, source: { media: 'img' }, length: 30 }]);
+    p = a.p;
+    const [va, ib] = a.results as string[];
+    p = run(p, ['effect.add', { target: va, type: 'rgb' }]).p;
+    const c = run(p, ['clip.combine', { clips: [va, ib] }]);
+    p = c.p;
+    const combined = locateClip(p, c.results[0] as string);
+    expect(combined.track.id).toBe(t);
+    expect(combined.clip).toMatchObject({ kind: 'mosh', start: 10, length: 75, sources: [{ media: 'vid', in: 1 }, { media: 'img' }] });
+    expect(combined.clip.chain.map((f) => f.type)).toEqual(['rgb']);
+    expect(main(p).tracks.flatMap((x) => x.clips)).toHaveLength(1);
+    const b = run(p, ['clip.breakApart', { clip: combined.clip.id }]);
+    p = b.p;
+    expect((b.results[0] as string[]).map((id) => locateClip(p, id).clip.kind)).toEqual(['media', 'media']);
+    expect(main(p).tracks).toHaveLength(3);
+  });
+
+  it('media.remove refuses media in use', () => {
+    const { p: p0, t } = setup();
+    const p = run(p0, ['clip.addMedia', { track: t, start: 0, source: { media: 'img' }, length: 5 }]).p;
+    expect(() => runCommand(p, 'media.remove', { media: 'img' })).toThrow(/used by a clip/);
+    expect(run(p, ['media.remove', { media: 'vid' }]).p.media.map((m) => m.id)).toEqual(['img']);
+  });
+
+  it('duplicate, paste, ripple delete and close gap', () => {
+    const { p: p0, t } = setup();
+    const r = run(p0, ['clip.addMedia', { track: t, start: 0, source: { media: 'img' }, length: 10 }], ['clip.addMedia', { track: t, start: 30, source: { media: 'img' }, length: 10 }]);
+    let p = r.p;
+    const [a1, a2] = r.results as string[];
+    p = run(p, ['effect.add', { target: a1, type: 'noise' }]).p;
+    const d = run(p, ['clip.duplicate', { clip: a1 }]);
+    p = d.p;
+    const dup = locateClip(p, d.results[0] as string).clip, orig = locateClip(p, a1).clip;
+    expect(dup.start).toBe(10);
+    expect(dup.chain[0].id).not.toBe(orig.chain[0].id);
+    expect(dup.chain[0].seedKey).toBe(orig.chain[0].id);
+    const pasted = run(p, ['clip.paste', { track: t, start: 50, clip: orig }]);
+    expect(locateClip(pasted.p, pasted.results[0] as string).clip.start).toBe(50);
+    p = run(p, ['gap.close', { track: t, frame: 25 }]).p;
+    expect(locateClip(p, a2).clip.start).toBe(20);
+    p = run(p, ['clip.rippleDelete', { clip: d.results[0] as string }]).p;
+    expect(locateClip(p, a2).clip.start).toBe(10);
+    expect(() => runCommand(p, 'gap.close', { track: t, frame: 5 })).toThrow(/no gap/);
   });
 });
 

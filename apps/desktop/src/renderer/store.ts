@@ -38,8 +38,16 @@ export interface AppState {
   compId: string;
   /** The clip the rack edits. */
   clipId: string | null;
-  /** Rack tab: the selected clip, or the comp (settings and final chain). */
-  tab: 'clip' | 'comp';
+  /** Rack tab: the media bin, the selected clip, or the comp (settings and final chain). */
+  tab: 'bin' | 'clip' | 'comp';
+  /** All selected clips (the rack edits `clipId`, the primary one). */
+  selected: string[];
+  /** The track new tracks go above and pastes land on. */
+  trackId: string | null;
+  /** A copied clip, pasted with Ctrl/Cmd+V. */
+  clipboard: Clip | null;
+  /** Timeline track height in pixels. */
+  rowH: number;
   open: Record<string, boolean>;
   resampleMode: ResampleMode;
   /** Export long side: 0 means the comp's long side. */
@@ -76,6 +84,8 @@ const firstClip = (p: Project, compId: string) => p.comps.find((c) => c.id === c
 const fresh = (project: Project) => ({
   project, past: [] as Project[], future: [] as Project[], saved: project, lastKey: null, lastAt: 0, notes: {},
   compId: project.mainComp, clipId: firstClip(project, project.mainComp)?.id ?? null,
+  selected: firstClip(project, project.mainComp) ? [firstClip(project, project.mainComp)!.id] : [],
+  trackId: null as string | null,
   frame: 0, playing: false, loop: null, picking: null,
 });
 
@@ -100,6 +110,8 @@ export const createAppStore = (project = newProject()) =>
     snap: 'beats',
     zoom: 6,
     view: { z: 1, x: 0, y: 0 },
+    clipboard: null,
+    rowH: 44,
   }));
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -160,9 +172,19 @@ export function projectActions(store: AppStore) {
       set({ saved: get().project, projectPath });
     },
     selectComp(compId: string) {
-      set({ compId, clipId: firstClip(get().project, compId)?.id ?? null, frame: 0, loop: null, playing: false });
+      const c = firstClip(get().project, compId);
+      set({ compId, clipId: c?.id ?? null, selected: c ? [c.id] : [], trackId: null, frame: 0, loop: null, playing: false });
     },
-    selectClip: (clipId: string | null) => set({ clipId, tab: 'clip' }),
+    /** Select one clip, or with `add` toggle it in a multi-selection. */
+    selectClip(clipId: string | null, add = false) {
+      if (!clipId) return set({ clipId: null, selected: [] });
+      const sel = get().selected;
+      if (add) {
+        const next = sel.includes(clipId) ? sel.filter((x) => x !== clipId) : [...sel, clipId];
+        return set({ selected: next, clipId: next.at(-1) ?? null, tab: 'clip' });
+      }
+      set({ clipId, selected: [clipId], tab: 'clip' });
+    },
     toggleOpen: (id: string) => set({ open: { ...get().open, [id]: !get().open[id] } }),
   };
 }
@@ -189,4 +211,7 @@ export const actions = projectActions(store);
 export const useApp = <T,>(sel: (s: AppState) => T) => useStore(store, sel);
 
 // Read-only view of the state for end-to-end tests and debugging from the devtools console.
-(globalThis as unknown as { __moshpitState?: () => AppState }).__moshpitState = () => store.getState();
+const debug = globalThis as unknown as { __moshpitState?: () => AppState; __moshpitRun?: (name: string, args: Record<string, unknown>) => unknown };
+debug.__moshpitState = () => store.getState();
+// Run a command on the app's project, as the UI would (tests and debugging).
+debug.__moshpitRun = (name, args) => actions.run(name, args);

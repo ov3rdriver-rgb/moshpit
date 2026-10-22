@@ -42,9 +42,12 @@ async function dragBy(page, sel, dx, { x = 'mid', alt = false } = {}) {
 }
 
 const t0 = Date.now();
+let saved = null;
 let app = await launch();
 try {
   const page = await app.firstWindow();
+  // Wait for the generated samples, so the first import replaces them (as on a real first launch).
+  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
   void comp;
 
@@ -75,16 +78,19 @@ try {
   assert.deepEqual(await state(page, (s) => s.view), { z: 1, x: 0, y: 0 });
 
   // Second track on top, with its own clip at the playhead (frame 0): deselect, then add media.
-  await page.click('text=+ Track');
+  await page.click('button:text-is("+ Track")');
   const lanes = page.locator('.lane');
   assert.equal(await lanes.count(), 2);
-  const topLane = await lanes.first().boundingBox();
-  await page.mouse.click(topLane.x + 2, topLane.y + topLane.height / 2);
+  // Importing goes to the bin; drag the video from the bin onto the top track at frame 0.
   await menu(app, 'addImages');
+  await page.click('[role="tab"] >> text=Media');
+  await page.waitForSelector('.bitem[data-media]');
+  await page.locator('.bitem[data-media]').first().dragTo(lanes.first(), { targetPosition: { x: 1, y: 10 } });
   await page.waitForFunction(() => document.querySelectorAll('.clip').length === 2);
   let clips = await clipsOf(page);
   assert.equal(clips[0].length, 1, 'top track has the new clip');
   const top = clips[0][0].id;
+  assert.equal(await state(page, (s) => s.project.comps[0].tracks[0].clips[0].kind), 'media');
 
   // Trim the top clip to 30 frames, then move it right; beat snapping lands it on a beat.
   const zoom = await state(page, (s) => s.zoom);
@@ -132,10 +138,14 @@ try {
   await page.press('#frames', 'Enter');
   const innerLane = await page.locator('.lane').first().boundingBox();
   await page.mouse.click(innerLane.x + 2, innerLane.y + innerLane.height / 2);
-  await menu(app, 'addImages');
+  // Double-clicking a bin item places it at the playhead on the current track.
+  await page.click('[role="tab"] >> text=Media');
+  await page.locator('.bitem[data-media]').first().dblclick();
   await page.waitForFunction(() => document.querySelectorAll('.clip').length === 1);
   await page.selectOption('#comp', { label: 'Main' });
   await page.locator(`[data-clip="${top}"]`).click({ position: { x: 4, y: 10 } });
+  // A media clip holds one source: make it a mosh clip to add the comp.
+  await page.click('text=Make mosh clip');
   await page.selectOption('[aria-label="Add comp as source"]', { label: 'Comp 2' });
   await page.waitForSelector('.th.nested');
   await rendered(page);
@@ -160,6 +170,52 @@ try {
   const n = execFileSync(join(ffdir, 'ffprobe' + exe), ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(dir, mp4)]).toString().trim();
   assert.equal(Number(n), 15);
 
+  // Editing: copy/paste, duplicate, combine, break apart, ripple delete, and a mosh clip over the tracks below.
+  const bottomClips = (await clipsOf(page))[1];
+  const [b1, b2] = bottomClips.map((c) => c.id);
+  await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
+  await page.locator(`[data-clip="${b2}"]`).click({ position: { x: 4, y: 10 }, modifiers: ['Control'] });
+  assert.deepEqual(await state(page, (s) => s.selected), [b1, b2]);
+  await page.keyboard.press('Control+G');
+  let all = await clipsOf(page);
+  assert.equal(all[1].length, 1, 'two bottom clips combined into one');
+  const combined = all[1][0];
+  assert.deepEqual([combined.start, combined.length], [0, 90]);
+  assert.equal(await state(page, (s) => s.project.comps[0].tracks[1].clips[0].kind), 'mosh');
+  await page.click('[role="tab"] >> text=Clip');
+  const tracksBefore = await state(page, (s) => s.project.comps[0].tracks.length);
+  await page.click('text=Break apart');
+  assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBefore + 1, 'break apart adds a track per extra source');
+  await menu(app, 'undo');
+  await menu(app, 'undo');
+  assert.equal((await clipsOf(page))[1].length, 2, 'undo restores the split clips');
+  await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
+  await page.keyboard.press('Control+C');
+  await page.keyboard.press('End');
+  await page.evaluate(() => 0);
+  const before2 = (await clipsOf(page))[1].length;
+  await page.keyboard.press('Control+D');
+  all = await clipsOf(page);
+  assert.equal(all[1].length, before2, 'duplicate after a clip that ends at the comp end overwrites nothing new');
+  await page.keyboard.press('Shift+Delete');
+  await page.click('button:text-is("+ Mosh")');
+  const moshTrack = await state(page, (s) => s.project.comps[0].tracks.find((t) => t.name === 'Mosh'));
+  assert.ok(moshTrack && moshTrack.clips[0].sources[0].below, 'mosh clip over the tracks below');
+  await rendered(page);
+
+  // Every visible control explains itself: a title on it or on its row.
+  const untitled = async () => page.evaluate(() =>
+    [...document.querySelectorAll('button, select, input')]
+      .filter((el) => el.offsetParent !== null && !el.closest('[title]'))
+      .map((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}"`));
+  for (const tab of ['Media', 'Clip', 'Comp']) {
+    await page.click(`[role="tab"] >> text=${tab}`);
+    await page.evaluate(() => document.querySelectorAll('.fx .name[aria-expanded="false"]').forEach((b) => b.click()));
+    const missing = await untitled();
+    assert.deepEqual(missing, [], `controls without tooltips on the ${tab} tab`);
+  }
+  await page.click('[role="tab"] >> text=Clip');
+
   // Loop region: drag the middle to move it, the end handle to extend it (both snap to beats).
   const z = await state(page, (s) => s.zoom);
   const lb = await page.locator('.ruler .loop').boundingBox();
@@ -178,7 +234,8 @@ try {
   await menu(app, 'save');
   await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));
   const file = JSON.parse(await readFile(join(dir, 'Untitled.mosh'), 'utf8'));
-  assert.equal(file.version, 3);
+  assert.equal(file.version, 4);
+  saved = { comps: file.comps.length, tracks: file.comps[0].tracks.length, markers: file.markers.length, blend: file.comps[0].tracks.find((t) => t.clips.length && t.blend === 'difference')?.blend };
   assert.ok((await readdir(join(dir, 'Untitled.media'))).some((f) => f.endsWith('.mov')), 'resampled video copied next to the project');
 } finally {
   await app.close();
@@ -189,8 +246,9 @@ try {
   const page = await app.firstWindow();
   await page.waitForFunction(() => document.querySelectorAll('.clip').length >= 3, null, { timeout: 30000 });
   await rendered(page);
-  const s = await state(page, (st) => ({ comps: st.project.comps.length, tracks: st.project.comps[0].tracks.length, markers: st.project.markers.length, blend: st.project.comps[0].tracks[0].blend }));
-  assert.deepEqual(s, { comps: 2, tracks: 2, markers: 1, blend: 'difference' });
+  const s = await state(page, (st) => ({ comps: st.project.comps.length, tracks: st.project.comps[0].tracks.length, markers: st.project.markers.length, blend: st.project.comps[0].tracks.find((t) => t.clips.length && t.blend === 'difference')?.blend }));
+  assert.deepEqual(s, saved);
+  assert.deepEqual(saved, { comps: 2, tracks: 3, markers: 1, blend: 'difference' });
   if (shots) await page.screenshot({ path: join(shots, 'timeline-reopened.png') });
 } finally {
   await app.close();

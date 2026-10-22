@@ -2,7 +2,7 @@
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
   applyRecipe, BASE_PARAMS, compDependsOn, defaultStill, EFFECTS, importPresetV1, makeInstance, RECIPES, resolveParams,
-  TRACK_BLENDS, type ClipSource, type EffectInstance, type MediaItem, type SeedMode,
+  TRACK_BLENDS, type Clip, type ClipSource, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
 import { chainOf, comp, locateClip, locateEffect, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
 
@@ -69,8 +69,11 @@ export function runCommand(p: Project, name: string, args: Record<string, unknow
 
 // ---------- helpers ----------
 
-/** Keep a track's clips sorted and non-overlapping: a moved or grown clip trims what it lands on. */
-function settle(clips: { id: string; start: number; length: number }[], keep: string) {
+/**
+ * Keep a track's clips sorted and non-overlapping, as an overwrite edit: the clip `keep` wins, what it covers is
+ * removed, what it overlaps is trimmed, and a clip it lands inside is split around it.
+ */
+function settle(p: Project, clips: Clip[], keep: string, fps: number) {
   const k = clips.find((c) => c.id === keep)!;
   const end = k.start + k.length;
   for (let i = clips.length - 1; i >= 0; i--) {
@@ -79,14 +82,28 @@ function settle(clips: { id: string; start: number; length: number }[], keep: st
     const ce = c.start + c.length;
     if (ce <= k.start || c.start >= end) continue;
     if (c.start >= k.start && ce <= end) clips.splice(i, 1); // covered: removed
-    else if (c.start < k.start) c.length = k.start - c.start; // overlaps our head: trim its tail
-    else { c.length = ce - end; c.start = end; } // overlaps our tail: trim its head
+    else if (c.start < k.start && ce > end) {
+      // Landed inside it: keep its head, and its tail after us (content continues where it was).
+      const tail = cloneClip(c);
+      tail.start = end;
+      tail.length = ce - end;
+      c.length = k.start - c.start;
+      clips.push(tail);
+      shiftIns(p, tail.sources, end - c.start, fps);
+    } else if (c.start < k.start) c.length = k.start - c.start; // overlaps our head: trim its tail
+    else {
+      // Overlaps our tail: trim its head (its in-points move with it).
+      shiftIns(p, c.sources, end - c.start, fps);
+      c.length = ce - end;
+      c.start = end;
+    }
   }
   clips.sort((a, b) => a.start - b.start);
 }
 
 const mediaLength = (p: Project, sources: ClipSource[], fps: number) => {
   for (const s of sources) {
+    if ('below' in s) continue;
     if ('media' in s) {
       const m = p.media.find((x) => x.id === s.media);
       if (m?.video) return Math.max(1, Math.round((m.video.duration - (s.in ?? 0)) * fps));
@@ -99,6 +116,10 @@ const mediaLength = (p: Project, sources: ClipSource[], fps: number) => {
 };
 
 function checkSource(p: Project, compId: string, s: ClipSource) {
+  if ('below' in s) {
+    if (s.below !== true) throw new Error('A "below" source is {below: true}.');
+    return;
+  }
   if ('media' in s) {
     if (!p.media.some((m) => m.id === s.media)) throw new Error(`No media ${s.media}.`);
   } else {
@@ -140,6 +161,16 @@ def({
     if (!item?.id) throw new Error('media.add: item needs an id.');
     if (!p.media.some((m) => m.id === item.id)) p.media.push(item);
     return item.id;
+  },
+});
+def({
+  name: 'media.remove',
+  description: 'Remove a media item from the project library. Refused while any clip uses it.',
+  args: { media: str('Media id') },
+  apply(p, a) {
+    const used = p.comps.some((c) => c.tracks.some((t) => t.clips.some((k) => k.sources.some((s) => 'media' in s && s.media === a.media))));
+    if (used) throw new Error('That media is used by a clip. Remove those clips first.');
+    p.media = p.media.filter((m) => m.id !== a.media);
   },
 });
 def({
@@ -270,7 +301,7 @@ def({
 
 def({
   name: 'clip.add',
-  description: 'Add a clip to a track. Length defaults to the first video or comp source, else to the end of the comp. Returns its id.',
+  description: 'Add a mosh clip (a container: several sources, which can include {below:true}, a base mix and a chain) to a track. Length defaults to the first video or comp source, else to the end of the comp. Returns its id.',
   args: {
     track: str('Track id'), start: int('First frame', false, 0), length: int('Length in frames', true, 1),
     sources: json('Sources', '[{media:id, in?:seconds} | {comp:id, in?:frames}]', true),
@@ -290,7 +321,7 @@ def({
       clip.chain = s.clip.chain;
     }
     track.clips.push(clip);
-    settle(track.clips, clip.id);
+    settle(p, track.clips, clip.id, c.fps);
     if (start + length > c.frames && c.frames > 1) setCompFrames(c, start + length);
     return clip.id;
   },
@@ -319,7 +350,7 @@ def({
       t.track.clips.push(clip);
       dest = t.track;
     }
-    settle(dest.clips, clip.id);
+    settle(p, dest.clips, clip.id, c.fps);
   },
 });
 def({
@@ -336,7 +367,7 @@ def({
       clip.length = end - ns;
       shiftIns(p, clip.sources, d, c.fps);
     }
-    settle(track.clips, clip.id);
+    settle(p, track.clips, clip.id, c.fps);
   },
 });
 def({
@@ -373,12 +404,196 @@ def({
 /** Shift every source's in-point by `frames` comp frames (seconds for videos, frames for comps), never below 0. */
 function shiftIns(p: Project, sources: ClipSource[], frames: number, fps: number) {
   for (const s of sources) {
+    if ('below' in s) continue;
     if ('media' in s) {
       const m = p.media.find((x) => x.id === s.media);
       if (m?.video) s.in = Math.max(0, Math.round(((s.in ?? 0) + frames / fps) * 1e6) / 1e6);
-    } else s.in = Math.max(0, (s.in ?? 0) + frames);
+    } else if ('comp' in s) s.in = Math.max(0, (s.in ?? 0) + frames);
   }
 }
+
+// ---------- media clips, combine, break apart, duplicate, ripple ----------
+
+/** Make room at `start` on a track by pushing every clip at or after it right by `length` (insert edit). */
+function pushRight(track: Track, start: number, length: number) {
+  const tails: Clip[] = [];
+  for (const k of track.clips) {
+    if (k.start >= start) k.start += length;
+    else if (k.start + k.length > start) {
+      // A clip spanning the insert point is split around it.
+      const tail = { ...structuredClone(k), id: uid('clip'), start: start + length, length: k.start + k.length - start };
+      tail.chain = tail.chain.map((fx) => ({ ...fx, id: makeInstance(fx.type).id, seedKey: fx.seedKey ?? fx.id }));
+      k.length = start - k.start;
+      tails.push(tail);
+    }
+  }
+  track.clips.push(...tails);
+  track.clips.sort((x, y) => x.start - y.start);
+}
+
+/** Copy a clip with fresh ids; its effects keep their seed keys, so the copy looks the same. */
+function cloneClip(k: Clip): Clip {
+  const c = structuredClone(k);
+  c.id = uid('clip');
+  c.chain = c.chain.map((fx) => ({ ...fx, id: makeInstance(fx.type).id, seedKey: fx.seedKey ?? fx.id }));
+  return c;
+}
+
+/** Comps grow (never shrink) to fit clips placed past their end, unless they're still one-frame stills. */
+function growComp(c: Project['comps'][number], end: number) {
+  if (c.frames > 1 && end > c.frames) setCompFrames(c, end);
+}
+
+def({
+  name: 'clip.addMedia',
+  description: 'Add a media clip: one media item or comp on a track, like a clip in an editor. Overwrites what it lands on, or with insert:true pushes later clips right. Length defaults to the media\'s length (stills: to the comp end). Returns its id.',
+  args: {
+    track: str('Track id'), start: int('First frame', false, 0), source: json('The source', '{media:id, in?:seconds} | {comp:id, in?:frames}'),
+    length: int('Length in frames', true, 1), insert: bool('Insert (push later clips right) instead of overwriting', true),
+  },
+  apply(p, a) {
+    const { comp: c, track } = locateTrack(p, a.track as string), s = a.source as ClipSource;
+    if ('below' in s) throw new Error('Only mosh clips can take the tracks below.');
+    checkSource(p, c.id, s);
+    adoptVideoTiming(p, c.id, [s]);
+    const start = a.start as number;
+    const length = (a.length as number) ?? mediaLength(p, [s], c.fps) ?? Math.max(1, c.frames - start);
+    if (a.insert) pushRight(track, start, length);
+    const clip = newClip(start, length, [s], 'media');
+    track.clips.push(clip);
+    settle(p, track.clips, clip.id, c.fps);
+    growComp(c, Math.max(start + length, ...track.clips.map((k) => k.start + k.length)));
+    return clip.id;
+  },
+});
+def({
+  name: 'clip.combine',
+  description: 'Combine clips of one comp into a single mosh clip spanning them all, on the top-most of their tracks. Their sources become its sources (in-points lined up), their chains are joined in order. Returns its id.',
+  args: { clips: json('Clip ids', 'string[]') },
+  apply(p, a) {
+    const ids = a.clips as string[];
+    if (!Array.isArray(ids) || !ids.length) throw new Error('clip.combine: give at least one clip.');
+    const found = ids.map((id) => locateClip(p, id));
+    const c = found[0].comp;
+    if (found.some((f) => f.comp.id !== c.id)) throw new Error('Clips to combine must be in the same comp.');
+    const start = Math.min(...found.map((f) => f.clip.start)), end = Math.max(...found.map((f) => f.clip.start + f.clip.length));
+    const topIndex = Math.min(...found.map((f) => c.tracks.indexOf(f.track)));
+    const sources: ClipSource[] = [], chain: EffectInstance[] = [];
+    let base = found[0].clip.base;
+    for (const f of found) {
+      for (const s of f.clip.sources) {
+        if ('below' in s) { sources.push(s); continue; }
+        // Line content up with where it sat: a clip starting later shows its in-point earlier in the combined clip.
+        const shift = f.clip.start - start;
+        const copy = { ...s };
+        if ('media' in copy && p.media.find((m) => m.id === copy.media)?.video) copy.in = Math.max(0, (copy.in ?? 0) - shift / c.fps);
+        else if ('comp' in copy) copy.in = Math.max(0, (copy.in ?? 0) - shift);
+        sources.push(copy);
+      }
+      chain.push(...f.clip.chain);
+      if (f.clip.kind === 'mosh') base = f.clip.base;
+    }
+    for (const f of found) f.track.clips = f.track.clips.filter((k) => k.id !== f.clip.id);
+    const combined: Clip = { ...newClip(start, end - start, sources, 'mosh'), base, chain };
+    const top = c.tracks[topIndex];
+    top.clips.push(combined);
+    settle(p, top.clips, combined.id, c.fps);
+    return combined.id;
+  },
+});
+def({
+  name: 'clip.breakApart',
+  description: 'Split a mosh clip into media clips, one per media or comp source, on the clip\'s track and new tracks below it. Its chain stays on the first. Returns the new clip ids.',
+  args: { clip: str('Mosh clip id') },
+  apply(p, a) {
+    const { comp: c, track, clip, index } = locateClip(p, a.clip as string);
+    if (clip.kind !== 'mosh') throw new Error('Only mosh clips can be broken apart.');
+    const sources = clip.sources.filter((s) => !('below' in s));
+    if (!sources.length) throw new Error('This mosh clip has no media or comp sources.');
+    track.clips.splice(index, 1);
+    const ids: string[] = [];
+    let ti = c.tracks.indexOf(track);
+    sources.forEach((s, i) => {
+      let t = track;
+      if (i > 0) {
+        t = newTrack(`${track.name} ${i + 1}`);
+        c.tracks.splice(++ti, 0, t);
+      }
+      const k = { ...newClip(clip.start, clip.length, [s], 'media'), chain: i === 0 ? clip.chain : [] };
+      t.clips.push(k);
+      settle(p, t.clips, k.id, c.fps);
+      ids.push(k.id);
+    });
+    return ids;
+  },
+});
+def({
+  name: 'clip.convert',
+  description: 'Turn a media clip into a mosh clip (keeping its source and chain), so it can take more sources and a base mix.',
+  args: { clip: str('Clip id') },
+  apply(p, a) {
+    const { clip } = locateClip(p, a.clip as string);
+    if (clip.kind === 'mosh') return;
+    clip.kind = 'mosh';
+    clip.base = resolveParams(BASE_PARAMS, { mode: 'single', a: 0 });
+  },
+});
+def({
+  name: 'clip.duplicate',
+  description: 'Copy a clip (fresh ids, same look) to a start frame and track, by default right after itself. Returns the new id.',
+  args: { clip: str('Clip id'), start: int('First frame (default: after the clip)', true, 0), track: str('Track id (default: same track)', true) },
+  apply(p, a) {
+    const { comp: c, track, clip } = locateClip(p, a.clip as string);
+    const dest = a.track ? locateTrack(p, a.track as string) : { comp: c, track };
+    if (dest.comp.id !== c.id) throw new Error('Duplicate within the same comp; use clip.paste across comps.');
+    const k = cloneClip(clip);
+    k.start = (a.start as number) ?? clip.start + clip.length;
+    dest.track.clips.push(k);
+    settle(p, dest.track.clips, k.id, c.fps);
+    growComp(c, k.start + k.length);
+    return k.id;
+  },
+});
+def({
+  name: 'clip.paste',
+  description: 'Paste a copied clip (its JSON) onto a track at a frame, with fresh ids. Sources must exist in this project and not loop. Returns the new id.',
+  args: { track: str('Track id'), start: int('First frame', false, 0), clip: json('A clip, as copied', 'Clip'), insert: bool('Insert instead of overwrite', true) },
+  apply(p, a) {
+    const { comp: c, track } = locateTrack(p, a.track as string);
+    const k = cloneClip(a.clip as Clip);
+    for (const s of k.sources) checkSource(p, c.id, s);
+    k.start = a.start as number;
+    if (a.insert) pushRight(track, k.start, k.length);
+    track.clips.push(k);
+    settle(p, track.clips, k.id, c.fps);
+    growComp(c, k.start + k.length);
+    return k.id;
+  },
+});
+def({
+  name: 'clip.rippleDelete',
+  description: 'Delete a clip and pull every later clip on its track left to close the gap.',
+  args: { clip: str('Clip id') },
+  apply(p, a) {
+    const { track, clip, index } = locateClip(p, a.clip as string);
+    track.clips.splice(index, 1);
+    for (const k of track.clips) if (k.start >= clip.start + clip.length) k.start -= clip.length;
+  },
+});
+def({
+  name: 'gap.close',
+  description: 'Close the empty gap on a track that contains a frame, pulling later clips left.',
+  args: { track: str('Track id'), frame: int('A frame inside the gap', false, 0) },
+  apply(p, a) {
+    const { track } = locateTrack(p, a.track as string), f = a.frame as number;
+    if (track.clips.some((k) => f >= k.start && f < k.start + k.length)) throw new Error('There is no gap at that frame.');
+    const before = Math.max(0, ...track.clips.filter((k) => k.start + k.length <= f).map((k) => k.start + k.length));
+    const after = track.clips.filter((k) => k.start > f);
+    if (!after.length) throw new Error('Nothing after the gap to close it.');
+    const gap = Math.min(...after.map((k) => k.start)) - before;
+    for (const k of after) k.start -= gap;
+  },
+});
 
 // ---------- clip sources ----------
 
@@ -388,6 +603,7 @@ def({
   args: { clip: str('Clip id'), source: json('The source', '{media:id, in?:seconds} | {comp:id, in?:frames}'), index: int('Position', true, 0) },
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string), s = a.source as ClipSource;
+    if (clip.kind === 'media') throw new Error('A media clip has one source. Make it a mosh clip to add more.');
     checkSource(p, c.id, s);
     adoptVideoTiming(p, c.id, [s]);
     const i = Math.min((a.index as number) ?? clip.sources.length, clip.sources.length);
@@ -399,7 +615,11 @@ def({
   name: 'source.remove',
   description: 'Remove a clip source by index.',
   args: { clip: str('Clip id'), index: int('Source index', false, 0) },
-  apply(p, a) { locateClip(p, a.clip as string).clip.sources.splice(a.index as number, 1); },
+  apply(p, a) {
+    const { clip } = locateClip(p, a.clip as string);
+    if (clip.kind === 'media') throw new Error('A media clip needs its source. Delete the clip instead.');
+    clip.sources.splice(a.index as number, 1);
+  },
 });
 def({
   name: 'source.move',
@@ -418,8 +638,16 @@ def({
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string), i = a.index as number;
     if (!clip.sources[i]) throw new Error(`No source ${i}.`);
-    if (a.source) { checkSource(p, c.id, a.source as ClipSource); clip.sources[i] = a.source as ClipSource; }
-    if (a.in !== undefined) clip.sources[i].in = a.in as number;
+    if (a.source) {
+      if (clip.kind === 'media' && 'below' in (a.source as ClipSource)) throw new Error('Only mosh clips can take the tracks below.');
+      checkSource(p, c.id, a.source as ClipSource);
+      clip.sources[i] = a.source as ClipSource;
+    }
+    if (a.in !== undefined) {
+      const src = clip.sources[i];
+      if ('below' in src) throw new Error('The tracks-below source has no in-point.');
+      src.in = a.in as number;
+    }
   },
 });
 def({
@@ -428,6 +656,8 @@ def({
   args: { clip: str('Clip id'), media: str('Media id'), mode: { type: 'enum', description: 'How', options: ['add', 'replace', 'first'] } },
   apply(p, a) {
     const { clip } = locateClip(p, a.clip as string), s = { media: a.media as string };
+    // A media clip takes the resample as its source, or becomes a mosh clip to add it.
+    if (clip.kind === 'media' && a.mode === 'add') clip.kind = 'mosh';
     if (a.mode === 'replace' || !clip.sources.length) clip.sources = [s];
     else if (a.mode === 'first') clip.sources[0] = s;
     else clip.sources.push(s);
@@ -442,6 +672,7 @@ def({
   args: { clip: str('Clip id'), key: { type: 'enum', description: 'Base-mix param', options: Object.keys(BASE_PARAMS) }, value: json('Value', 'number | string | boolean') },
   apply(p, a) {
     const { clip } = locateClip(p, a.clip as string);
+    if (clip.kind === 'media') throw new Error('Media clips have no base mix. Make it a mosh clip first.');
     clip.base = resolveParams(BASE_PARAMS, { ...clip.base, [a.key as string]: a.value });
   },
 });
@@ -516,6 +747,8 @@ def({
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string);
     const s = applyRecipe(defaultStill(), a.recipe as string);
+    // Recipes are base mix + chain: a media clip becomes a mosh clip to take them.
+    clip.kind = 'mosh';
     clip.base = s.clip.base;
     clip.chain = s.clip.chain;
     c.background = s.background;
@@ -527,6 +760,7 @@ def({
   args: { clip: str('Clip id'), preset: json('Preset', '{app:"moshpit", v:1, ...}') },
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string), s = importPresetV1(a.preset);
+    clip.kind = 'mosh';
     clip.base = s.clip.base;
     clip.chain = s.clip.chain;
     Object.assign(c, { seed: s.seed, longSide: s.longSide, aspect: s.aspect, background: s.background });

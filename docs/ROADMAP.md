@@ -32,6 +32,14 @@ Each milestone also ends with a short **polish pass**: work through the open ite
 - [x] Nested comps as sources. Resample a frame or range into a new media item.
 - [x] Snapping to frames and markers. Tempo map set manually (BPM and offset) with bar and beat snapping.
 
+## M3.1: Clips and the media bin (added after M3 hands-on use)
+- [x] Two kinds of clip: media clips (one source and a chain, like an editor) and mosh clips (containers: several sources, a base mix and a chain).
+- [x] Mosh clips can take the composite of the tracks below as a source (a moshing adjustment layer).
+- [x] Combine clips into a mosh clip (Ctrl/Cmd+G), break a mosh clip apart, turn a media clip into a mosh clip.
+- [x] Media bin: imports land in the bin; drag items (or files from Explorer) onto a track, or double-click to place at the playhead.
+- [x] Editing: copy/paste, duplicate (Ctrl/Cmd+D), ripple delete (Shift+Delete), close gap, insert drops (Alt), multi-select, new tracks above the current one, track height.
+- [x] Project format v4 with a migration (existing clips become mosh clips and render unchanged).
+
 ## M4: Automation
 - [ ] Keyframes on any animatable param (linear, hold, bezier, ease presets), with a curve editor.
 - [ ] Modulators: LFO (Hz or tempo-synced), random, offline audio analysis (RMS, bands, onsets, envelope follower), with a mod matrix view.

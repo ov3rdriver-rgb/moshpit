@@ -18,6 +18,8 @@ interface Job {
   id: number;
   req: RenderRequest;
   lane: Lane;
+  /** Caller's label for the job (playback uses the frame number), for `cancel`. */
+  tag?: number;
   resolve(o: RenderOutput): void;
   reject(e: Error): void;
 }
@@ -64,19 +66,36 @@ export class RenderPool {
     return this.media.has(hash);
   }
 
-  render(req: RenderRequest, lane: Lane = 'batch'): Promise<RenderOutput> {
+  render(req: RenderRequest, lane: Lane = 'batch', tag?: number): Promise<RenderOutput> {
     return new Promise((resolve, reject) => {
       if (lane === 'preview') {
         for (const j of this.queue.filter((q) => q.lane === 'preview')) j.reject(new StaleRender());
         this.queue = this.queue.filter((q) => q.lane !== 'preview');
       }
       // Previews and playback jump ahead of batch jobs, so editing stays responsive during long exports.
-      const job = { id: this.nextId++, req, lane, resolve, reject };
+      const job = { id: this.nextId++, req, lane, tag, resolve, reject };
       const at = this.queue.findIndex((q) => PRIORITY[q.lane] > PRIORITY[lane]);
       if (at < 0) this.queue.push(job);
       else this.queue.splice(at, 0, job);
       this.pump();
     });
+  }
+
+  /**
+   * Drop queued (not yet started) jobs of a lane, optionally only those whose tag matches; they reject with
+   * StaleRender. Playback uses it so late frames and old plays never back up the queue.
+   */
+  cancel(lane: Lane, which: (tag: number | undefined) => boolean = () => true) {
+    const drop = this.queue.filter((q) => q.lane === lane && which(q.tag));
+    if (!drop.length) return 0;
+    this.queue = this.queue.filter((q) => !drop.includes(q));
+    for (const j of drop) j.reject(new StaleRender());
+    return drop.length;
+  }
+
+  /** Jobs waiting for a worker. */
+  get queued() {
+    return this.queue.length;
   }
 
   dispose() {

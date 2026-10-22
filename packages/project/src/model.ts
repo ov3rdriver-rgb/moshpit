@@ -15,8 +15,8 @@ export const uid = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(
 
 export const DEFAULT_TEMPO: Tempo = { bpm: 120, offset: 0, beatsPerBar: 4 };
 
-export const newClip = (start: number, length: number, sources: Clip['sources'] = []): Clip => ({
-  id: uid('clip'), start, length, sources, base: resolveParams(BASE_PARAMS), chain: [],
+export const newClip = (start: number, length: number, sources: Clip['sources'] = [], kind: Clip['kind'] = 'mosh'): Clip => ({
+  id: uid('clip'), kind, start, length, sources, base: resolveParams(BASE_PARAMS), chain: [],
 });
 
 export const newTrack = (name: string, clips: Clip[] = []): Track => ({

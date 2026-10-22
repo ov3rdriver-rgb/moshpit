@@ -20,7 +20,7 @@ import {
   targetClip,
   tryRun,
 } from './controller';
-import { addMarker, deleteSelectedClip, splitAtPlayhead } from './components/Timeline';
+import { addMarker, combineSelected, copySelected, deleteSelectedClip, duplicateSelected, pasteClip, splitAtPlayhead } from './components/Timeline';
 import { EXPORT_FORMATS, queueExport } from './exporter';
 import { seek, setLoop, step, togglePlay } from './player';
 import { actions, currentComp, store, useApp, type ExportFormatId } from './store';
@@ -54,7 +54,7 @@ export const COMMANDS: Record<MenuCommand, () => unknown> = {
   open: openProjectDialog,
   save: () => saveProject(),
   saveAs: () => saveProject(true),
-  addImages: addImagesDialog,
+  addImages: () => addImagesDialog(),
   exportPng: queueExport,
   playPause: togglePlay,
   importPreset,
@@ -97,6 +97,7 @@ function TopBar() {
         <label htmlFor="seed">seed</label>
         <input
           id="seed"
+          title="Project seed: the same seed always gives the same look (R picks a new one)"
           type="number"
           min={0}
           max={999999}
@@ -117,7 +118,7 @@ function TopBar() {
       </div>
       <div className="ctl">
         <label htmlFor="aspect">frame</label>
-        <select id="aspect" value={comp.aspect} onChange={(e) => set({ aspect: e.target.value })}>
+        <select id="aspect" title="Frame shape: the first source's shape, or a fixed ratio" value={comp.aspect} onChange={(e) => set({ aspect: e.target.value })}>
           {ASPECTS.map((a) => (
             <option key={a}>{a}</option>
           ))}
@@ -127,6 +128,7 @@ function TopBar() {
         <label htmlFor="recipe">recipe</label>
         <select
           id="recipe"
+          title="Load a ready-made look (base mix and chain) into the selected clip"
           value=""
           onChange={(e) => {
             const clip = targetClip();
@@ -147,7 +149,7 @@ function TopBar() {
       </div>
       <div className="ctl">
         <label htmlFor="bg">background</label>
-        <select id="bg" value={comp.background} onChange={(e) => set({ background: e.target.value })}>
+        <select id="bg" title="Background behind transparent areas (transparent keeps alpha in exports)" value={comp.background} onChange={(e) => set({ background: e.target.value })}>
           {['transparent', 'white', 'black'].map((b) => (
             <option key={b}>{b}</option>
           ))}
@@ -155,7 +157,7 @@ function TopBar() {
       </div>
       <div className="ctl">
         <label htmlFor="size">long side</label>
-        <select id="size" value={comp.longSide} onChange={(e) => set({ longSide: +e.target.value })}>
+        <select id="size" title="Render size: pixels on the long side (sizes in effects scale with it)" value={comp.longSide} onChange={(e) => set({ longSide: +e.target.value })}>
           {LONG_SIDES.map((n) => (
             <option key={n} value={n}>
               {n}
@@ -166,18 +168,19 @@ function TopBar() {
       <button type="button" className="btn" onClick={resample} title="Add the current render to Sources (S)">
         Resample
       </button>
-      <button type="button" className="btn" onClick={COMMANDS.variations}>
+      <button type="button" className="btn" title="Preview six random seeds side by side and pick one" onClick={COMMANDS.variations}>
         Variations
       </button>
-      <button type="button" className="btn" onClick={exportPreset}>
+      <button type="button" className="btn" title="Save the selected clip's look as a preset file" onClick={exportPreset}>
         Save preset
       </button>
-      <button type="button" className="btn" onClick={importPreset}>
+      <button type="button" className="btn" title="Load a preset file into the selected clip" onClick={importPreset}>
         Load preset
       </button>
       <div className="ctl">
         <select
           aria-label="Export size"
+          title="Export size: the comp's long side, or bigger (up to 8K)"
           value={exportSize}
           onChange={(e) => store.setState({ exportSize: +e.target.value })}
         >
@@ -189,6 +192,7 @@ function TopBar() {
         </select>
         <select
           aria-label="Export format"
+          title="PNG exports this frame; the others export the loop (or the whole comp) through the queue"
           id="format"
           value={exportFormat}
           onChange={(e) => store.setState({ exportFormat: e.target.value as ExportFormatId })}
@@ -199,7 +203,7 @@ function TopBar() {
             </option>
           ))}
         </select>
-        <button type="button" className="btn primary" id="export" onClick={queueExport}>
+        <button type="button" className="btn primary" id="export" title="Export in the chosen format and size (video formats go to the export queue)" onClick={queueExport}>
           Export
         </button>
       </div>
@@ -229,9 +233,17 @@ export function App() {
         return;
       }
       if (isTextField(e.target)) return;
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        splitAtPlayhead();
+      if (e.ctrlKey || e.metaKey) {
+        const k = e.key.toLowerCase();
+        const cmd = k === 'k' ? splitAtPlayhead : k === 'g' ? combineSelected : k === 'd' ? duplicateSelected : null;
+        if (cmd) {
+          e.preventDefault();
+          cmd();
+          return;
+        }
+      }
+      if (e.shiftKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+        deleteSelectedClip(true);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -252,11 +264,18 @@ export function App() {
         const order = ['off', 'frames', 'beats', 'bars'] as const, s = store.getState().snap;
         store.setState({ snap: order[(order.indexOf(s) + 1) % order.length] });
         setStatus('Snap: ' + store.getState().snap);
-      } else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelectedClip();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelectedClip(e.shiftKey);
+    };
+    // Copy and paste: images from the system clipboard import; otherwise a copied clip pastes at the playhead.
+    const onCopy = (e: ClipboardEvent) => {
+      if (isTextField(document.activeElement)) return;
+      if (copySelected()) e.preventDefault();
     };
     const onPaste = (e: ClipboardEvent) => {
+      if (isTyping(document.activeElement)) return;
       const fs = [...(e.clipboardData?.files ?? [])];
       if (fs.length) addBrowserFiles(fs);
+      else if (pasteClip()) e.preventDefault();
     };
     const onDragOver = (e: DragEvent) => e.preventDefault();
     const onDrop = (e: DragEvent) => {
@@ -265,6 +284,7 @@ export function App() {
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('paste', onPaste);
+    document.addEventListener('copy', onCopy);
     document.addEventListener('dragover', onDragOver);
     document.addEventListener('drop', onDrop);
     return () => {
@@ -272,6 +292,7 @@ export function App() {
       offOpen();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('paste', onPaste);
+      document.removeEventListener('copy', onCopy);
       document.removeEventListener('dragover', onDragOver);
       document.removeEventListener('drop', onDrop);
     };

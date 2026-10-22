@@ -1,0 +1,79 @@
+// The media bin: every imported media item and comp, ready to drag onto the timeline.
+import { compDependsOn } from '@moshpit/engine';
+import { useState } from 'react';
+import { addBrowserFiles, addImagesDialog, placeMedia, relink, setStatus } from '../controller';
+import { isAvailable, mediaUrl } from '../media';
+import { BIN_MIME } from '../names';
+import { currentComp, store, useApp } from '../store';
+
+/** Put a bin item on the timeline: the selected track (or the top one) at the playhead. */
+function placeAtPlayhead(source: { media: string } | { comp: string }) {
+  const s = store.getState(), comp = currentComp(s);
+  const track = (s.trackId && comp.tracks.find((t) => t.id === s.trackId)?.id) ?? comp.tracks[0].id;
+  placeMedia([source], track, s.frame, false);
+}
+
+export function MediaBin() {
+  const project = useApp((s) => s.project);
+  const compId = useApp((s) => currentComp(s).id);
+  const strips = useApp((s) => s.strips);
+  const [over, setOver] = useState(false);
+  const uses = (id: string) =>
+    project.comps.reduce((n, c) => n + c.tracks.reduce((m, t) => m + t.clips.filter((k) => k.sources.some((x) => ('media' in x && x.media === id) || ('comp' in x && x.comp === id))).length, 0), 0);
+  const comps = project.comps.filter((c) => c.id !== compId);
+  return (
+    <section className="panel bin">
+      <div className="ph"><h2>Media bin</h2><span className="aux">drag onto the timeline</span></div>
+      <button
+        type="button" className={'drop' + (over ? ' over' : '')} title="Import images and video into the bin" onClick={() => addImagesDialog({ to: 'bin' })}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); addBrowserFiles(e.dataTransfer.files, { to: 'bin' }); }}
+      >
+        Drop images or video here, or click to import
+      </button>
+      <div className="binlist">
+        {project.media.map((m) => {
+          const ok = isAvailable(m);
+          return (
+            <div
+              key={m.id} className={'bitem' + (ok ? '' : ' missing')} data-media={m.id} draggable={ok} title={`${m.name} · double-click to place at the playhead`}
+              onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ media: m.id })); e.dataTransfer.effectAllowed = 'copy'; }}
+              onDoubleClick={() => ok && placeAtPlayhead({ media: m.id })}
+            >
+              <div className="bthumb" style={m.video && strips[m.hash] ? { backgroundImage: `url(${strips[m.hash]})` } : undefined}>
+                {!m.video && ok && <img src={mediaUrl(m.hash)} alt="" draggable={false} />}
+              </div>
+              <div className="bmeta">
+                <span className="bname">{m.name}</span>
+                <span className="aux">
+                  {m.video ? `${m.video.duration.toFixed(1)}s · ${Math.round(m.video.fps)} fps` : `${m.width}×${m.height}`}
+                  {m.origin !== 'file' ? ` · ${m.origin}` : ''} · {uses(m.id) ? `in ${uses(m.id)} clip${uses(m.id) === 1 ? '' : 's'}` : 'unused'}
+                </span>
+              </div>
+              {!ok && <button type="button" className="btn mini" title="This file wasn't found: choose where it is now" onClick={() => relink(m)}>Relink</button>}
+            </div>
+          );
+        })}
+        {comps.map((c) => {
+          const loops = compDependsOn(project, c.id, compId);
+          return (
+            <div
+              key={c.id} className={'bitem comp' + (loops ? ' missing' : '')} data-comp={c.id} draggable={!loops}
+              title={loops ? `${c.name} contains this comp` : `${c.name} · double-click to place at the playhead`}
+              onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ comp: c.id })); e.dataTransfer.effectAllowed = 'copy'; }}
+              onDoubleClick={() => (loops ? setStatus(`${c.name} contains this comp.`, 'err') : placeAtPlayhead({ comp: c.id }))}
+            >
+              <div className="bthumb comp">▣</div>
+              <div className="bmeta">
+                <span className="bname">{c.name}</span>
+                <span className="aux">comp · {c.frames} frames</span>
+              </div>
+            </div>
+          );
+        })}
+        {!project.media.length && comps.length === 0 && <p className="hint">The bin is empty. Import media to start.</p>}
+      </div>
+    </section>
+  );
+}

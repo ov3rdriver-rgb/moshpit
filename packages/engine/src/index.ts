@@ -7,3 +7,4 @@ export * from './registry';
 export * from './model';
 export * from './pipeline';
 export * from './timeline';
+export * from './help';

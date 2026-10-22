@@ -9,7 +9,11 @@ Small quality-of-life items and bugs noticed while using the app. Quick fixes ar
 - Monitor pan and zoom: middle-drag pans, wheel zooms around the cursor, double middle-click or the % badge resets.
 - Loop markers are draggable: either edge, or the whole region; they snap like clips.
 
+- Playback froze when a clip ran past the end of its video (held last frame); playback also never cancelled late renders.
+- Clip model rework (M3.1): media vs mosh clips, media bin, combine/break apart, copy/paste, ripple, insert.
+
 ## Open
+- Long-session soak test: play, scrub and edit for 30+ minutes and watch frame rate. During debugging a dev window slowed to ~1 fps after many reloads (fresh instance fine); unclear if real.
 - Monitor zoom magnifies the preview render; re-render at a higher resolution when zoomed in past 100%.
 - Hot reload during `pnpm dev` resets the project (state lives in module scope); keep it across reloads for smoother iteration.
 - Help → Report a bug: save a screenshot, project state and recent errors to `bug-reports/` in one click.

@@ -16,7 +16,7 @@ const VID: MediaItem = { id: 'v', name: 'v', hash: 'v', width: 160, height: 90, 
 
 const still = applyRecipe(defaultStill(), 'Classic mosh');
 const clip = (id: string, start: number, length: number, sources: Clip['sources'], chain = still.clip.chain): Clip =>
-  ({ id, start, length, sources, base: still.clip.base, chain });
+  ({ id, kind: 'mosh', start, length, sources, base: still.clip.base, chain });
 const track = (id: string, clips: Clip[], over: Partial<Track> = {}): Track =>
   ({ id, name: id, blend: 'normal', opacity: 1, mute: false, solo: false, clips, ...over });
 const comp = (id: string, tracks: Track[], over: Partial<Comp> = {}): Comp => ({
@@ -83,6 +83,27 @@ describe('timeline', () => {
     expect([out.width, out.height]).toEqual([128, 128]);
     expect(mean(out)).toBeGreaterThan(100);
     await expect(render(t, 'outer', 4)).rejects.toThrow(/not supplied/);
+  });
+
+  test('a media clip is its one source fitted, then its chain', async () => {
+    const media: Clip = { ...clip('m', 0, 20, [{ media: 'a' }, { media: 'b' }], still.clip.chain.slice(-2)), kind: 'media' };
+    const t = timeline([comp('c', [track('t', [media])], { aspect: '1:1' })]);
+    const single = { ...still, longSide: 128, aspect: '128:128', clip: { base: { ...still.clip.base, mode: 'single' as const, a: 0 }, chain: media.chain } };
+    const ref = await renderStill(single, [IMG.a], offscreenRaster, 128, 0);
+    expect((await render(t, 'c', 0)).data).toEqual(ref.frame.data);
+  });
+
+  test('a mosh clip can take the tracks below as a source (an adjustment layer that moshes)', async () => {
+    const bottom = track('bottom', [clip('k1', 0, 20, [{ media: 'a' }], [])]);
+    const passthrough = track('adj', [clip('k2', 0, 20, [{ below: true }], [])]);
+    const base = await render(timeline([comp('c', [bottom])]), 'c', 0);
+    // A plain "below" source with an empty chain reproduces what's underneath.
+    expect((await render(timeline([comp('c', [passthrough, bottom])]), 'c', 0)).data).toEqual(base.data);
+    // With effects, it changes it; outside its range the tracks below show untouched.
+    const adj = track('adj', [clip('k3', 5, 5, [{ below: true }], still.clip.chain.slice(-2))]);
+    const t = timeline([comp('c', [adj, bottom])]);
+    expect((await render(t, 'c', 6)).data).not.toEqual(base.data);
+    expect((await render(t, 'c', 2)).data).toEqual(base.data);
   });
 
   test('cycle detection', () => {

@@ -13,6 +13,11 @@ const renders = new Map<number, { done: RenderOutput | null }>();
 let feeds: FeedSet | null = null;
 /** Bumped on every play and pause, so requests from an earlier run never reach the pool. */
 let epoch = 0;
+/** The frame due on screen at the last tick: renders for earlier frames are skipped. */
+let due = 0;
+/** Playback counters, for the debug hook. */
+export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0 };
+(globalThis as unknown as { __moshpitPlayer?: () => unknown }).__moshpitPlayer = () => ({ ...stats, queued: pool.queued, epoch, due });
 
 /** The playback range: the loop region if set, else the whole comp. */
 export function playRange(s: AppState = store.getState()) {
@@ -25,19 +30,30 @@ function request(frame: number) {
   const s = store.getState(), comp = currentComp(s);
   const slot: { done: RenderOutput | null } = { done: null };
   renders.set(frame, slot);
-  const mine = epoch, f = feeds!;
+  const mine = epoch, f = feeds!, t0 = performance.now();
+  let t1 = 0;
+  stats.requested++;
   // Playback reads each video through a buffered sequential stream.
   buildRequest(s.project, comp.id, frame, previewLong(comp), false, (n) => f.get(n))
     .then((req) => {
-      if (mine !== epoch) throw new StaleRender();
-      return pool.render(req, 'play');
+      // A new play, or a frame that fell due while its video was decoding, isn't worth rendering.
+      if (mine !== epoch || frame < due) throw new StaleRender();
+      t1 = performance.now();
+      stats.decodeMs += t1 - t0;
+      return pool.render(req, 'play', frame);
     })
     .then(
       (o) => {
         slot.done = o;
+        stats.rendered++;
+        stats.renderMs += performance.now() - t1;
       },
       (e) => {
-        if (!(e instanceof StaleRender)) console.error(e);
+        if (e instanceof StaleRender) stats.stale++;
+        else {
+          stats.failed++;
+          console.error(e);
+        }
       },
     );
 }
@@ -54,7 +70,11 @@ function tick(now: number) {
     target = r.in;
     shown = r.in - 1;
     renders.clear();
+    pool.cancel('play');
   }
+  due = target;
+  // Frames already due but not started are too late to show: drop them so the queue never backs up.
+  pool.cancel('play', (tag) => tag !== undefined && tag < target);
   // Keep the pool busy with the next frames, in order (video streams read sequentially).
   for (let f = target; f < Math.min(r.out, target + pool.size + 2); f++) if (!renders.has(f)) request(f);
   // Show the newest finished frame due by now; anything skipped over counts as dropped.
@@ -76,8 +96,10 @@ export function play() {
   f0 = s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
   shown = f0 - 1;
+  due = f0;
   renders.clear();
   epoch++;
+  pool.cancel('play');
   feeds = new FeedSet(true);
   store.setState({ playing: true, dropped: 0, frame: f0 });
   setStatus('Playing');
@@ -88,6 +110,7 @@ export function pause() {
   if (!store.getState().playing) return;
   cancelAnimationFrame(raf);
   epoch++;
+  pool.cancel('play');
   renders.clear();
   feeds?.close();
   feeds = null;

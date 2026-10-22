@@ -19,8 +19,8 @@ export function Transport() {
     <div className="transport">
       <div className="ctl">
         <button type="button" className="btn" id="play" onClick={playing ? pause : play} title="Play / pause (Space)">{playing ? 'Pause' : 'Play'}</button>
-        <button type="button" className="btn mini" aria-label="Previous frame" onClick={() => step(-1)}>◀</button>
-        <button type="button" className="btn mini" aria-label="Next frame" onClick={() => step(1)}>▶</button>
+        <button type="button" className="btn mini" aria-label="Previous frame" title="Previous frame (←, Shift for 10)" onClick={() => step(-1)}>◀</button>
+        <button type="button" className="btn mini" aria-label="Next frame" title="Next frame (→, Shift for 10)" onClick={() => step(1)}>▶</button>
         <span className="tc" id="timecode">
           {timecode(frame, comp.fps)} <small>/ {timecode(comp.frames - 1, comp.fps)} · {frame + 1}/{comp.frames} · bar {barBeat(tempo, comp.fps, frame)}</small>
         </span>
@@ -28,10 +28,10 @@ export function Transport() {
       <div className="ctl">
         <button type="button" className="btn mini" onClick={() => setLoop('in')} title="Loop start at playhead (I)">In</button>
         <button type="button" className="btn mini" onClick={() => setLoop('out')} title="Loop end at playhead (O)">Out</button>
-        {loop && <button type="button" className="btn mini" onClick={() => setLoop('clear')}>Clear loop</button>}
+        {loop && <button type="button" className="btn mini" title="Remove the loop region (play and export the whole comp)" onClick={() => setLoop('clear')}>Clear loop</button>}
         <button type="button" className="btn mini" id="resampleRange" onClick={resampleRange} title="Render the loop (or comp) into a new video source">Resample range</button>
         <label htmlFor="proxy">preview</label>
-        <select id="proxy" value={proxy} onChange={(e) => { store.setState({ proxy: +e.target.value }); seek(store.getState().frame); }}>
+        <select id="proxy" title="Preview resolution: lower is faster to play and scrub" value={proxy} onChange={(e) => { store.setState({ proxy: +e.target.value }); seek(store.getState().frame); }}>
           {PROXIES.map((p) => <option key={p} value={p}>{p === 1 ? 'full' : `1/${p}`}</option>)}
         </select>
         {making && <span className="tag">making proxy…</span>}

@@ -222,31 +222,77 @@ type Incoming = PickedFile | { kind: 'image'; name: string; bytes: Uint8Array; p
  * Add files as media and as sources of the target clip (or a new clip on the top track at the playhead).
  * All of it is one undo step. Generated samples give way to the first real media, as in the prototype.
  */
-export async function addFiles(files: Incoming[]) {
+/**
+ * Where imported media goes. 'auto': into the bin, except on a fresh project still showing the generated samples,
+ * where (as in the prototype) the first real media replaces them in the sample clip.
+ */
+export type AddTarget =
+  | { to: 'auto' }
+  | { to: 'bin' }
+  | { to: 'track'; track: string; start: number; insert: boolean }
+  | { to: 'clip'; clip: string };
+
+/** The sample mosh clip of a fresh project, if the project is still in that state. */
+function sampleClip(p: Project): string | null {
+  if (!p.media.length || p.media.some((m) => m.origin !== 'sample')) return null;
+  const clips = p.comps.flatMap((c) => c.tracks.flatMap((t) => t.clips));
+  return clips.length === 1 && clips[0].kind === 'mosh' ? clips[0].id : null;
+}
+
+/** Import files as media, then place them per `target`. All of it is one undo step. */
+export async function addFiles(files: Incoming[], target: AddTarget = { to: 'auto' }) {
   if (!files.length) return;
   const { refs, failed } = await filesToMedia(files);
   if (refs.length) {
-    const s = store.getState(), comp = currentComp(s), key = `add:${refs[0].id}`;
+    const key = `add:${refs[0].id}`;
     try {
+      const samples = target.to === 'auto' ? sampleClip(store.getState().project) : null;
       for (const r of refs) actions.run('media.add', { item: r }, key);
-      // With no clip selected, new media becomes a new clip on the top track at the playhead.
-      let clip = currentClip(s)?.id ?? null;
-      if (!clip) {
-        clip = actions.run<string>('clip.add', { track: comp.tracks[0].id, start: s.frame, sources: refs.map((r) => ({ media: r.id })), recipe: 'Classic mosh' }, key);
+      if (samples) {
+        // Replace the generated samples in the sample clip, then drop them from the bin.
+        const s = store.getState();
+        const n = locateClip(s.project, samples).clip.sources.length;
+        for (let i = n - 1; i >= 0; i--) actions.run('source.remove', { clip: samples, index: i }, key);
+        for (const r of refs) actions.run('source.add', { clip: samples, source: { media: r.id } }, key);
+        for (const m of store.getState().project.media.filter((x) => x.origin === 'sample')) actions.run('media.remove', { media: m.id }, key);
+        store.setState({ clipId: samples, selected: [samples] });
+      } else if (target.to === 'track') {
+        placeMedia(refs.map((r) => ({ media: r.id })), target.track, target.start, target.insert, key);
+      } else if (target.to === 'clip') {
+        for (const r of refs) actions.run('source.add', { clip: target.clip, source: { media: r.id } }, key);
       } else {
-        const sources = locateClip(store.getState().project, clip).clip.sources;
-        const onlySamples = sources.length > 0 && sources.every((x) => 'media' in x && s.project.media.find((m) => m.id === x.media)?.origin === 'sample');
-        if (onlySamples) for (let i = sources.length - 1; i >= 0; i--) actions.run('source.remove', { clip, index: i }, key);
-        for (const r of refs) actions.run('source.add', { clip, source: { media: r.id } }, key);
+        store.setState({ tab: 'bin' });
+        setStatus(`Added ${refs.length} item${refs.length === 1 ? '' : 's'} to the bin. Drag them onto the timeline.`);
       }
       actions.endGesture();
-      store.setState({ clipId: clip });
     } catch (e) {
       setStatus(errMsg(e), 'err');
     }
     for (const r of refs) if (r.video) prepareVideo(r);
   }
   if (failed.length) setStatus(`Could not read ${failed.join(', ')}. Try exporting it as JPG, PNG or MP4.`, 'err');
+}
+
+/** Drop sources onto a track as media clips, one after another from `start`. Selects the last one. */
+export function placeMedia(sources: ({ media: string } | { comp: string })[], track: string, start: number, insert: boolean, key: string | null = null) {
+  const k = key ?? `place:${Date.now()}`;
+  let at = start, last: string | null = null;
+  try {
+    for (const source of sources) {
+      last = actions.run<string>('clip.addMedia', { track, start: at, source, insert }, k);
+      const c = locateClip(store.getState().project, last).clip;
+      at = c.start + c.length;
+    }
+  } catch (e) {
+    setStatus(errMsg(e), 'err');
+  }
+  if (!key) actions.endGesture();
+  if (last) store.setState({ clipId: last, selected: [last], trackId: track, tab: 'clip' });
+}
+
+/** Add the composite of the tracks below as a source of a mosh clip. */
+export function addBelowSource(clip: string) {
+  tryRun('source.add', { clip, source: { below: true } });
 }
 
 /** Add an existing comp as a source of the target clip. */
@@ -274,12 +320,12 @@ export function prepareVideo(ref: MediaItem) {
   );
 }
 
-export async function addImagesDialog() {
-  await addFiles(await window.moshpit.openMedia(true));
+export async function addImagesDialog(target: AddTarget = { to: 'auto' }) {
+  await addFiles(await window.moshpit.openMedia(true), target);
 }
 
 /** Files dropped or pasted into the window. Dropped files have paths; pasted image data is stored like a resample. */
-export async function addBrowserFiles(list: FileList | File[]) {
+export async function addBrowserFiles(list: FileList | File[], target: AddTarget = { to: 'auto' }) {
   const all = [...list].map((f) => ({ f, path: window.moshpit.pathForFile(f) }));
   const onDisk = all.filter((x) => x.path).map((x) => x.path);
   const pasted = all.filter((x) => !x.path && x.f.type.startsWith('image/')).map((x) => x.f);
@@ -295,7 +341,7 @@ export async function addBrowserFiles(list: FileList | File[]) {
   const fromPaste = await Promise.all(
     pasted.map(async (f) => ({ kind: 'image' as const, name: f.name || 'pasted.png', bytes: new Uint8Array(await f.arrayBuffer()) })),
   );
-  await addFiles([...picked, ...fromPaste]);
+  await addFiles([...picked, ...fromPaste], target);
 }
 
 export async function relink(media: MediaItem) {

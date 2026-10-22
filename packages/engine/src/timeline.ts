@@ -1,5 +1,6 @@
 // Timeline evaluation: which clips are live at a frame, what source frames they need, and the composite.
-import type { BaseParams } from './basemix';
+import { BASE_PARAMS, type BaseParams } from './basemix';
+import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
 import { fitSources, frameSize, renderStill, runChain, type RenderResult } from './pipeline';
 import type { Frame, Raster } from './types';
@@ -30,11 +31,21 @@ export interface MediaItem {
   resample?: { comp: string; from: number; to: number; seed: number };
 }
 
-/** A clip source: a media item, or another comp. `in` is seconds into a video, or frames into a comp. */
-export type ClipSource = { media: string; in?: number } | { comp: string; in?: number };
+/**
+ * A clip source: a media item, another comp, or (mosh clips only) the composite of the tracks below.
+ * `in` is seconds into a video, or frames into a comp.
+ */
+export type ClipSource = { media: string; in?: number } | { comp: string; in?: number } | { below: true };
+
+/**
+ * A media clip is one source and a chain, like a clip in an NLE. A mosh clip is a container: several sources
+ * (which can include the tracks below it) combined by a base mix, then a chain.
+ */
+export type ClipKind = 'media' | 'mosh';
 
 export interface Clip {
   id: string;
+  kind: ClipKind;
   /** First comp frame. */
   start: number;
   /** Length in frames. */
@@ -119,6 +130,7 @@ export function compDependsOn(t: Timeline, compId: string, target: string, seen 
 
 /** Pixel size of a source's natural image, for "first image" aspect. */
 function sourceSize(t: Timeline, s: ClipSource, depth = 0): [number, number] | null {
+  if ('below' in s) return null;
   if ('media' in s) {
     const m = findMedia(t, s.media);
     return m ? [m.width, m.height] : null;
@@ -133,7 +145,8 @@ export function compSize(t: Timeline, comp: Comp, longSide = comp.longSide, dept
   if (comp.aspect === 'first image') {
     const clips = comp.tracks.flatMap((tr) => tr.clips).sort((a, b) => a.start - b.start);
     for (const c of clips) {
-      const sz = c.sources[0] && sourceSize(t, c.sources[0], depth);
+      const s0 = c.sources.find((x) => !('below' in x));
+      const sz = s0 && sourceSize(t, s0, depth);
       if (sz) { first = { width: sz[0], height: sz[1], data: new Uint8ClampedArray(0) }; break; }
     }
   }
@@ -181,6 +194,7 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     if (!clip) continue;
     const local = v.frame - clip.start;
     for (const s of clip.sources) {
+      if ('below' in s) continue;
       if ('media' in s) {
         const m = findMedia(t, s.media);
         if (!m?.video) continue;
@@ -216,6 +230,21 @@ export function framesNeeded(t: Timeline, compId: string, frame: number, longSid
   return [...out.values()];
 }
 
+/** A media clip's "base mix": its single source, fitted. */
+const MEDIA_BASE = resolveParams(BASE_PARAMS, { mode: 'single', a: 0 });
+
+/** Draw a layer over the composite with its track's blend and opacity. */
+function composite(acc: Frame | null, layer: Frame, track: Track, W: number, H: number, raster: Raster): Frame {
+  // An opaque normal layer on nothing is the result as-is: canvas compositing would round semi-transparent pixels.
+  if (!acc && track.opacity >= 1 && track.blend === 'normal') return layer;
+  const c = raster.canvas(W, H), x = raster.ctx(c);
+  if (acc) x.drawImage(raster.fromFrame(acc), 0, 0);
+  x.globalAlpha = Math.max(0, Math.min(1, track.opacity));
+  x.globalCompositeOperation = track.blend === 'normal' ? 'source-over' : track.blend;
+  x.drawImage(raster.fromFrame(layer), 0, 0);
+  return raster.toFrame(c);
+}
+
 /** Where a host gets pixels: decoded images by media item, and pre-decoded video frames by key. */
 export interface SourceProvider {
   image(media: MediaItem): Promise<Frame>;
@@ -233,7 +262,8 @@ export async function renderComp(
   if (!comp) throw new Error(`No comp ${compId}.`);
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   const notes: Record<string, string> = {};
-  const layers: { frame: Frame; track: Track }[] = [];
+  // The running composite, bottom-up. Null while nothing has been drawn (transparent).
+  let acc: Frame | null = null;
 
   for (const track of liveTracks(comp).reverse()) {
     const clip = clipAt(track, frame);
@@ -241,7 +271,10 @@ export async function renderComp(
     const local = frame - clip.start;
     const frames: Frame[] = [];
     for (const s of clip.sources) {
-      if ('media' in s) {
+      if ('below' in s) {
+        // The tracks under this one, composited so far.
+        frames.push(acc ?? makeFrame(W, H));
+      } else if ('media' in s) {
         const m = findMedia(t, s.media);
         if (!m) continue;
         if (!m.video) frames.push(await provider.image(m));
@@ -260,30 +293,17 @@ export async function renderComp(
       }
     }
     // Each clip renders as a still at exactly the comp's size; its seed modes count from the clip start.
+    // A media clip is its one source fitted to the frame, then its chain.
     const still: Still = {
       version: 1, seed: comp.seed, longSide: Math.max(W, H), aspect: `${W}:${H}`, background: comp.background,
-      clip: { base: clip.base, chain: clip.chain },
+      clip: { base: clip.kind === 'media' ? MEDIA_BASE : clip.base, chain: clip.chain },
     };
-    const r = await renderStill(still, frames, raster, Math.max(W, H), local);
+    const r = await renderStill(still, clip.kind === 'media' ? frames.slice(0, 1) : frames, raster, Math.max(W, H), local);
     Object.assign(notes, r.notes);
-    layers.push({ frame: r.frame, track });
+    acc = composite(acc, r.frame, track, W, H, raster);
   }
 
-  let out: Frame;
-  const only = layers.length === 1 ? layers[0] : null;
-  if (!layers.length) out = makeFrame(W, H);
-  else if (only && only.track.opacity >= 1 && only.track.blend === 'normal') {
-    // A single opaque normal layer is the result as-is: canvas compositing would round semi-transparent pixels.
-    out = only.frame;
-  } else {
-    const c = raster.canvas(W, H), x = raster.ctx(c);
-    for (const { frame: f, track } of layers) {
-      x.globalAlpha = Math.max(0, Math.min(1, track.opacity));
-      x.globalCompositeOperation = track.blend === 'normal' ? 'source-over' : track.blend;
-      x.drawImage(raster.fromFrame(f), 0, 0);
-    }
-    out = raster.toFrame(c);
-  }
+  let out = acc ?? makeFrame(W, H);
   if (comp.finalChain.some((f) => f.on)) {
     // The final chain sees the composite as its only source.
     const sources = fitSources([out], W, H, raster);

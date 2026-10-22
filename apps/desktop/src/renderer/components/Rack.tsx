@@ -1,7 +1,10 @@
 // The left rack: the selected clip (sources, base mix, chain) or the comp (settings, final chain).
-import { BASE_PARAMS, compDependsOn, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
+import { BASE_PARAMS, compDependsOn, EFFECT_HELP, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { useState } from 'react';
-import { addBrowserFiles, addCompSource, addImagesDialog, relink, tryRun } from '../controller';
+import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, relink, tryRun } from '../controller';
+import { BIN_MIME, sourceName } from '../names';
+import { MediaBin } from './MediaBin';
+import { breakApartSelected } from './Timeline';
 import { isAvailable, mediaUrl } from '../media';
 import { actions, currentChain, currentClip, currentComp, store, useApp, type ResampleMode } from '../store';
 import { ParamList } from './Params';
@@ -14,97 +17,128 @@ function Sources() {
   const mode = useApp((s) => s.resampleMode);
   const strips = useApp((s) => s.strips);
   const [over, setOver] = useState(false);
+  if (!clip) return <p className="hint panel">Select a clip on the timeline to edit it, or drag media in from the bin.</p>;
   const { media, comps } = project;
-  const sources = clip?.sources ?? [];
+  const mosh = clip.kind === 'mosh';
+  const sources = clip.sources;
   const samples = sources.length > 0 && sources.every((x) => 'media' in x && media.find((m) => m.id === x.media)?.origin === 'sample');
   // A comp can nest any comp that doesn't (eventually) contain it.
   const nestable = comps.filter((c) => c.id !== compId && !compDependsOn(project, c.id, compId));
+  const hasBelow = sources.some((x) => 'below' in x);
   return (
     <section className="panel">
       <div className="ph">
-        <h2>Sources</h2>
-        <span className="aux">{clip ? `${sources.length} source${sources.length === 1 ? '' : 's'}` : 'no clip selected'}</span>
+        <h2>{mosh ? 'Mosh clip' : 'Media clip'}</h2>
+        <span className="aux">{mosh ? `${sources.length} source${sources.length === 1 ? '' : 's'}` : 'one source'}</span>
       </div>
-      <div className="prm wide">
-        <label htmlFor="resMode">Resample</label>
-        <select id="resMode" value={mode} onChange={(e) => store.setState({ resampleMode: e.target.value as ResampleMode })}>
-          <option value="add">adds to sources</option>
-          <option value="replace">replaces all sources</option>
-          <option value="first">replaces source 1</option>
-        </select>
-      </div>
-      <button
-        type="button"
-        className={'drop' + (over ? ' over' : '')}
-        onClick={addImagesDialog}
-        onDragEnter={(e) => { e.preventDefault(); setOver(true); }}
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOver(false);
-          addBrowserFiles(e.dataTransfer.files);
-        }}
-      >
-        {clip ? 'Drop images or video here, or click to add' : 'Drop media to make a clip at the playhead'}
-      </button>
-      {clip && (
-        <div className="thumbs">
-          {sources.map((src, i) => {
-            const m = 'media' in src ? media.find((x) => x.id === src.media) : undefined;
-            const nested = 'comp' in src ? comps.find((c) => c.id === src.comp) : undefined;
-            const name = m?.name ?? (nested ? `comp: ${nested.name}` : 'missing');
-            const ok = nested ? true : !!m && isAvailable(m);
-            return (
-              <div className={'th' + (ok ? '' : ' missing') + (m?.video ? ' vid' : '') + (nested ? ' nested' : '')} key={i} title={name}>
-                {!ok && m ? (
-                  <button type="button" className="relink" onClick={() => relink(m)}>Relink {m.name}</button>
-                ) : nested ? (
-                  <div className="vthumb comp"><span>▣ {nested.name}</span></div>
-                ) : m?.video ? (
-                  <div className="vthumb" style={strips[m.hash] ? { backgroundImage: `url(${strips[m.hash]})` } : undefined}>
-                    <span>▶ {m.video.duration.toFixed(1)}s</span>
-                  </div>
-                ) : (
-                  <img src={mediaUrl(m!.hash)} alt={name} />
-                )}
-                <span className="n">{i + 1}</span>
-                <div className="thb">
-                  <button type="button" aria-label={`Move ${name} earlier`} disabled={i === 0} onClick={() => tryRun('source.move', { clip: clip.id, index: i, delta: -1 })}>‹</button>
-                  <button type="button" aria-label={`Move ${name} later`} disabled={i === sources.length - 1} onClick={() => tryRun('source.move', { clip: clip.id, index: i, delta: 1 })}>›</button>
-                  <button type="button" aria-label={`Remove ${name}`} className="x" onClick={() => tryRun('source.remove', { clip: clip.id, index: i })}>✕</button>
-                </div>
-              </div>
-            );
-          })}
+      {mosh && (
+        <div className="prm wide">
+          <label htmlFor="resMode">Resample</label>
+          <select id="resMode" title="What Resample (S) does with the rendered frame in this clip" value={mode} onChange={(e) => store.setState({ resampleMode: e.target.value as ResampleMode })}>
+            <option value="add">adds to sources</option>
+            <option value="replace">replaces all sources</option>
+            <option value="first">replaces source 1</option>
+          </select>
         </div>
       )}
-      {clip &&
-        sources.map((src, i) => {
-          // Each video or comp source has its own in-point.
+      {mosh && (
+        <button
+          type="button"
+          className={'drop' + (over ? ' over' : '')}
+          title="Add images, video or bin items as sources of this mosh clip"
+          onClick={() => addImagesDialog({ to: 'clip', clip: clip.id })}
+          onDragEnter={(e) => { e.preventDefault(); setOver(true); }}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setOver(false);
+            // From the bin: add that item; from your files: import and add.
+            const bin = e.dataTransfer.getData(BIN_MIME);
+            if (bin) tryRun('source.add', { clip: clip.id, source: JSON.parse(bin) });
+            else addBrowserFiles(e.dataTransfer.files, { to: 'clip', clip: clip.id });
+          }}
+        >
+          Drop media here (from the bin or your files), or click to add
+        </button>
+      )}
+      <div className="thumbs">
+        {sources.map((src, i) => {
           const m = 'media' in src ? media.find((x) => x.id === src.media) : undefined;
           const nested = 'comp' in src ? comps.find((c) => c.id === src.comp) : undefined;
-          if (!m?.video && !nested) return null;
-          const max = m?.video ? Math.max(0, m.video.duration - 1 / fps) : Math.max(0, nested!.frames - 1);
+          const below = 'below' in src;
+          const name = sourceName(project, src);
+          const ok = below || nested ? true : !!m && isAvailable(m);
           return (
-            <div className="prm" key={`in${i}`}>
-              <label htmlFor={`in-${i}`}>{`${i + 1} in`}</label>
-              <input
-                type="range" id={`in-${i}`} className="src-in" min={0} max={max} step={m?.video ? 1 / fps : 1} value={src.in ?? 0}
-                onChange={(e) => tryRun('source.set', { clip: clip.id, index: i, in: +e.target.value }, `in:${clip.id}:${i}`)}
-                onPointerUp={() => actions.endGesture()}
-              />
-              <output>{m?.video ? `${(src.in ?? 0).toFixed(2)}s` : `${src.in ?? 0}f`}</output>
+            <div className={'th' + (ok ? '' : ' missing') + (m?.video ? ' vid' : '') + (nested ? ' nested' : '') + (below ? ' below' : '')} key={i} title={name}>
+              {!ok && m ? (
+                <button type="button" className="relink" title="This file wasn't found: choose where it is now" onClick={() => relink(m)}>Relink {m.name}</button>
+              ) : below ? (
+                <div className="vthumb comp"><span>⇣ tracks below</span></div>
+              ) : nested ? (
+                <div className="vthumb comp"><span>▣ {nested.name}</span></div>
+              ) : m?.video ? (
+                <div className="vthumb" style={strips[m.hash] ? { backgroundImage: `url(${strips[m.hash]})` } : undefined}>
+                  <span>▶ {m.video.duration.toFixed(1)}s</span>
+                </div>
+              ) : (
+                <img src={mediaUrl(m!.hash)} alt={name} />
+              )}
+              <span className="n">{i + 1}</span>
+              {mosh && (
+                <div className="thb">
+                  <button type="button" aria-label={`Move ${name} earlier`} title="Move this source earlier (source order matters to the base mix)" disabled={i === 0} onClick={() => tryRun('source.move', { clip: clip.id, index: i, delta: -1 })}>‹</button>
+                  <button type="button" aria-label={`Move ${name} later`} title="Move this source later" disabled={i === sources.length - 1} onClick={() => tryRun('source.move', { clip: clip.id, index: i, delta: 1 })}>›</button>
+                  <button type="button" aria-label={`Remove ${name}`} title="Remove this source from the clip (it stays in the bin)" className="x" onClick={() => tryRun('source.remove', { clip: clip.id, index: i })}>✕</button>
+                </div>
+              )}
             </div>
           );
         })}
-      {clip && nestable.length > 0 && (
-        <select aria-label="Add comp as source" value="" onChange={(e) => e.target.value && addCompSource(e.target.value)}>
-          <option value="">+ Add comp as source…</option>
-          {nestable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      )}
+      </div>
+      {sources.map((src, i) => {
+        // Each video or comp source has its own in-point.
+        if ('below' in src) return null;
+        const m = 'media' in src ? media.find((x) => x.id === src.media) : undefined;
+        const nested = 'comp' in src ? comps.find((c) => c.id === src.comp) : undefined;
+        if (!m?.video && !nested) return null;
+        const max = m?.video ? Math.max(0, m.video.duration - 1 / fps) : Math.max(0, nested!.frames - 1);
+        return (
+          <div className="prm" key={`in${i}`}>
+            <label htmlFor={`in-${i}`}>{mosh ? `${i + 1} in` : 'In'}</label>
+            <input
+              type="range" id={`in-${i}`} className="src-in" title="In-point: where in this source the clip starts" min={0} max={max} step={m?.video ? 1 / fps : 1} value={src.in ?? 0}
+              onChange={(e) => tryRun('source.set', { clip: clip.id, index: i, in: +e.target.value }, `in:${clip.id}:${i}`)}
+              onPointerUp={() => actions.endGesture()}
+            />
+            <output>{m?.video ? `${(src.in ?? 0).toFixed(2)}s` : `${src.in ?? 0}f`}</output>
+          </div>
+        );
+      })}
+      <div className="srcactions">
+        {!mosh && (
+          <button type="button" className="btn mini" title="Turn into a mosh clip: several sources and a base mix" onClick={() => tryRun('clip.convert', { clip: clip.id })}>
+            Make mosh clip
+          </button>
+        )}
+        {mosh && !hasBelow && (
+          <button type="button" className="btn mini" title="Use everything on the tracks under this one as a source" onClick={() => addBelowSource(clip.id)}>
+            + Tracks below
+          </button>
+        )}
+        {mosh && sources.some((x) => !('below' in x)) && (
+          <button type="button" className="btn mini" title="Split into media clips on stacked tracks" onClick={breakApartSelected}>
+            Break apart
+          </button>
+        )}
+        {mosh && nestable.length > 0 && (
+          <select aria-label="Add comp as source" title="Use another comp as a source of this clip" value="" onChange={(e) => e.target.value && addCompSource(e.target.value)}>
+            <option value="">+ Comp as source…</option>
+            {nestable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
+      </div>
       {samples && <div className="tag">Showing generated sample images. Your first upload replaces them.</div>}
     </section>
   );
@@ -122,6 +156,7 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
       <div className="colorpick">
         <select
           id={`${id}-seedmode`}
+          title="Fixed holds one random look; every frame or every N frames re-rolls it over time"
           value={mode.kind}
           onChange={(e) => {
             const k = e.target.value;
@@ -135,7 +170,7 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
         </select>
         {mode.kind === 'everyN' && (
           <input
-            type="number" className="txt n" aria-label="Frames per seed" min={1} max={9999} value={n}
+            type="number" className="txt n" aria-label="Frames per seed" title="Re-roll the randomness every this many frames" min={1} max={9999} value={n}
             onChange={(e) => set({ kind: 'everyN', n: Math.max(1, Math.floor(+e.target.value) || 1) })}
           />
         )}
@@ -146,12 +181,12 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
 
 function BaseMix() {
   const clip = useApp(currentClip);
-  if (!clip) return null;
+  if (!clip || clip.kind !== 'mosh') return null;
   return (
     <section className="panel">
       <div className="ph"><h2>Base mix</h2><span className="aux">how sources combine</span></div>
       <div className="params">
-        <ParamList target={{ base: clip.id }} schema={BASE_PARAMS as unknown as ParamSchema} values={clip.base as Record<string, unknown>} />
+        <ParamList target={{ base: clip.id }} schema={BASE_PARAMS as unknown as ParamSchema} values={clip.base as Record<string, unknown>} helpFor="base" />
       </div>
     </section>
   );
@@ -175,8 +210,8 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
             <div className={'fx' + (fx.on ? '' : ' off')} key={fx.id} data-fx={fx.type}>
               <header>
                 <span className="idx">{String(i + 1).padStart(2, '0')}</span>
-                <input type="checkbox" checked={fx.on} aria-label={'Enable ' + def.label} onChange={() => tryRun('effect.set', { effect: fx.id, on: !fx.on })} />
-                <button type="button" className="name" aria-expanded={!!open[fx.id]} onClick={() => actions.toggleOpen(fx.id)}>
+                <input type="checkbox" checked={fx.on} aria-label={'Enable ' + def.label} title="Turn this effect on or off" onChange={() => tryRun('effect.set', { effect: fx.id, on: !fx.on })} />
+                <button type="button" className="name" title={`${EFFECT_HELP[fx.type] ?? def.label} Click to show or hide its settings.`} aria-expanded={!!open[fx.id]} onClick={() => actions.toggleOpen(fx.id)}>
                   {def.label}
                   <span>{fx.on ? (notes[fx.id] ?? '') : 'off'}</span>
                 </button>
@@ -188,7 +223,7 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
               {open[fx.id] && (
                 <div className="body">
                   <SeedModeControl id={fx.id} mode={fx.seedMode} />
-                  <ParamList target={{ effect: fx.id }} schema={def.params} values={fx.params} />
+                  <ParamList target={{ effect: fx.id }} schema={def.params} values={fx.params} helpFor={fx.type} />
                 </div>
               )}
             </div>
@@ -196,9 +231,9 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
         })}
         {!chain.length && <p className="hint">The chain is empty. Add an effect below.</p>}
       </div>
-      <select aria-label="Add effect" value="" onChange={(e) => e.target.value && openCard(tryRun<string>('effect.add', { target, type: e.target.value }))}>
+      <select aria-label="Add effect" title="Add an effect to the end of this chain" value="" onChange={(e) => e.target.value && openCard(tryRun<string>('effect.add', { target, type: e.target.value }))}>
         <option value="">+ Add effect…</option>
-        {EFFECT_LIST.map((e) => <option key={e.type} value={e.type}>{e.label}</option>)}
+        {EFFECT_LIST.map((e) => <option key={e.type} value={e.type} title={EFFECT_HELP[e.type]}>{e.label}</option>)}
       </select>
     </section>
   );
@@ -213,7 +248,7 @@ function CompPanel() {
       <div className="prm wide">
         <label htmlFor="compName">Name</label>
         <input
-          id="compName" className="txt" value={comp.name}
+          id="compName" className="txt" title="The comp's name, shown in the bin and the comp switcher" value={comp.name}
           onChange={(e) => tryRun('comp.set', { comp: comp.id, name: e.target.value }, `name:${comp.id}`)}
           onBlur={() => actions.endGesture()}
         />
@@ -222,9 +257,9 @@ function CompPanel() {
         <div className="prm wide">
           <span />
           <div className="colorpick">
-            <button type="button" className="btn mini" onClick={() => tryRun('comp.setMain', { comp: comp.id })}>Make main</button>
+            <button type="button" className="btn mini" title="Open on this comp, and export it by default" onClick={() => tryRun('comp.setMain', { comp: comp.id })}>Make main</button>
             <button
-              type="button" className="btn mini"
+              type="button" className="btn mini" title="Delete this comp (only when no other comp uses it)"
               onClick={() => {
                 tryRun('comp.remove', { comp: comp.id });
                 if (!store.getState().project.comps.some((c) => c.id === comp.id)) actions.selectComp(store.getState().project.mainComp);
@@ -246,16 +281,21 @@ export function Rack() {
   return (
     <div className="rack">
       <div className="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'clip'} className={tab === 'clip' ? 'on' : ''} onClick={() => store.setState({ tab: 'clip' })}>Clip</button>
-        <button type="button" role="tab" aria-selected={tab === 'comp'} className={tab === 'comp' ? 'on' : ''} onClick={() => store.setState({ tab: 'comp' })}>Comp</button>
+        {(['bin', 'clip', 'comp'] as const).map((t) => (
+          <button key={t} type="button" title={t === 'bin' ? 'Media bin: everything imported' : t === 'clip' ? 'The selected clip: sources, base mix and chain' : 'Comp settings and the final chain'} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => store.setState({ tab: t })}>
+            {t === 'bin' ? 'Media' : t === 'clip' ? 'Clip' : 'Comp'}
+          </button>
+        ))}
       </div>
-      {tab === 'clip' ? (
+      {tab === 'bin' && <MediaBin />}
+      {tab === 'clip' && (
         <>
           <Sources />
           <BaseMix />
-          {clip ? <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} /> : <p className="hint panel">Select a clip on the timeline to edit it.</p>}
+          {clip && <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} />}
         </>
-      ) : (
+      )}
+      {tab === 'comp' && (
         <>
           <CompPanel />
           <Chain title="Final chain" aux="runs on the composite" target={`final:${compId}`} />

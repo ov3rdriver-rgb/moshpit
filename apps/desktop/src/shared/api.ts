@@ -63,6 +63,12 @@ export type MenuCommand =
   | 'resample'
   | 'reseed';
 
+/** A command-line job (main/cli.ts), run by the hidden window. */
+export type CliJob =
+  | { command: 'render'; project: string; out: string; comp?: string; size?: number; frame?: number; range?: { in: number; out: number }; watch: boolean }
+  | { command: 'variations'; project: string; out: string; comp?: string; size?: number; frame?: number; count: number }
+  | { command: 'batch'; recipe: string; input: string; out: string; count: number; size?: number };
+
 export interface MoshpitApi {
   platform: string;
   /** Open dialog for images and videos. */
@@ -107,4 +113,11 @@ export interface MoshpitApi {
   onMenu(fn: (cmd: MenuCommand) => void): () => void;
   /** Main asks to open a project (file association, second instance, recent files). */
   onOpenPath(fn: (path: string) => void): () => void;
+  /** Command-line mode: the job (null in the normal app), progress lines, file writes and the exit. */
+  cliJob(): Promise<CliJob | null>;
+  cliLog(line: string): void;
+  cliWrite(path: string, bytes: Uint8Array): Promise<void>;
+  cliImages(dir: string): Promise<string[]>;
+  cliWaitChange(paths: string[]): Promise<string>;
+  cliDone(code: number, message?: string): void;
 }

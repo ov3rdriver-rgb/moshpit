@@ -79,8 +79,18 @@ Added on request before M7; the design is in DECISIONS.md.
 - [x] Commands: node.add, node.remove, node.connect, node.disconnect, node.move, node.set, clip.toGraph and clip.toStack, with undo.
 - [x] A node editor (hand-built, as a tab in the monitor area): drag nodes, drag wires between ports, select a Stack node to edit its chain in the rack.
 
-## M7: Automation surfaces and performance mode
-- [ ] CLI: `render`, `batch` (recipe × folder × N variations), `variations`, and watch-folder mode.
-- [ ] MIDI-learn on any control. OSC input mapping. WebSocket JSON-RPC control API (`setParam`, `trigger`, `loadRecipe`, `render`).
+## M7: Automation surfaces and performance mode (split into four parts)
+
+### M7a: Command line
+- [x] CLI: `render`, `batch` (recipe × folder × N variations), `variations`, and watch mode (re-renders when the project or its media change).
+
+### M7b: Control API and MCP
+- [ ] WebSocket JSON-RPC control API (`setParam`, `trigger`, `loadRecipe`, `render`), plus every project command.
+- [ ] MCP server on top of it, its tools generated from the command registry.
+
+### M7c: MIDI and OSC
+- [ ] MIDI-learn on any control. OSC input mapping. MIDI notes and OSC messages as trigger sources.
+
+### M7d: Performance mode
 - [ ] Performance mode: fullscreen output window, live camera and capture input, live audio analysis, recipe switching on triggers.
 - [ ] Later: Syphon and Spout output, and new effects from SPEC.md section 3 (slit-scan, motion-vector visualiser, stutter, flow sort).

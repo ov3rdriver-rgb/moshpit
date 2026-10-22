@@ -4,6 +4,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { EmbeddedMedia, MenuCommand, PickedFile } from '../shared/api';
 import { AUDIO_EXT, handleMediaScheme, probeAudioFile, registerAudioIpc, registerMediaScheme } from './audio';
+import { CLI, runCli } from './cli';
 import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, stopAllStreams, VIDEO_EXT } from './video';
 
 // E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
@@ -103,9 +104,11 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Command-line runs work in a hidden window: tell its page, and don't throttle it.
+      ...(CLI ? { additionalArguments: ['--moshpit-cli'], backgroundThrottling: false } : {}),
     },
   });
-  win.once('ready-to-show', () => win?.show());
+  if (!CLI) win.once('ready-to-show', () => win?.show());
   // A reload or crash leaves no one to read the frame streams: stop their ffmpeg processes.
   win.webContents.on('did-start-loading', stopAllStreams);
   win.webContents.on('render-process-gone', stopAllStreams);
@@ -229,8 +232,18 @@ ipcMain.on('set-title', (_e, title: string, isDirty: boolean) => {
 if (process.env.MOSHPIT_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MOSHPIT_DEBUG_PORT);
 // Test runs (E2E_DIR) may run beside a normal instance, with their own profile.
 if (E2E_DIR) app.setPath('userData', join(E2E_DIR, 'userData'));
+// Command-line runs can work beside an open app: their own profile, no single-instance lock.
+else if (CLI) app.setPath('userData', `${app.getPath('userData')}-cli`);
 registerMediaScheme();
-if (!E2E_DIR && !app.requestSingleInstanceLock()) app.quit();
+if (CLI) {
+  app.whenReady().then(() => {
+    initFfmpeg();
+    handleMediaScheme();
+    registerVideoIpc();
+    registerAudioIpc();
+    runCli(() => (createWindow(), win!));
+  });
+} else if (!E2E_DIR && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_e, argv) => {
     const p = argv.slice(1).find((a) => a.endsWith('.mosh'));

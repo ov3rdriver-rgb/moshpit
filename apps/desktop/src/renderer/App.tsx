@@ -1,3 +1,4 @@
+import { runCliJob } from './cli';
 import { InfoView } from './components/InfoView';
 import { RECIPES } from '@moshpit/engine';
 import { useEffect } from 'react';
@@ -230,6 +231,8 @@ function TopBar() {
 export function App() {
   useEffect(() => {
     boot();
+    // Command-line mode (a hidden window): run the job instead of waiting for the user.
+    void window.moshpit.cliJob().then((job) => job && runCliJob(job));
     const offMenu = window.moshpit.onMenu((cmd) => COMMANDS[cmd]?.());
     const offOpen = window.moshpit.onOpenPath(openProjectPath);
     const onKey = (e: KeyboardEvent) => {

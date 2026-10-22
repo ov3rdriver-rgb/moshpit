@@ -16,7 +16,8 @@
     "e2e": "pnpm --filter @moshpit/desktop e2e",
     "bench:video": "pnpm --filter @moshpit/desktop bench:video",
     "ffmpeg": "node tools/ffmpeg/fetch.mjs",
-    "models": "node tools/models/fetch.mjs"
+    "models": "node tools/models/fetch.mjs",
+    "moshpit": "node packages/cli/bin/moshpit.mjs"
   },
   "devDependencies": {
     "eslint": "^10.13.0",

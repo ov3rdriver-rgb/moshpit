@@ -157,3 +157,14 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
   - "Back to stack" is now "Remove graph", which works once no extra nodes are left.
   - The linked default graph is pixel-identical (tested for media and mosh clips).
 - Resize splitter, track grips and the monitor's middle-drag pan apply the release position too (a quick drag could end before its last move was handled, losing the end of the drag).
+
+## M7a: Command line (2026-10-23)
+
+- **`moshpit` command** (`packages/cli`, `pnpm moshpit …`):
+  - `render <project> -o <out>` picks the format from the extension: PNG frame, H.264, ProRes 4444, VP9, GIF or a PNG sequence. It takes `--comp`, `--range in-out`, `--size` and `--frame`.
+  - `variations <project> -n N -o <dir>` makes repeatable seeds.
+  - `batch --recipe … --in <dir> -o <dir> --variations N` runs every image in a folder through a recipe.
+  - `render … --watch` re-renders whenever the project or its media change.
+- **How it runs:** the launcher starts the app with `--cli`. The app opens a hidden, unthrottled window that loads the project the normal way and renders with the app's own workers, GPU path, vision models and ffmpeg encoders, so output matches the app exactly. Progress goes to stdout, and the exit code is 0 for done, 1 for a failed job and 2 for a usage error.
+- CLI runs use their own profile (`<userData>-cli`), so they work beside an open app. They exit when the launcher goes, which they check by watching its pid.
+- Tests: `e2e/cli.mjs` covers PNG and H.264 range (frame count checked with ffprobe), variations, batch, watch, and errors with exit codes.

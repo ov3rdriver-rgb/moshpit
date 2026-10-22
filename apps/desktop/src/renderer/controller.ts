@@ -76,7 +76,7 @@ export async function buildRequest(
   };
 }
 
-const render = async (p: Project, compId: string, frame: number, longSide: number, lane: Lane, png = false, getVideo = previewFrames) =>
+export const render = async (p: Project, compId: string, frame: number, longSide: number, lane: Lane, png = false, getVideo = previewFrames) =>
   pool.render(await buildRequest(p, compId, frame, longSide, png, getVideo), lane);
 
 /** Sources the comp graph needs that aren't linked this session. */
@@ -490,15 +490,20 @@ export async function openProjectPath(path: string) {
   }
 }
 
-async function loadProject(path: string, text: string) {
+/**
+ * Open a project's text: link its media (images decoded, videos probed, audio prepared) and load it. Returns the
+ * names of media that couldn't be found and a promise for the audio preparation (analysis) to finish.
+ */
+export async function loadProject(path: string, text: string): Promise<{ missing: string[]; audio: Promise<unknown> } | undefined> {
   const dir = dirname(path);
   let p: Project;
   try {
     p = fromFile(text, (rel) => resolve(dir, rel));
   } catch (e) {
-    return setStatus(errMsg(e), 'err');
+    setStatus(errMsg(e), 'err');
+    return undefined;
   }
-  const missing: string[] = [];
+  const missing: string[] = [], audio: Promise<unknown>[] = [];
   for (const m of p.media) {
     if (isAvailable(m)) continue;
     if (m.video || m.audio) {
@@ -511,10 +516,10 @@ async function loadProject(path: string, text: string) {
       if (f?.kind === 'video') {
         registerVideo(f);
         prepareVideo(m);
-        void prepareAudio(m);
+        audio.push(prepareAudio(m) ?? Promise.resolve());
       } else if (f?.kind === 'audio') {
         registerAudio(f);
-        void prepareAudio(m);
+        audio.push(prepareAudio(m) ?? Promise.resolve());
       } else missing.push(m.name);
       continue;
     }
@@ -531,6 +536,7 @@ async function loadProject(path: string, text: string) {
   }
   actions.load(p, path);
   setStatus(missing.length ? `Missing media: ${missing.join(', ')}. Relink it in Sources.` : 'Opened ' + basename(path), missing.length ? 'err' : '');
+  return { missing, audio: Promise.allSettled(audio) };
 }
 
 // ---------- boot ----------

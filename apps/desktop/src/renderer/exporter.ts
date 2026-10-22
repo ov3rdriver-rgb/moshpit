@@ -39,6 +39,8 @@ interface Task {
   cancelled: boolean;
   /** Runs after a successful encode. */
   then?: () => Promise<void>;
+  /** Told how the job ended (undefined: done; else the error). */
+  settle?: (err?: Error) => void;
 }
 
 let nextId = 1;
@@ -95,6 +97,22 @@ export async function resampleRange() {
     `${basename(out)} (resample)`,
     'resample',
   );
+}
+
+/**
+ * Export a comp range to a file and wait for it (the command line uses this). `onFrame` hears progress.
+ */
+export function exportTo(
+  o: { project: Project; compId: string; format: ExportFormat; long: number; range: { in: number; out: number }; out: string; audio?: Task['audio'] },
+  onProgress?: (done: number, of: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const off = onProgress ? store.subscribe((s) => { const j = s.jobs.at(-1); if (j && j.state === 'running') onProgress(j.done, j.frames); }) : undefined;
+    enqueue(
+      { ...o, audio: o.audio ?? 'tracks', settle: (err) => { off?.(); if (err) reject(err); else resolve(); } },
+      basename(o.out), o.format,
+    );
+  });
 }
 
 export async function cancelExport(id: number) {
@@ -164,11 +182,13 @@ async function run(t: Task) {
     await t.then?.();
     update(id, { state: 'done', done: job.frames });
     setStatus(`${job.format === 'resample' ? 'Resampled' : 'Exported'} ${job.name}`);
+    t.settle?.();
   } catch (e) {
     await window.moshpit.exportCancel(id).catch(() => {});
     const cancelled = t.cancelled;
     update(id, { state: cancelled ? 'cancelled' : 'failed', message: cancelled ? undefined : errMsg(e) });
     if (!cancelled) setStatus(`${job.name} failed`, 'err');
+    t.settle?.(e instanceof Error ? e : new Error(String(e)));
   } finally {
     feeds.close();
   }

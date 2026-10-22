@@ -14,11 +14,10 @@ export function Transport() {
   const proxy = useApp((s) => s.proxy);
   const loop = useApp((s) => s.loop);
   const making = useApp((s) => s.project.media.some((m) => m.video && (s.proxyProgress[m.hash] ?? 0) < 1));
-  if (comp.frames <= 1) return null;
   return (
     <div className="transport">
       <div className="ctl">
-        <button type="button" className="btn" id="play" onClick={() => (playing ? pause() : play())} title="Play / pause (Space). J, K, L shuttle: backwards, stop, forwards (press again for faster)">{playing ? 'Pause' : 'Play'}</button>
+        <button type="button" className="btn" id="play" onClick={() => (playing ? pause() : play())} title={comp.frames <= 1 ? 'Play (Space): this comp is a single frame, so Play makes it 4 seconds long first, to show animators and feedback' : 'Play / pause (Space). J, K, L shuttle: backwards, stop, forwards (press again for faster)'}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" className="btn mini" aria-label="Previous frame" title="Previous frame (←, Shift for 10)" onClick={() => step(-1)}>◀</button>
         <button type="button" className="btn mini" aria-label="Next frame" title="Next frame (→, Shift for 10)" onClick={() => step(1)}>▶</button>
         <span className="tc" id="timecode">

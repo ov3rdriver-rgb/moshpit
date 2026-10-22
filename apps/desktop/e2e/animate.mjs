@@ -25,6 +25,12 @@ try {
   page.on('console', (m) => m.type() === 'error' && console.log('renderer error:', m.text().slice(0, 300)));
   await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
   const comp = await state(page, (s) => s.project.mainComp);
+  // A still comp (one frame) still shows Play; pressing it makes the comp 4 seconds long and plays.
+  await run(page, 'comp.set', { comp, frames: 1 });
+  await page.click('#play');
+  await page.waitForFunction(() => window.__moshpitState().playing);
+  assert.equal(await state(page, (s) => s.project.comps[0].frames), 120);
+  await page.click('#play');
   await run(page, 'comp.set', { comp, frames: 60 });
 
   // The wave button on RGB split's Red X adds a sine animator and opens its panel.

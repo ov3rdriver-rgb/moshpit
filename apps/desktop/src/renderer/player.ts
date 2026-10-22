@@ -1,5 +1,5 @@
 // Playback: renders frames ahead across the worker pool and shows each at its time, dropping late ones.
-import { buildRequest, draw, pool, previewFrames, previewLong, scheduleRender, setStatus } from './controller';
+import { buildRequest, draw, pool, previewFrames, previewLong, scheduleRender, setStatus, tryRun } from './controller';
 import type { RenderOutput } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
@@ -125,8 +125,16 @@ function clockSeconds() {
 }
 
 export function play(rate = 1) {
-  const s = store.getState();
-  if (s.playing || currentComp(s).frames <= 1) return;
+  let s = store.getState();
+  if (s.playing) return;
+  // A still comp is one frame: give it 4 seconds (as Mosh Pro does) so animators and feedback can play.
+  if (currentComp(s).frames <= 1) {
+    const c = currentComp(s);
+    tryRun('comp.set', { comp: c.id, frames: Math.round(4 * c.fps) });
+    if (currentComp(store.getState()).frames <= 1) return;
+    setStatus('This was a single frame: made it 4 seconds long to play it (undo to go back)');
+    s = store.getState();
+  }
   const r = playRange(s);
   speed = rate;
   f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;

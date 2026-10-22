@@ -96,3 +96,4 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - New effects: Transform (move, zoom, rotate, wrap) and Wave (sine displacement) to make stills move, plus two temporal effects. Feedback lays the last output, zoomed, turned and drifted, over each frame. Datamosh bleed drags the previous output along the new frame's block-matched motion, with a refresh chance.
 - Temporal effects read earlier frames through `ctx.history`, which re-renders the clip (or the comp, for a final chain) at those frames, memoised per render. Video frames that far back are decoded automatically.
 - Tests: LFO and temporal engine tests (determinism, history, video needs), `param.animate` project tests, and `e2e/animate.mjs`.
+- The transport always shows, even on a one-frame (still) comp. Play on a still makes it 4 seconds long (one undo step), as Mosh Pro does, so animators and feedback can play.

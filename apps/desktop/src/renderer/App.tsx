@@ -273,10 +273,6 @@ export function App() {
         setStatus('Colour pick cancelled');
         return;
       }
-      if (e.key === 'Escape' && store.getState().editingCurve) {
-        store.setState({ editingCurve: null });
-        return;
-      }
       if (e.key === 'Escape' && store.getState().variations) {
         store.setState({ variations: false });
         return;

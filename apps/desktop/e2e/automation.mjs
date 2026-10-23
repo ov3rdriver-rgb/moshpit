@@ -39,30 +39,65 @@ try {
   const comp = await state(page, (s) => s.project.mainComp);
   await run(page, 'comp.set', { comp, frames: 60 });
 
-  // Right-click RGB split's Red X: automate it with a curve. The editor opens on a flat curve at the current value.
+  // Right-click RGB split's Red X: automate it with a curve. The new clip is selected, ready to edit on the timeline.
   const rgb = page.locator('.fx[data-fx="rgb"]');
   await rgb.locator('.name').click();
   const rx = rgb.locator('.prm', { has: page.locator('label', { hasText: 'Red X' }) });
   await rx.click({ button: 'right' });
   await page.click('.ctxmenu >> text=Automate with a curve');
-  await page.waitForSelector('.curveedit');
+  await page.waitForSelector('.autoclip.edit');
+  assert.equal(await page.locator('[role="dialog"]').count(), 0, 'no pop-up editor');
   const clip = await state(page, (s) => s.project.comps[0].automation[0].clips[0]);
   assert.deepEqual([clip.start, clip.length, clip.kind], [0, 60, 'curve']);
   assert.equal(await state(page, (s) => s.project.comps[0].automation[0].name), 'RGB split › Red X');
 
-  // Ramp up over the clip, then add a point by clicking, delete it by double-clicking.
+  // Ramp up over the clip from the Clip panel's presets.
   await page.selectOption('#preset', 'ramp up');
   await page.selectOption('[aria-label="Cycle"]', 'null');
-  await page.click('.curvebar >> text=Apply');
-  const pts = () => state(page, (s) => s.project.patterns[s.project.comps[0].automation[0].clips[0].pattern].points.length);
+  await page.click('.curvetools >> text=Apply');
+  const pattern = () => state(page, (s) => s.project.patterns[s.project.comps[0].automation[0].clips[0].pattern]);
+  const pts = async () => (await pattern()).points.length;
   assert.equal(await pts(), 2);
-  const box = await page.locator('.curvesvg').boundingBox();
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.2);
+
+  // Inline on the timeline: click in the clip to add a point, drag it, bend a segment, delete with right-click and double-click.
+  const ac = page.locator('.autoclip.edit');
+  const box = await ac.boundingBox();
+  const undo0 = await state(page, (s) => s.past.length);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + 15, { steps: 4 });
+  await page.mouse.up();
   assert.equal(await pts(), 3);
-  await page.locator('.curvesvg circle').nth(1).dblclick();
+  assert.equal(await state(page, (s) => s.past.length), undo0 + 1, 'add + drag is one undo step');
+  const mid = (await pattern()).points[1];
+  assert.ok(mid.v > 0.9 && Math.abs(mid.t - 30) <= 1, `dragged point near the top middle: ${JSON.stringify(mid)}`);
+
+  const centre = async (sel, n) => {
+    const b = await page.locator(sel).nth(n).boundingBox();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  };
+  const [sx, sy] = await centre('.autoclip.edit circle.seg', 0);
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx, sy - 25, { steps: 4 });
+  await page.mouse.up();
+  const bent = (await pattern()).points[0];
+  assert.equal(bent.shape, 'curve');
+  assert.ok(bent.tension < 0, `rising segment dragged up eases out: ${bent.tension}`);
+  await page.mouse.click(...(await centre('.autoclip.edit circle.seg', 0)), { button: 'right' });
+  assert.equal((await pattern()).points[0].shape, 'hold');
+
+  const [px, py] = await centre('.autoclip.edit circle.pt', 1);
+  await page.mouse.click(px, py, { button: 'right' });
   assert.equal(await pts(), 2);
-  if (shots) await page.screenshot({ path: join(shots, 'curve-editor.png') });
-  await page.keyboard.press('Escape');
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.6);
+  assert.equal(await pts(), 3);
+  await page.mouse.dblclick(...(await centre('.autoclip.edit circle.pt', 1)));
+  assert.equal(await pts(), 2);
+  // The rest of the test wants a straight ramp.
+  await page.selectOption('#preset', 'ramp up');
+  await page.click('.curvetools >> text=Apply');
+  if (shots) await page.screenshot({ path: join(shots, 'curve-inline.png') });
 
   // The slider is marked automated and shows its value at the playhead; the render follows the curve.
   const badge = rx.locator('xpath=..').locator('.autobadge');

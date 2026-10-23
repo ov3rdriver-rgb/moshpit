@@ -42,7 +42,7 @@ export function automate(target: AutoTarget, kind: 'curve' | 'audio') {
     const track = actions.run<string>('auto.addTrack', { comp: comp.id, name: targetLabel(p, comp, target) }, key);
     const id = actions.run<string>('auto.addClip', { track, start, length: Math.max(1, length), target, kind, ...(kind === 'curve' ? { preset: 'flat' } : {}) }, key);
     actions.endGesture();
-    store.setState({ autoClipId: id, audioClipId: null, selected: [], clipId: s.clipId, editingCurve: kind === 'curve' ? id : null, tab: 'clip' });
+    store.setState({ autoClipId: id, audioClipId: null, selected: [], clipId: s.clipId, tab: 'clip' });
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e), 'err');
   }
@@ -67,7 +67,7 @@ export function deleteAutoClip() {
   const id = store.getState().autoClipId;
   if (!id) return false;
   tryRun('auto.removeClip', { clip: id });
-  store.setState({ autoClipId: null, editingCurve: null });
+  store.setState({ autoClipId: null });
   return true;
 }
 

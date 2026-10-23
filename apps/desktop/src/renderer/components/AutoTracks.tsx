@@ -1,11 +1,11 @@
 // Automation tracks on the timeline: curve clips (drawn as their curve) and audio clips (follow an audio track).
-// Drag to move, edges to trim, double-click a curve clip to edit it.
-import { patternValue, clipPatternFrame, type AutoClip, type AutoTrack, type Pattern } from '@moshpit/engine';
-import { snap, type Project } from '@moshpit/project';
-import { useRef } from 'react';
+// Drag to move, edges to trim. A selected curve clip is edited in place: its points and segment handles live in the lane.
+import { patternValue, clipPatternFrame, targetDef, type AutoClip, type AutoTrack, type CurvePoint, type Pattern } from '@moshpit/engine';
+import { framesPerBeat, snap, type Project } from '@moshpit/project';
+import { useRef, useState } from 'react';
 import { targetLabel } from '../automate';
 import { setStatus, tryRun } from '../controller';
-import { RowGrip, useTrackH } from './Resize';
+import { RowGrip } from './Resize';
 import { actions, currentComp, store, useApp } from '../store';
 
 const EDGE = 6;
@@ -19,63 +19,177 @@ function snapFrame(frame: number, ignore: string | null) {
   return snap(frame, { mode: s.snap, comp, tempo: s.project.tempo, markers: s.project.markers, playhead: s.frame, edges, tolerance: 8 / s.zoom });
 }
 
-/** The clip's curve as an SVG polyline over its own width. */
-function CurvePreview({ clip, pattern, width, height }: { clip: AutoClip; pattern: Pattern; width: number; height: number }) {
-  const n = Math.max(2, Math.min(400, Math.round(width / 2)));
+/** Where the curve sits inside a clip being edited: below the name strip, above the bottom edge. */
+const HEAD = 14, FOOT = 4;
+
+/** Automation tracks start taller than media tracks so their curves have room to edit. */
+const AUTO_H = 72;
+const useAutoTrackH = (id: string) => useApp((s) => s.trackH[id] ?? Math.max(s.rowH, AUTO_H));
+
+type Handle = { kind: 'point' | 'seg'; i: number; rep: number; x: number; v: number };
+
+/** Every visible point and segment handle (each loop repetition gets its own), in clip pixels. */
+function handles(clip: AutoClip, pattern: Pattern, zoom: number): Handle[] {
+  const len = Math.max(1, pattern.length), off = clip.offset ?? 0, pts = pattern.points, out: Handle[] = [];
+  const reps = clip.loop ? [...Array(Math.ceil((clip.length + off) / len) + 1).keys()] : [0];
+  for (const r of reps) {
+    pts.forEach((q, i) => {
+      const lf = r * len + q.t - off;
+      if (lf >= 0 && lf <= clip.length) out.push({ kind: 'point', i, rep: r, x: lf * zoom, v: q.v });
+      const b = pts[i + 1];
+      if (b && b.t > q.t && q.shape !== 'hold') {
+        const tm = (q.t + b.t) / 2, lm = r * len + tm - off;
+        if (lm >= 0 && lm <= clip.length) out.push({ kind: 'seg', i, rep: r, x: lm * zoom, v: patternValue(pattern, tm) });
+      }
+    });
+  }
+  return out;
+}
+
+/** The clip's curve over its own width; when it's being edited, with its points and segment handles. */
+function CurveView({ clip, pattern, width, height, sel, edit }: { clip: AutoClip; pattern: Pattern; width: number; height: number; sel: number | null; edit: boolean }) {
+  const zoom = useApp((s) => s.zoom);
+  const top = edit ? HEAD : 2, bottom = height - (edit ? FOOT : 2);
+  const y = (v: number) => top + (1 - v) * (bottom - top);
+  const n = Math.max(2, Math.min(600, Math.round(width / 2)));
   const pts: string[] = [];
   for (let i = 0; i <= n; i++) {
     const f = clip.start + (i / n) * clip.length;
-    const v = patternValue(pattern, clipPatternFrame(clip, pattern, f));
-    pts.push(`${((i / n) * width).toFixed(1)},${((1 - v) * (height - 4) + 2).toFixed(1)}`);
+    pts.push(`${((i / n) * width).toFixed(1)},${y(patternValue(pattern, clipPatternFrame(clip, pattern, f))).toFixed(1)}`);
   }
   return (
     <svg className="curve" width={width} height={height}>
+      {edit && <rect className="area" x={0} y={top} width={width} height={bottom - top} />}
       <polyline points={pts.join(' ')} />
+      {edit &&
+        handles(clip, pattern, zoom).map((h) =>
+          h.kind === 'point' ? (
+            <circle key={`p${h.rep}:${h.i}`} cx={h.x} cy={y(h.v)} r={h.i === sel ? 4.5 : 3.5} className={'pt' + (h.i === sel ? ' sel' : '')} data-point={h.i} />
+          ) : (
+            <circle key={`s${h.rep}:${h.i}`} cx={h.x} cy={y(h.v)} r={2.5} className={'seg ' + pattern.points[h.i].shape} data-seg={h.i} />
+          ),
+        )}
     </svg>
   );
 }
 
-type Drag = { kind: 'move' | 'start' | 'end'; clip: AutoClip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
+type Drag =
+  | { kind: 'move' | 'start' | 'end'; clip: AutoClip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] }
+  | { kind: 'point'; base: Project; points: CurvePoint[]; index: number; rep: number }
+  | { kind: 'tension'; base: Project; points: CurvePoint[]; index: number; y0: number; t0: number; rising: boolean };
 
 function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTrack; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
-  const rowH = useTrackH(track.id);
+  const rowH = useAutoTrackH(track.id);
   const selected = useApp((s) => s.autoClipId === clip.id);
   const pattern = useApp((s) => (clip.pattern ? s.project.patterns[clip.pattern] : undefined));
   const linked = useApp((s) => (clip.pattern ? s.project.comps.reduce((n, c) => n + c.automation.reduce((m, t) => m + t.clips.filter((k) => k.pattern === clip.pattern).length, 0), 0) : 0));
   const label = useApp((s) => targetLabel(s.project, currentComp(s), clip.target));
+  const range = useApp((s) => {
+    const d = targetDef(currentComp(s), clip.target);
+    return d?.kind === 'number' ? `${d.min} – ${d.max}` : d?.kind === 'enum' ? `${d.options[0]} – ${d.options[d.options.length - 1]}` : 'off – on';
+  });
+  const [sel, setSel] = useState<number | null>(null);
   const drag = useRef<Drag | null>(null);
-  const w = Math.max(2, clip.length * zoom);
+  const w = Math.max(2, clip.length * zoom), h = rowH - 8;
+  const edit = selected && clip.kind === 'curve' && !!pattern;
+
+  /** The pointer as a pattern point: time snapped to the grid (Shift for none), value from the curve area's height. */
+  const toPoint = (e: React.PointerEvent, rep: number, el: Element) => {
+    const s = store.getState(), comp = currentComp(s), r = el.getBoundingClientRect(), len = Math.max(1, pattern!.length);
+    let f = clip.start + (e.clientX - r.left) / s.zoom;
+    if (!e.shiftKey) {
+      const q = s.snap === 'beats' || s.snap === 'bars' ? framesPerBeat(s.project.tempo, comp.fps) / 4 : 1;
+      f = Math.round(f / q) * q;
+    }
+    const t = f - clip.start + (clip.offset ?? 0) - rep * len;
+    const v = 1 - (e.clientY - r.top - HEAD) / (h - FOOT - HEAD);
+    return { t: clip.loop ? Math.max(0, Math.min(len, t)) : Math.max(0, t), v: Math.max(0, Math.min(1, v)) };
+  };
+  /** Replace the points (from `base` during a drag, so the drag is one undo step); a one-shot curve grows to fit. */
+  const setPoints = (points: CurvePoint[], base?: Project) => {
+    const longest = Math.ceil(Math.max(...points.map((q) => q.t)));
+    const args = { clip: clip.id, points, ...(!clip.loop && longest > pattern!.length ? { length: longest } : {}) };
+    if (base) actions.runFrom(base, 'auto.setPoints', args);
+    else tryRun('auto.setPoints', args);
+  };
+  /** The handle under the pointer, if any. */
+  const hit = (e: React.MouseEvent, el: Element) => {
+    const r = el.getBoundingClientRect(), x = e.clientX - r.left, yy = e.clientY - r.top;
+    const y = (v: number) => HEAD + (1 - v) * (h - FOOT - HEAD);
+    let best: Handle | null = null, dist = 7;
+    for (const hd of handles(clip, pattern!, store.getState().zoom)) {
+      const d = Math.hypot(hd.x - x, y(hd.v) - yy) - (hd.kind === 'point' ? 1 : 0);
+      if (d < dist) {
+        best = hd;
+        dist = d;
+      }
+    }
+    return best;
+  };
+
   return (
     <div
-      className={'autoclip ' + clip.kind + (selected ? ' sel' : '')}
+      className={'autoclip ' + clip.kind + (selected ? ' sel' : '') + (edit ? ' edit' : '')}
       data-autoclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${label} · ${clip.kind === 'audio' ? `follows ${clip.audio?.feature}` : 'curve: double-click to edit'}${linked > 1 ? ` · linked ×${linked}` : ''}`}
+      title={`${label} · ${clip.kind === 'audio' ? `follows ${clip.audio?.feature}` : edit ? 'click to add a point, drag to move it, double-click or right-click to delete; drag a small dot to bend a segment, right-click it to change its shape; Shift: no snap; drag the name strip (or Alt-drag) to move the clip' : 'curve: click to edit it here'}${linked > 1 ? ` · linked ×${linked}` : ''}`}
       onPointerDown={(e) => {
+        // Any button: the lane behind would deselect the clip (and a right-click edits it).
         e.stopPropagation();
+        if (e.button !== 0) return;
+        const el = e.currentTarget, r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         store.setState({ autoClipId: clip.id, audioClipId: null, selected: [], tab: 'clip' });
-        const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
+        el.setPointerCapture(e.pointerId);
+        const base = store.getState().project;
+        // In a selected curve clip, everything under the name strip edits the curve.
+        if (edit && y >= HEAD && x >= EDGE && x <= r.width - EDGE && !e.altKey) {
+          const hd = hit(e, el), pts = pattern!.points;
+          if (hd?.kind === 'seg') {
+            const a = pts[hd.i], b = pts[hd.i + 1];
+            drag.current = { kind: 'tension', base, points: pts, index: hd.i, y0: e.clientY, t0: a.shape === 'curve' ? a.tension : 0, rising: b.v >= a.v };
+          } else if (hd) {
+            setSel(hd.i);
+            drag.current = { kind: 'point', base, points: pts, index: hd.i, rep: hd.rep };
+          } else {
+            // Empty space: add a point there (in the loop repetition under the pointer) and drag it.
+            const len = Math.max(1, pattern!.length), rep = clip.loop ? Math.floor((x / zoom + (clip.offset ?? 0)) / len) : 0;
+            const added = { ...toPoint(e, rep, el), shape: 'linear' as const, tension: 0 };
+            const next = [...pts, added].sort((p1, p2) => p1.t - p2.t), index = next.indexOf(added);
+            setPoints(next, base);
+            setSel(index);
+            drag.current = { kind: 'point', base, points: next, index, rep };
+          }
+          return;
+        }
         const kind = x < EDGE ? 'start' : x > r.width - EDGE ? 'end' : 'move';
-        const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>('[data-autotrack]') ?? [])].map((el) => {
-          const b = el.getBoundingClientRect();
-          return { id: el.dataset.autotrack!, top: b.top, bottom: b.bottom };
+        const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>('[data-autotrack]') ?? [])].map((row) => {
+          const b = row.getBoundingClientRect();
+          return { id: row.dataset.autotrack!, top: b.top, bottom: b.bottom };
         });
-        drag.current = { kind, clip, base: store.getState().project, x0: e.clientX, rows };
-        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { kind, clip, base, x0: e.clientX, rows };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
-        const df = (e.clientX - d.x0) / store.getState().zoom, c = d.clip;
         try {
-          if (d.kind === 'move') {
-            const raw = Math.max(0, c.start + df), a = snapFrame(raw, c.id), b = snapFrame(raw + c.length, c.id) - c.length;
-            const start = Math.max(0, Math.round(Math.abs(a - raw) <= Math.abs(b - raw) ? a : b));
-            const row = d.rows.find((rw) => e.clientY >= rw.top && e.clientY < rw.bottom);
-            actions.runFrom(d.base, 'auto.moveClip', { clip: c.id, start, ...(row && row.id !== track.id ? { track: row.id } : {}) });
-          } else if (d.kind === 'start') actions.runFrom(d.base, 'auto.trimClip', { clip: c.id, edge: 'start', frame: Math.max(0, snapFrame(c.start + df, c.id)) });
-          else actions.runFrom(d.base, 'auto.trimClip', { clip: c.id, edge: 'end', frame: Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id)) });
+          if (d.kind === 'point') {
+            const q = toPoint(e, d.rep, e.currentTarget);
+            setPoints(d.points.map((x, i) => (i === d.index ? { ...x, ...q } : x)), d.base);
+          } else if (d.kind === 'tension') {
+            // Drag up to bow the segment upwards, down to bow it down.
+            const up = (d.y0 - e.clientY) / 50, tension = Math.max(-1, Math.min(1, d.t0 + (d.rising ? -up : up)));
+            setPoints(d.points.map((x, i) => (i === d.index ? { ...x, shape: 'curve' as const, tension } : x)), d.base);
+          } else {
+            const df = (e.clientX - d.x0) / store.getState().zoom, c = d.clip;
+            if (d.kind === 'move') {
+              const raw = Math.max(0, c.start + df), a = snapFrame(raw, c.id), b = snapFrame(raw + c.length, c.id) - c.length;
+              const start = Math.max(0, Math.round(Math.abs(a - raw) <= Math.abs(b - raw) ? a : b));
+              const row = d.rows.find((rw) => e.clientY >= rw.top && e.clientY < rw.bottom);
+              actions.runFrom(d.base, 'auto.moveClip', { clip: c.id, start, ...(row && row.id !== track.id ? { track: row.id } : {}) });
+            } else if (d.kind === 'start') actions.runFrom(d.base, 'auto.trimClip', { clip: c.id, edge: 'start', frame: Math.max(0, snapFrame(c.start + df, c.id)) });
+            else actions.runFrom(d.base, 'auto.trimClip', { clip: c.id, edge: 'end', frame: Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id)) });
+          }
         } catch (err) {
           setStatus(err instanceof Error ? err.message : String(err), 'err');
         }
@@ -83,14 +197,40 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
       onPointerUp={() => {
         drag.current = null;
       }}
-      onDoubleClick={() => clip.kind === 'curve' && store.setState({ editingCurve: clip.id })}
+      onDoubleClick={(e) => {
+        if (!edit) return;
+        const hd = hit(e, e.currentTarget);
+        // Double-click a point to delete it, a segment dot to straighten the segment.
+        if (hd?.kind === 'point' && pattern!.points.length > 1) {
+          setPoints(pattern!.points.filter((_, j) => j !== hd.i));
+          setSel(null);
+        } else if (hd?.kind === 'seg') setPoints(pattern!.points.map((x, i) => (i === hd.i ? { ...x, shape: 'linear' as const, tension: 0 } : x)));
+      }}
+      onContextMenu={(e) => {
+        if (!edit) return;
+        const hd = hit(e, e.currentTarget);
+        if (!hd) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // Right-click a point to delete it; a segment dot steps its shape: linear, curve, hold.
+        if (hd.kind === 'point') {
+          if (pattern!.points.length > 1) setPoints(pattern!.points.filter((_, j) => j !== hd.i));
+          setSel(null);
+        } else {
+          const order = ['linear', 'curve', 'hold'] as const, cur = pattern!.points[hd.i];
+          const shape = order[(order.indexOf(cur.shape) + 1) % 3];
+          setPoints(pattern!.points.map((x, i) => (i === hd.i ? { ...x, shape, tension: shape === 'curve' ? x.tension || -0.5 : x.tension } : x)));
+          setStatus(`Segment: ${shape}`);
+        }
+      }}
     >
-      {pattern && <CurvePreview clip={clip} pattern={pattern} width={w} height={rowH - 10} />}
+      {pattern && <CurveView clip={clip} pattern={pattern} width={w} height={h} sel={sel} edit={edit} />}
       {clip.kind === 'audio' && <div className="autobars" />}
       <span>
         {clip.kind === 'audio' ? `♪ ${clip.audio?.feature} → ` : linked > 1 ? `⧉${linked} ` : ''}
         {label}
       </span>
+      {edit && <em className="range" title="The setting's range: the bottom of the clip is the low end, the top the high end">{range}</em>}
     </div>
   );
 }
@@ -98,7 +238,7 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
 function AutoRow({ track, head, rowsRef }: { track: AutoTrack; head: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
-  const rowH = useTrackH(track.id);
+  const rowH = useAutoTrackH(track.id);
   return (
     <div className={'trow auto' + (track.mute ? ' muted' : '')} style={{ height: rowH }}>
       <div className="thead" style={{ width: head }}>
@@ -107,7 +247,7 @@ function AutoRow({ track, head, rowsRef }: { track: AutoTrack; head: number; row
           onChange={(e) => tryRun('auto.setTrack', { track: track.id, name: e.target.value }, `autoname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
-        <RowGrip id={track.id} />
+        <RowGrip id={track.id} fallback={AUTO_H} />
         <div className="tctl">
           <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute: this track's automation stops applying" onClick={() => tryRun('auto.setTrack', { track: track.id, mute: !track.mute })}>M</button>
           <button type="button" className="tb" title="Delete this automation track" onClick={() => tryRun('auto.removeTrack', { track: track.id })}>✕</button>

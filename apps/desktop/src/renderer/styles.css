@@ -702,6 +702,17 @@ body {
 .autoclip.sel{border-color:#b28cff;box-shadow:0 0 0 1px #b28cff}
 .autoclip svg.curve{position:absolute;left:0;top:5px;pointer-events:none}
 .autoclip svg.curve polyline{fill:none;stroke:#b28cff;stroke-width:1.5}
+.autoclip.edit{cursor:crosshair}
+.autoclip{user-select:none}
+.autoclip.edit svg.curve{top:0}
+.autoclip.edit::before,.autoclip.edit::after{cursor:ew-resize}
+.autoclip svg.curve .area{fill:rgba(178,140,255,.06);stroke:none}
+.autoclip svg.curve circle.pt{fill:#0d0b14;stroke:#b28cff;stroke-width:1.5}
+.autoclip svg.curve circle.pt.sel{fill:#b28cff}
+.autoclip svg.curve circle.seg{fill:#b28cff;opacity:.55}
+.autoclip svg.curve circle.seg.curve{fill:#ffd36b;opacity:.9}
+.autoclip .range{position:absolute;right:4px;top:2px;font:normal 9px var(--mono);color:#a99bc4;pointer-events:none}
+.autoclip.edit span{cursor:grab;pointer-events:auto}
 .autoclip .autobars{position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(62,224,255,.18) 0 2px,transparent 2px 7px);pointer-events:none}
 .autoclip span{position:absolute;left:4px;top:2px;font-family:var(--mono);font-size:10px;background:rgba(0,0,0,.6);padding:0 4px;border-radius:2px;white-space:nowrap;pointer-events:none}
 .autoclip::before,.autoclip::after{content:'';position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize;z-index:1}
@@ -712,19 +723,9 @@ body {
 .ctxmenu{position:fixed;z-index:50;display:flex;flex-direction:column;min-width:220px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;box-shadow:0 8px 30px rgba(0,0,0,.5);padding:4px}
 .ctxmenu button{text-align:left;background:none;border:0;border-radius:3px;padding:6px 10px;font-size:13px}
 .ctxmenu button:hover{background:rgba(178,140,255,.15);color:#fff}
-.curveedit{justify-content:flex-start}
-.curvesvg{width:100%;height:auto;max-height:60%;background:#0d0b14;border:1px solid var(--line);border-radius:4px;cursor:crosshair;touch-action:none}
-.curvesvg .frame{fill:none;stroke:var(--line)}
-.curvesvg line.beat{stroke:rgba(255,255,255,.05)}
-.curvesvg line.bar{stroke:rgba(255,255,255,.14)}
-.curvesvg .line{fill:none;stroke:#b28cff;stroke-width:2}
-.curvesvg circle{fill:#0d0b14;stroke:#b28cff;stroke-width:2;cursor:grab}
-.curvesvg circle.sel{fill:#b28cff}
-.curvebar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
 .modrow{display:grid;grid-template-columns:90px 1fr auto;gap:8px;align-items:center;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font-size:12px}
 .modrow:hover{border-color:#b28cff}
 .modrow .modtarget{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.curveedit{user-select:none}
 /* Resizing: the splitter above the transport, and per-track grips */
 .stage{grid-template-rows:minmax(0,1fr) auto auto auto auto auto}
 .splitter{height:7px;margin-top:-3px;cursor:ns-resize;position:relative;z-index:3;touch-action:none}

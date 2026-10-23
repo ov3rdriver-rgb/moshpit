@@ -108,7 +108,6 @@ export interface AppState {
   /** The selected automation clip. */
   autoClipId: string | null;
   /** The automation clip whose curve is open in the editor. */
-  editingCurve: string | null;
   /** Height of the timeline's track area, in pixels (the splitter above the transport sets it). */
   panelH: number;
   /** Heights of individually resized tracks (picture, automation or audio), by track id. */
@@ -172,7 +171,6 @@ export const createAppStore = (project = newProject()) =>
     audioReady: {},
     audioClipId: null,
     autoClipId: null,
-    editingCurve: null,
     menu: null,
     tool: 'select',
     binSel: null,

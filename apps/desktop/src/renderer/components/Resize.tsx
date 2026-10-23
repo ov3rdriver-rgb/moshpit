@@ -37,14 +37,14 @@ export function Splitter() {
 export const useTrackH = (id: string) => useApp((s) => s.trackH[id] ?? s.rowH);
 
 /** Grip on the bottom edge of a track header: drag to resize that track, double-click to reset. */
-export function RowGrip({ id }: { id: string }) {
+export function RowGrip({ id, fallback = 0 }: { id: string; fallback?: number }) {
   return (
     <div
       className="rowgrip" role="separator" aria-label="Resize this track" title="Drag to resize this track (double-click to reset)"
       onPointerDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        const s = store.getState(), y0 = e.clientY, h0 = s.trackH[id] ?? s.rowH, el = e.currentTarget;
+        const s = store.getState(), y0 = e.clientY, h0 = s.trackH[id] ?? Math.max(s.rowH, fallback), el = e.currentTarget;
         el.setPointerCapture(e.pointerId);
         const move = (m: PointerEvent) => {
           const h = Math.max(24, Math.min(240, Math.round(h0 + m.clientY - y0)));

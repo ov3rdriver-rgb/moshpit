@@ -1,7 +1,8 @@
 // Automation in the rack and menus: the param right-click menu, the selected automation clip's settings,
 // and the mod list (every automation routing in the comp).
 import { AUDIO_FEATURES, type AudioDrive, type AutoClip } from '@moshpit/engine';
-import { useEffect } from 'react';
+import { PRESETS, type Preset } from '@moshpit/project';
+import { useEffect, useState } from 'react';
 import { Popup } from './Popup';
 import { automate, clipsFor, targetLabel } from '../automate';
 import { tryRun, setStatus } from '../controller';
@@ -46,6 +47,47 @@ export function ParamMenu() {
   );
 }
 
+const CYCLES: { label: string; beats: number | null }[] = [
+  { label: 'whole clip', beats: null }, { label: '1/4 beat', beats: 0.25 }, { label: '1/2 beat', beats: 0.5 }, { label: '1 beat', beats: 1 },
+  { label: '2 beats', beats: 2 }, { label: '1 bar', beats: 4 }, { label: '2 bars', beats: 8 }, { label: '4 bars', beats: 16 },
+];
+
+/** A curve clip's presets, loop switch and (for linked clips) make unique. Point editing happens on the timeline. */
+function CurveTools({ clip }: { clip: AutoClip }) {
+  const linked = useApp((s) => (clip.pattern ? s.project.comps.reduce((n, c) => n + c.automation.reduce((m, t) => m + t.clips.filter((k) => k.pattern === clip.pattern).length, 0), 0) : 0));
+  const [preset, setPreset] = useState<Preset>('sine');
+  const [cycle, setCycle] = useState<number | null>(4);
+  const [steps, setSteps] = useState(4);
+  return (
+    <div className="params curvetools">
+      <div className="prm wide" title="Fill the curve with a shape, repeating every cycle">
+        <label htmlFor="preset">Preset</label>
+        <select id="preset" title="A shape to fill the curve with" value={preset} onChange={(e) => setPreset(e.target.value as Preset)}>
+          {PRESETS.map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <select aria-label="Cycle" title="How long one cycle of the preset lasts (it repeats across the clip)" value={String(cycle)} onChange={(e) => setCycle(e.target.value === 'null' ? null : +e.target.value)}>
+          {CYCLES.map((c) => <option key={c.label} value={String(c.beats)}>{c.label}</option>)}
+        </select>
+        {preset === 'random steps' && (
+          <input type="number" className="txt n" aria-label="Steps" title="Random steps per cycle" min={1} max={64} value={steps} onChange={(e) => setSteps(Math.max(1, +e.target.value || 1))} />
+        )}
+        <button type="button" className="btn mini" title="Replace the curve with this preset" onClick={() => tryRun('auto.preset', { clip: clip.id, preset, ...(cycle ? { beats: cycle } : {}), steps })}>
+          Apply
+        </button>
+      </div>
+      <div className="prm wide" title="Repeat the curve across the clip">
+        <label htmlFor="curveloop">Loop</label>
+        <input type="checkbox" id="curveloop" title="Repeat the curve across the clip" checked={!!clip.loop} onChange={(e) => tryRun('auto.setClip', { clip: clip.id, loop: e.target.checked })} />
+        {linked > 1 && (
+          <button type="button" className="btn mini" title={`This curve is shared by ${linked} clips; give this one its own copy`} onClick={() => tryRun('auto.makeUnique', { clip: clip.id })}>
+            Make unique (linked ×{linked})
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Settings for the selected automation clip (shown in the Clip tab). */
 export function AutoClipPanel({ clip }: { clip: AutoClip }) {
   const label = useApp((s) => targetLabel(s.project, currentComp(s), clip.target));
@@ -60,11 +102,14 @@ export function AutoClipPanel({ clip }: { clip: AutoClip }) {
       </div>
       <p className="hint" title="The setting this clip drives">→ {label}</p>
       {clip.kind === 'curve' ? (
+        <>
+        <p className="hint">Edit the curve on the timeline: click to add a point, drag points, right-click or double-click to delete; drag the small dots to bend, right-click them for the shape.</p>
+        <CurveTools clip={clip} />
         <div className="srcactions">
-          <button type="button" className="btn mini" title="Open the curve editor (or double-click the clip)" onClick={() => store.setState({ editingCurve: clip.id })}>Edit curve</button>
           <button type="button" className="btn mini" title="A linked copy after this one: editing either changes both" onClick={() => tryRun('auto.duplicateClip', { clip: clip.id })}>Linked copy</button>
           <button type="button" className="btn mini" title="An independent copy after this one" onClick={() => tryRun('auto.duplicateClip', { clip: clip.id, linked: false })}>Copy</button>
         </div>
+        </>
       ) : (
         clip.audio && (
           <div className="params">

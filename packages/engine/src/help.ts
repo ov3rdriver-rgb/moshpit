@@ -20,6 +20,10 @@ export const EFFECT_HELP: Record<string, string> = {
   transform: 'Moves, zooms and rotates the frame. Animate it with the wave buttons to make a still move.',
   wave: 'Bends rows or columns along a sine wave. Animate the phase to make it ripple.',
   feedback: 'Video feedback: lays the last output, zoomed, turned and drifted, over each new frame.',
+  stutter: 'Cuts time into windows and, by chance, holds, rewinds or slows each one: the glitch-edit stutter.',
+  slitscan: 'Each row (or column) shows a moment further back in time: the classic slit-scan smear.',
+  flowsort: 'Pixel-sorts only where things move, along the direction of motion.',
+  vectors: 'Draws the motion between frames as arrows (the block motion a codec sees).',
   bleed: 'Temporal datamosh: the last output is dragged along the new frame\'s motion instead of showing the new picture.',
 };
 
@@ -82,6 +86,9 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     color: 'Line and label colour.',
     width: 'Line width.',
     labels: 'Show ID, hex or coordinate labels on blobs.',
+    trail: 'Blobs: draw where each blob was over this many earlier frames, with IDs kept across them (0: off).',
+    gate: 'Blobs with trails: how far a blob may move between frames and still count as the same one.',
+    smooth: 'Blobs with trails: average each box over this many earlier positions, to steady jitter.',
   },
   jpeg: {
     quality: 'JPEG quality before corruption: lower means blockier.',
@@ -185,6 +192,28 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     search: 'How far it looks for each block\'s motion.',
     refresh: 'Chance a block shows the new picture instead of smearing (like a keyframe).',
     boost: 'Multiplies the motion, so small moves smear further.',
+  },
+  stutter: {
+    length: 'How many frames each window lasts.',
+    mode: 'Hold freezes the first frame of the window; rewind plays backwards from it; slow plays it at half speed.',
+    chance: 'How likely each window is to stutter.',
+  },
+  slitscan: {
+    frames: 'How far back in time the far edge reaches. More is a longer smear but slower renders.',
+    dir: 'Which edge is now and which is the past.',
+  },
+  flowsort: {
+    block: 'Size of the blocks motion is measured in.',
+    thr: 'How much a block has to move before it gets sorted.',
+    lo: 'Darkest pixels a sorted run includes.',
+    hi: 'Brightest pixels a sorted run includes.',
+  },
+  vectors: {
+    block: 'Size of the blocks motion is measured in (one arrow each).',
+    scale: 'Arrow length per pixel of motion.',
+    color: 'Arrow colour, or colour by direction.',
+    width: 'Arrow line width.',
+    bg: 'Draw over the image, or on black.',
   },
 };
 

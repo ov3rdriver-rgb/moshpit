@@ -128,7 +128,7 @@ function smallLuma(f: Frame, s: number) {
  * in `a`. Memoised by the frames' content, so replaying a window only searches the newest pair.
  */
 const fields = new Map<string, Int16Array>();
-function motionField(a: Frame, b: Frame, B: number, R: number, s: number) {
+export function motionField(a: Frame, b: Frame, B: number, R: number, s: number) {
   const key = `${fingerprint(a)}>${fingerprint(b)}:${B}:${R}:${s}`;
   const hit = fields.get(key);
   if (hit) {

@@ -121,7 +121,11 @@ describe('motion and temporal effects', () => {
   const moving = (extra: string[], frames = 20) => {
     const tf = makeInstance('transform');
     tf.anim = { x: { ...defaultLfo(), shape: 'saw', min: 0.5, max: 0.75 } };
-    const chain = [tf, ...extra.map((type) => makeInstance(type, type === 'feedback' ? { frames: 4 } : type === 'bleed' ? { frames: 4, block: 8, search: 8 } : {}))];
+    const opts: Record<string, Record<string, unknown>> = {
+      feedback: { frames: 4 }, bleed: { frames: 4, block: 8, search: 8 }, stutter: { length: 4, chance: 1, mode: 'hold' },
+      slitscan: { frames: 6 }, flowsort: { block: 8, thr: 0, lo: 0, hi: 255 }, vectors: { block: 8, scale: 4, bg: 'black' },
+    };
+    const chain = [tf, ...extra.map((type) => makeInstance(type, opts[type] ?? {}))];
     return timeline([comp('c', [track('t', [{ ...clip('k', 0, frames, [{ media: 'a' }]), kind: 'media', chain }])])]);
   };
   const diff = (a: Frame, b: Frame) => a.data.reduce((s, v, i) => s + Math.abs(v - b.data[i]), 0) / a.data.length;
@@ -137,15 +141,29 @@ describe('motion and temporal effects', () => {
     expect(diff(await render(t(0), 'c', 0), await render(t(0.25), 'c', 0))).toBeGreaterThan(5);
   });
 
-  for (const type of ['feedback', 'bleed'])
+  for (const type of ['feedback', 'bleed', 'stutter', 'slitscan', 'flowsort', 'vectors'])
     test(`${type} reads earlier frames, deterministically`, async () => {
       const t = moving([type]), plain = moving([]);
-      const a = await render(t, 'c', 8);
-      expect((await render(t, 'c', 8)).data).toEqual(a.data);
-      // On the first frame there's no history: the effect passes the frame through (bleed) or leaves it as is.
-      expect(diff(await render(t, 'c', 0), await render(plain, 'c', 0))).toBeLessThan(1);
-      expect(diff(a, await render(plain, 'c', 8))).toBeGreaterThan(2);
+      // Frame 9: inside a stutter window (8–11), so it holds frame 8.
+      const a = await render(t, 'c', 9);
+      expect((await render(t, 'c', 9)).data).toEqual(a.data);
+      // On the first frame there's no history: the effect passes the frame through (vectors draws on black).
+      if (type !== 'vectors') expect(diff(await render(t, 'c', 0), await render(plain, 'c', 0))).toBeLessThan(1);
+      expect(diff(a, await render(plain, 'c', 9))).toBeGreaterThan(2);
     });
+
+  test('tracker trails: nothing extra on the first frame, trails later, the same every time', async () => {
+    const t = (trail: number) => {
+      const tf = makeInstance('transform');
+      tf.anim = { x: { ...defaultLfo(), shape: 'saw' } };
+      const tr = makeInstance('tracker', { mode: 'blobs', from: 'bright', thr: 120, trail, gate: 200, labels: false });
+      return timeline([comp('c', [track('t', [{ ...clip('k', 0, 20, [{ media: 'a' }]), kind: 'media', chain: [tf, tr] }])])]);
+    };
+    expect(diff(await render(t(6), 'c', 0), await render(t(0), 'c', 0))).toBeLessThan(0.01);
+    const a = await render(t(6), 'c', 9);
+    expect((await render(t(6), 'c', 9)).data).toEqual(a.data);
+    expect(diff(a, await render(t(0), 'c', 9))).toBeGreaterThan(0.05);
+  });
 
   test('temporal clips need their earlier video frames', () => {
     const fb = makeInstance('feedback', { frames: 3 });

@@ -198,3 +198,19 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Test runs can use Chromium's fake camera and microphone (`MOSHPIT_FAKE_MEDIA=1`).
 - Tests: an engine test for the live sampler, and `e2e/perform.mjs`: output mirroring, fake camera in the bin rendering on a track, mic level, a live onset trigger, recipe keys, Esc closing the output.
 - Not verified here: a real projector or second display (this machine has one screen), a real capture card and a real audio interface. The test uses Chromium's fake devices.
+
+## After M7: time effects, tracker trails, packaged build check (2026-10-23)
+
+- **New effects** (SPEC section 3's "later" list), all temporal and repeatable per frame:
+  - **Stutter:** windows of N frames hold, rewind or slow down, by a seeded chance per window.
+  - **Slit-scan:** each row or column comes from further back in time.
+  - **Flow sort:** pixel-sorts blocks that move, along their motion.
+  - **Motion vectors:** the block-motion field drawn as arrows, coloured or by direction.
+- **Tracker trails and IDs** (the open M4c item), in blob mode:
+  - a Trail setting (0–16 frames) draws each blob's path, chained by nearest centroid within Max jump;
+  - births fade in and lost blobs leave fading ghosts;
+  - Smoothing steadies the boxes;
+  - IDs persist across the trail window.
+  At trail 0 the overlay is exactly the prototype's (goldens unchanged).
+- **Packaged build:** `pnpm dist` built the NSIS installer and portable exe, and all 13 e2e suites pass against the packaged app (`MOSHPIT_EXE`). The installer itself wasn't run on this machine.
+- The timeline e2e retries its bin-to-track HTML5 drag once (Playwright occasionally drops one), as the audio test does.

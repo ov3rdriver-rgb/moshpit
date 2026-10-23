@@ -156,6 +156,8 @@ async function drawFaceMesh(img: Frame, raster: Raster, col: string, lw: number,
   return raster.toFrame(c);
 }
 
+type Blob = { x: number; y: number; w: number; h: number; cx: number; cy: number; hex: string; line: string };
+
 /* --- face glitch --- */
 export const face = defineEffect({
   type: 'face', label: 'Face glitch', backend: 'cpu', analysis: ['faces'],
@@ -331,6 +333,9 @@ function delaunay(P: { x: number; y: number }[]) {
 
 export const tracker = defineEffect({
   type: 'tracker', label: 'Tracking overlay', backend: 'cpu', analysis: ['faces'],
+  // Blob trails read earlier frames (0 frames: none, exactly the prototype's overlay).
+  temporal: true, maxHistory: 16,
+  historyFor: (p) => (p.mode === 'blobs' ? Math.max(0, Math.round(Number(p.trail) || 0)) : 0),
   params: {
     mode: enumP('Mode', ['mesh', 'blobs', 'points + lines', 'face mesh'], 'mesh'),
     region: enumP('Region', ['whole frame', 'faces only', 'cut-out only'], 'whole frame'),
@@ -348,8 +353,11 @@ export const tracker = defineEffect({
     color: enumP('Line colour', [...COLOR_NAMES, 'blob colour'], 'green'),
     width: num('Line width', 0.5, 6, 1.5, 0.1),
     labels: bool('ID labels', true),
+    trail: num('Trail frames', 0, 16, 0, 1, { when: (p) => p.mode === 'blobs' }),
+    gate: num('Max jump', 4, 400, 80, 1, { when: (p) => p.mode === 'blobs' && Number(p.trail) > 0 }),
+    smooth: num('Smoothing', 0, 4, 1, 1, { when: (p) => p.mode === 'blobs' && Number(p.trail) > 0 }),
   },
-  async run(img, p, { k, raster, note }) {
+  async run(img, p, { k, raster, note, history }) {
     const W = img.width, H = img.height, d = img.data;
     const col: string = p.color === 'blob colour' ? '#39ff6a' : COLORS[p.color];
     const lw = Math.max(0.5, p.width * k), fs = Math.max(9, Math.round(12 * k));
@@ -369,44 +377,105 @@ export const tracker = defineEffect({
     x.font = `500 ${fs}px "IBM Plex Mono", ui-monospace, monospace`;
     x.textBaseline = 'top';
     if (p.mode === 'blobs') {
-      const s = Math.max(1, Math.round(Math.max(W, H) / 220)), gw = Math.floor(W / s), gh = Math.floor(H / s), m = new Uint8Array(gw * gh);
-      const [th] = hsv(...hex2rgb(p.target)), G = p.groups;
-      for (let gy = 0; gy < gh; gy++)
-        for (let gx = 0; gx < gw; gx++) {
-          const i = (gy * s * W + gx * s) * 4, r = d[i], g = d[i + 1], b = d[i + 2], l = r * 0.299 + g * 0.587 + b * 0.114;
-          let v = 0;
-          if (p.from === 'colour' || p.from === 'every colour') {
-            const [h, sa, va] = hsv(r, g, b);
-            if (sa >= p.sat && va > 0.12) {
-              if (p.from === 'colour') { const dh = Math.abs(h - th); v = Math.min(dh, 360 - dh) <= p.tol ? 1 : 0; }
-              else v = 1 + Math.floor((((h + 180 / G) % 360) / 360) * G);
-            }
-          } else v = (p.from === 'bright' ? l > p.thr : p.from === 'dark' ? l < 255 - p.thr : p.from === 'skin' ? isSkin(r, g, b) : d[i + 3] > 127) ? 1 : 0;
-          if (v && !ok(gx * s, gy * s)) v = 0;
-          m[gy * gw + gx] = v;
+      const findBlobs = (img: Frame) => {
+        const d = img.data;
+        const s = Math.max(1, Math.round(Math.max(W, H) / 220)), gw = Math.floor(W / s), gh = Math.floor(H / s), m = new Uint8Array(gw * gh);
+        const [th] = hsv(...hex2rgb(p.target)), G = p.groups;
+        for (let gy = 0; gy < gh; gy++)
+          for (let gx = 0; gx < gw; gx++) {
+            const i = (gy * s * W + gx * s) * 4, r = d[i], g = d[i + 1], b = d[i + 2], l = r * 0.299 + g * 0.587 + b * 0.114;
+            let v = 0;
+            if (p.from === 'colour' || p.from === 'every colour') {
+              const [h, sa, va] = hsv(r, g, b);
+              if (sa >= p.sat && va > 0.12) {
+                if (p.from === 'colour') { const dh = Math.abs(h - th); v = Math.min(dh, 360 - dh) <= p.tol ? 1 : 0; }
+                else v = 1 + Math.floor((((h + 180 / G) % 360) / 360) * G);
+              }
+            } else v = (p.from === 'bright' ? l > p.thr : p.from === 'dark' ? l < 255 - p.thr : p.from === 'skin' ? isSkin(r, g, b) : d[i + 3] > 127) ? 1 : 0;
+            if (v && !ok(gx * s, gy * s)) v = 0;
+            m[gy * gw + gx] = v;
+          }
+        const { lab, sizes } = components(m, gw, gh), minN = Math.max(1, p.minSize ?? 4);
+        type O = { x0: number; x1: number; y0: number; y1: number; sx: number; sy: number; n: number; r: number; g: number; b: number; grp: number };
+        const bb = new Map<number, O>();
+        for (let i = 0; i < lab.length; i++) {
+          const L = lab[i];
+          if (!L || !m[i] || sizes[L] < minN) continue;
+          const gx = i % gw, gy = (i / gw) | 0;
+          let o = bb.get(L);
+          if (!o) { o = { x0: gx, x1: gx, y0: gy, y1: gy, sx: 0, sy: 0, n: 0, r: 0, g: 0, b: 0, grp: m[i] }; bb.set(L, o); }
+          const j = (gy * s * W + gx * s) * 4;
+          o.r += d[j]; o.g += d[j + 1]; o.b += d[j + 2];
+          o.x0 = Math.min(o.x0, gx); o.x1 = Math.max(o.x1, gx); o.y0 = Math.min(o.y0, gy); o.y1 = Math.max(o.y1, gy);
+          o.sx += gx; o.sy += gy; o.n++;
         }
-      const { lab, sizes } = components(m, gw, gh), minN = Math.max(1, p.minSize ?? 4);
-      type O = { x0: number; x1: number; y0: number; y1: number; sx: number; sy: number; n: number; r: number; g: number; b: number; grp: number };
-      const bb = new Map<number, O>();
-      for (let i = 0; i < lab.length; i++) {
-        const L = lab[i];
-        if (!L || !m[i] || sizes[L] < minN) continue;
-        const gx = i % gw, gy = (i / gw) | 0;
-        let o = bb.get(L);
-        if (!o) { o = { x0: gx, x1: gx, y0: gy, y1: gy, sx: 0, sy: 0, n: 0, r: 0, g: 0, b: 0, grp: m[i] }; bb.set(L, o); }
-        const j = (gy * s * W + gx * s) * 4;
-        o.r += d[j]; o.g += d[j + 1]; o.b += d[j + 2];
-        o.x0 = Math.min(o.x0, gx); o.x1 = Math.max(o.x1, gx); o.y0 = Math.min(o.y0, gy); o.y1 = Math.max(o.y1, gy);
-        o.sx += gx; o.sy += gy; o.n++;
-      }
-      const blobs = [...bb.values()].sort((a, b) => b.n - a.n).slice(0, p.count).map((o) => {
-        const r = o.r / o.n, g = o.g / o.n, b = o.b / o.n, [h, sa] = hsv(r, g, b);
-        const hue = p.from === 'every colour' ? ((o.grp - 1) / G) * 360 : h;
-        return {
-          x: o.x0 * s, y: o.y0 * s, w: (o.x1 - o.x0 + 1) * s, h: (o.y1 - o.y0 + 1) * s, cx: (o.sx / o.n) * s, cy: (o.sy / o.n) * s,
-          hex: rgb2hex(r, g, b), line: sa < 0.12 && p.from !== 'every colour' ? '#ffffff' : `hsl(${Math.round(hue)},100%,58%)`,
+        const blobs = [...bb.values()].sort((a, b) => b.n - a.n).slice(0, p.count).map((o) => {
+          const r = o.r / o.n, g = o.g / o.n, b = o.b / o.n, [h, sa] = hsv(r, g, b);
+          const hue = p.from === 'every colour' ? ((o.grp - 1) / G) * 360 : h;
+          return {
+            x: o.x0 * s, y: o.y0 * s, w: (o.x1 - o.x0 + 1) * s, h: (o.y1 - o.y0 + 1) * s, cx: (o.sx / o.n) * s, cy: (o.sy / o.n) * s,
+            hex: rgb2hex(r, g, b), line: sa < 0.12 && p.from !== 'every colour' ? '#ffffff' : `hsl(${Math.round(hue)},100%,58%)`,
+          };
+        });
+        return blobs;
+      };
+      let blobs: Blob[] = findBlobs(img);
+      // Trails: chain each blob back through earlier frames by nearest centroid within the gate.
+      const trailN = Math.max(0, Math.round(p.trail ?? 0));
+      const ghosts: { b: Blob; age: number }[] = [];
+      const chains = new Map<Blob, Blob[]>();
+      let ids = blobs.map((_, i) => i + 1), availN = 0;
+      if (trailN > 0 && history) {
+        const past: Blob[][] = [];
+        for (let n = 1; n <= trailN; n++) {
+          const f = await history(n);
+          if (f) {
+            past.push(findBlobs(f));
+            availN++;
+          } else past.push([]);
+        }
+        const gate = Math.max(1, (p.gate ?? 80) * k);
+        const link = (from: Blob[], to: Blob[]) => {
+          const used = new Set<Blob>(), out = new Map<Blob, Blob>();
+          for (const a of from) {
+            let best: Blob | null = null, bd = gate;
+            for (const b of to) {
+              const dd = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+              if (!used.has(b) && dd < bd) { bd = dd; best = b; }
+            }
+            if (best) { used.add(best); out.set(a, best); }
+          }
+          return out;
         };
-      });
+        // Back-links frame to frame: now → 1 back → 2 back …
+        const back: Map<Blob, Blob>[] = [];
+        let prev = blobs;
+        for (const fr of past) { const l = link(prev, fr); back.push(l); prev = fr; }
+        for (const b of blobs) {
+          const chain = [b];
+          let cur: Blob | undefined = b;
+          for (const l of back) { cur = cur && l.get(cur); if (!cur) break; chain.push(cur); }
+          chains.set(b, chain);
+        }
+        // IDs: blobs alive across the whole window are numbered by where they were at its start; newer ones after.
+        const order = [...blobs].sort((a, b2) => {
+          const ca = chains.get(a)!, cb = chains.get(b2)!;
+          return cb.length - ca.length || ca[ca.length - 1].cx - cb[cb.length - 1].cx;
+        });
+        ids = blobs.map((b) => order.indexOf(b) + 1);
+        // Smoothing: average the last few positions.
+        const sm = Math.max(0, Math.round(p.smooth ?? 0));
+        if (sm > 0)
+          blobs = blobs.map((b) => {
+            const c = chains.get(b)!.slice(0, sm + 1), dx = c.reduce((t, q) => t + q.cx, 0) / c.length - b.cx, dy = c.reduce((t, q) => t + q.cy, 0) / c.length - b.cy;
+            const nb = { ...b, cx: b.cx + dx, cy: b.cy + dy, x: b.x + dx, y: b.y + dy };
+            chains.set(nb, chains.get(b)!);
+            return nb;
+          });
+        // Deaths: blobs from 1–3 frames back that no current blob links to fade out as ghosts.
+        const linked = new Set([...chains.values()].flatMap((c) => c.slice(1)));
+        past.slice(0, 3).forEach((fr, i) => fr.forEach((b) => !linked.has(b) && ghosts.push({ b, age: i + 1 })));
+      }
       note(`${blobs.length} blob${blobs.length === 1 ? '' : 's'}${p.from === 'colour' ? ' · ' + p.target : ''}`);
       const byColour = p.color === 'blob colour';
       if (p.invert) {
@@ -414,6 +483,26 @@ export const tracker = defineEffect({
         for (const b of blobs) x.fillRect(b.x, b.y, b.w, b.h);
         x.restore();
       }
+      // Trails (fading back in time) and ghosts of lost blobs.
+      for (const [b, chain] of chains) {
+        if (chain.length < 2) continue;
+        const lc = byColour ? b.line : col;
+        x.strokeStyle = lc;
+        for (let i = 1; i < chain.length; i++) {
+          x.globalAlpha = 0.8 * (1 - i / (chain.length + 1));
+          x.beginPath();
+          x.moveTo(i === 1 ? b.cx : chain[i - 1].cx, i === 1 ? b.cy : chain[i - 1].cy);
+          x.lineTo(chain[i].cx, chain[i].cy);
+          x.stroke();
+        }
+      }
+      for (const g of ghosts) {
+        x.globalAlpha = 0.5 * (1 - g.age / 4);
+        x.strokeStyle = byColour ? g.b.line : col;
+        x.strokeRect(g.b.x + 0.5, g.b.y + 0.5, g.b.w, g.b.h);
+      }
+      x.globalAlpha = 1;
+      x.strokeStyle = col;
       const sorted = [...blobs].sort((a, b) => a.cx - b.cx);
       x.globalAlpha = 0.7;
       x.beginPath();
@@ -422,19 +511,24 @@ export const tracker = defineEffect({
       x.globalAlpha = 1;
       blobs.forEach((b, i) => {
         const lc = byColour ? b.line : col;
+        // Births fade in over the first few frames of a trail.
+        // (Only a blob earlier frames show it wasn't in; at a clip's start nothing is new.)
+        const seen = chains.get(b)?.length ?? 1;
+        x.globalAlpha = trailN > 0 && seen - 1 < Math.min(availN, 2) ? Math.min(1, seen / 3) : 1;
         x.strokeStyle = lc; x.fillStyle = lc;
         x.strokeRect(b.x + 0.5, b.y + 0.5, b.w, b.h);
         const ch = Math.max(4, 6 * k);
         x.beginPath(); x.moveTo(b.cx - ch, b.cy); x.lineTo(b.cx + ch, b.cy); x.moveTo(b.cx, b.cy - ch); x.lineTo(b.cx, b.cy + ch); x.stroke();
         if (p.labels) {
           const colourTag = p.from === 'colour' || p.from === 'every colour' ? '  ' + b.hex.toUpperCase() : '';
-          const t = `ID ${String(i + 1).padStart(2, '0')}${colourTag}  ${Math.round(b.cx)},${Math.round(b.cy)}`;
+          const t = `ID ${String(ids[i]).padStart(2, '0')}${colourTag}  ${Math.round(b.cx)},${Math.round(b.cy)}`;
           const ly = b.y - fs - 4 < 0 ? b.y + b.h : b.y - fs - 4;
           x.fillRect(b.x, ly, x.measureText(t).width + 8, fs + 4);
           x.fillStyle = lc === '#000000' ? '#fff' : '#000';
           x.fillText(t, b.x + 4, ly + 2);
         }
       });
+      x.globalAlpha = 1;
       x.strokeStyle = col; x.fillStyle = col;
     } else {
       const pts = featurePoints(img, p.points, ok), maxL = p.link * k;

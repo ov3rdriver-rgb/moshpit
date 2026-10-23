@@ -107,7 +107,12 @@ try {
   await menu(app, 'addImages');
   await page.click('[role="tab"] >> text=Media');
   await page.waitForSelector('.bitem[data-media]');
-  await page.locator('.bitem[data-media]').first().dragTo(lanes.first(), { targetPosition: { x: 1, y: 10 } });
+  // HTML5 drag-and-drop under Playwright occasionally doesn't register: try again once.
+  for (let i = 0; i < 2; i++) {
+    await page.locator('.bitem[data-media]').first().dragTo(lanes.first(), { targetPosition: { x: 1, y: 10 } });
+    const ok = await page.waitForFunction(() => document.querySelectorAll('.clip').length === 2, null, { timeout: 5000 }).then(() => true, () => false);
+    if (ok) break;
+  }
   await page.waitForFunction(() => document.querySelectorAll('.clip').length === 2);
   let clips = await clipsOf(page);
   assert.equal(clips[0].length, 1, 'top track has the new clip');

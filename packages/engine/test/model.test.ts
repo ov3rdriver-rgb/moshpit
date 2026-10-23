@@ -17,7 +17,7 @@ const KIND: Record<string, ParamDef['kind']> = { range: 'number', select: 'enum'
  */
 const EXTENSIONS: Record<string, { params?: string[]; options?: Record<string, string[]> }> = {
   face: { options: { method: ['face mesh'] } },
-  tracker: { options: { mode: ['face mesh'] } },
+  tracker: { params: ['trail', 'gate', 'smooth'], options: { mode: ['face mesh'] } },
   cutout: { params: ['smooth'], options: { key: ['person (AI)', 'face (AI)', 'hair (AI)', 'clothes (AI)'] } },
 };
 

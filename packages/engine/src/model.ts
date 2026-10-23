@@ -2,7 +2,7 @@
 declare const crypto: { randomUUID(): string };
 import { BASE_PARAMS, type BaseParams } from './basemix';
 import { resolveParams } from './params';
-import type { Lfo } from './lfo';
+import { defaultLfo, type Lfo } from './lfo';
 import { EFFECTS } from './registry';
 
 /** How an instance's randomness changes over time: hold one look, or re-roll every frame or every N frames. */
@@ -76,7 +76,7 @@ export function makeInstance(type: string, params: Record<string, unknown> = {})
   return { id: newInstanceId(), type, on: true, params: resolveParams(def.params, params), seedMode: { kind: 'fixed' } };
 }
 
-function legacyChain(stack: { type: string; on?: boolean; p?: Record<string, unknown> }[]): EffectInstance[] {
+function legacyChain(stack: { type: string; on?: boolean; p?: Record<string, unknown>; anim?: Record<string, Partial<Lfo>> }[]): EffectInstance[] {
   return stack
     .filter((f) => EFFECTS[f.type])
     .map((f, i) => ({
@@ -86,6 +86,7 @@ function legacyChain(stack: { type: string; on?: boolean; p?: Record<string, unk
       params: resolveParams(EFFECTS[f.type].params, f.p ?? {}),
       seedMode: { kind: 'fixed' },
       seedKey: `${i}:${f.type}`,
+      ...(f.anim ? { anim: Object.fromEntries(Object.entries(f.anim).map(([k, l]) => [k, { ...defaultLfo(), ...l }])) } : {}),
     }));
 }
 
@@ -114,7 +115,8 @@ export function exportPresetV1(s: Still): PresetV1 {
   };
 }
 
-type RecipeDef = { bg: string; base: Record<string, unknown>; stack: [string, Record<string, unknown>][] };
+/** A recipe: background, base mix and a chain. A chain entry may also carry LFO animators (by param). */
+type RecipeDef = { bg: string; base: Record<string, unknown>; stack: ([string, Record<string, unknown>] | [string, Record<string, unknown>, Record<string, Partial<Lfo>>])[] };
 export const RECIPES: Record<string, RecipeDef> = {
   'Mosaic drip portrait': { bg: 'white', base: { mode: 'single', a: 0 }, stack: [
     ['cutout', {}], ['quad', { min: 3, max: 56, detail: 12 }], ['drag', { dir: 'down', length: 300, step: 16, chance: 0.7 }],
@@ -131,6 +133,24 @@ export const RECIPES: Record<string, RecipeDef> = {
     ['noise', { grain: 0.06, scan: 0.2 }]] },
   'Classic mosh': { bg: 'transparent', base: { mode: 'strips', count: 6 }, stack: [
     ['face', { action: 'melt' }], ['datamosh', {}], ['jpeg', {}], ['pixelsort', {}], ['rgb', {}], ['noise', {}]] },
+  // Moshpit's own (after the prototype's six): they show off animators and the time effects, so they move.
+  'Moving datamosh': { bg: 'black', base: { mode: 'single', a: 0 }, stack: [
+    ['transform', { zoom: 1.05 }, { x: { shape: 'saw', min: 0.45, max: 0.55 }, rot: { shape: 'sine', min: 0.48, max: 0.52, rate: 0.5 } }],
+    ['bleed', { frames: 8, block: 16, refresh: 0.03, boost: 2 }], ['rgb', { rx: 8, bx: -8 }]] },
+  'Kaleido tunnel': { bg: 'black', base: { mode: 'single', a: 0 }, stack: [
+    ['mirror', { mode: 'kaleido', seg: 8 }, { rot: { shape: 'saw' } }],
+    ['feedback', { frames: 10, amount: 0.75, zoom: 3, rot: 2 }], ['crush', { levels: 10 }]] },
+  'Slit-scan drift': { bg: 'black', base: { mode: 'single', a: 0 }, stack: [
+    ['wave', { amount: 40, size: 220 }, { phase: { shape: 'saw' } }], ['slitscan', { frames: 24, dir: 'left → right' }], ['noise', { grain: 0.06, scan: 0.2 }]] },
+  'Stutter cut': { bg: 'black', base: { mode: 'strips', count: 5 }, stack: [
+    ['transform', {}, { y: { shape: 'step', rate: 4, min: 0.4, max: 0.6 } }],
+    ['stutter', { length: 6, chance: 0.6, mode: 'rewind' }], ['slices', { prob: 0.4 }], ['rgb', {}]] },
+  'VHS melt': { bg: 'black', base: { mode: 'single', a: 0 }, stack: [
+    ['wave', { amount: 12, size: 90 }, { phase: { shape: 'saw', rate: 2 } }], ['drag', { dir: 'down', length: 120, chance: 0.4 }],
+    ['rgb', { rx: 12, bx: -12 }], ['feedback', { frames: 4, amount: 0.5, zoom: 0.5, op: 'screen' }], ['noise', { grain: 0.18, scan: 0.45 }]] },
+  'Motion map': { bg: 'black', base: { mode: 'single', a: 0 }, stack: [
+    ['transform', {}, { x: { shape: 'sine', min: 0.4, max: 0.6 }, zoom: { shape: 'triangle', min: 0.2, max: 0.3 } }],
+    ['vectors', { block: 20, scale: 3, color: 'motion', bg: 'black' }], ['echo', { copies: 3, op: 'screen', alpha: 0.4 }]] },
 };
 
 /** Apply a recipe to a still: replaces background, base and chain, keeps seed/size/aspect. */
@@ -140,6 +160,6 @@ export function applyRecipe(s: Still, name: string): Still {
   return {
     ...s,
     background: r.bg,
-    clip: { base: resolveParams(BASE_PARAMS, r.base), chain: legacyChain(r.stack.map(([type, p]) => ({ type, p }))) },
+    clip: { base: resolveParams(BASE_PARAMS, r.base), chain: legacyChain(r.stack.map(([type, p, anim]) => ({ type, p, anim }))) },
   };
 }

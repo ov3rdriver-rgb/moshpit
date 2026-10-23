@@ -606,6 +606,7 @@ export async function boot() {
   if (s.projectPath || s.project.media.length) return;
   if (await restoreDevSession()) return;
   actions.load(newProject(samples), null);
+
   const clip = store.getState().clipId;
   const chain = clip ? locateClip(store.getState().project, clip).clip.chain : [];
   store.setState({ open: Object.fromEntries(chain.slice(1, 2).map((f) => [f.id, true])) });

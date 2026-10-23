@@ -1,6 +1,7 @@
 import { runCliJob } from './cli';
 import { listenForControl } from './control';
 import { collectErrors, reportBug } from './bugreport';
+import { Guide } from './components/Guide';
 import { recipeKey } from './perform';
 import { startLive } from './live';
 import { InfoView } from './components/InfoView';
@@ -253,6 +254,15 @@ export function App() {
           return;
         }
       }
+      if (e.key === 'F1') {
+        e.preventDefault();
+        store.setState({ guide: !store.getState().guide });
+        return;
+      }
+      if (e.key === 'Escape' && store.getState().guide) {
+        store.setState({ guide: false });
+        return;
+      }
       if (e.key === 'Escape' && store.getState().learn) {
         store.setState({ learn: null });
         setStatus('Learning cancelled');
@@ -388,6 +398,7 @@ export function App() {
         <Stage />
         <ParamMenu />
         <ClipMenu />
+        <Guide />
       </div>
     </div>
   );

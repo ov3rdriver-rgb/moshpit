@@ -29,6 +29,7 @@ const provider = (videoFrames: Record<string, Frame> = {}): SourceProvider => ({
   video: (key) => videoFrames[key],
 });
 const render = (t: Timeline, id: string, frame: number, p = provider()) => renderComp(t, id, frame, offscreenRaster, p).then((r) => r.frame);
+const diff = (a: Frame, b: Frame) => a.data.reduce((s, v, i) => s + Math.abs(v - b.data[i]), 0) / a.data.length;
 const mean = (f: Frame) => f.data.reduce((s, v) => s + v, 0) / f.data.length;
 
 describe('timeline', () => {
@@ -128,7 +129,6 @@ describe('motion and temporal effects', () => {
     const chain = [tf, ...extra.map((type) => makeInstance(type, opts[type] ?? {}))];
     return timeline([comp('c', [track('t', [{ ...clip('k', 0, frames, [{ media: 'a' }]), kind: 'media', chain }])])]);
   };
-  const diff = (a: Frame, b: Frame) => a.data.reduce((s, v, i) => s + Math.abs(v - b.data[i]), 0) / a.data.length;
 
   test('an animated transform moves a still', async () => {
     const t = moving([]);
@@ -252,4 +252,16 @@ describe('node graphs', () => {
     expect(g2.nodes.find((x) => x.kind === 'mix')!.base!.count).toBeGreaterThan(1);
     expect(framesNeeded(timeline([c]), 'c', 10).map((v) => v.index).sort((a, b) => a - b)).toEqual([7, 8, 9, 10]);
   });
+});
+
+describe("Moshpit's own recipes", () => {
+  const ours = ['Moving datamosh', 'Kaleido tunnel', 'Slit-scan drift', 'Stutter cut', 'VHS melt', 'Motion map'];
+  for (const name of ours)
+    test(`${name} renders and moves`, async () => {
+      const r = applyRecipe(defaultStill(), name);
+      expect(r.clip.chain.some((f) => f.anim)).toBe(true);
+      const t = timeline([comp('c', [track('t', [{ ...clip('k', 0, 20, [{ media: 'a' }, { media: 'b' }]), base: r.clip.base, chain: r.clip.chain }])])]);
+      const a = await render(t, 'c', 2), b = await render(t, 'c', 12);
+      expect(diff(a, b)).toBeGreaterThan(1);
+    });
 });

@@ -220,3 +220,5 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - **`pnpm dev`** keeps the project across reloads (dev only).
 - `bench:video` gains a three-video-track case.
 - Tests: hit recording and the bug report in `e2e/live.mjs`, and zoom sharpening in `e2e/timeline.mjs`. The dev reload restore was checked by hand (change the seed, reload, it's kept).
+- **Six new recipes** that move: Moving datamosh, Kaleido tunnel, Slit-scan drift, Stutter cut, VHS melt and Motion map. Recipes can now carry LFO animators; the prototype's six are unchanged (goldens). An engine test checks that each one renders and animates.
+- **Quick Guide** (Help → Quick Guide, or F1; Esc closes): one screen on how everything fits together: start, making stills move, music, deeper tools, live. The Info view's idle text points to it.

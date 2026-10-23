@@ -59,7 +59,7 @@ export function InfoView() {
               <p>{info.body}</p>
             </>
           ) : (
-            <p className="muted">Point at anything to see what it does.</p>
+            <p className="muted">Point at anything to see what it does. New here? Press F1 for the quick guide.</p>
           )}
         </div>
       )}

@@ -76,6 +76,7 @@ export const COMMANDS: Record<MenuCommand, () => unknown> = {
   reseed,
   reportBug,
   guide: () => store.setState({ guide: true }),
+  tour: () => store.setState({ tour: 0, tab: 'clip', guide: false }),
 };
 
 function TopBar() {

@@ -44,6 +44,27 @@ try {
   assert.equal(await page.locator('.fx').count(), 6, 'default chain');
   if (shots) await page.screenshot({ path: join(shots, 'boot.png') });
 
+  // Tests get no first-run offer. Help → Walkthrough: every step's control is on screen, and a step ticks itself off.
+  assert.equal(await page.locator('[aria-label="Walkthrough offer"]').count(), 0);
+  await menu(app, 'tour');
+  const tour = page.locator('[aria-label="Walkthrough"]');
+  await tour.waitFor();
+  for (let i = 0; ; i++) {
+    const missing = await tour.locator('text=isn’t on screen').count();
+    assert.equal(missing, 0, `walkthrough step ${i + 1} finds its control`);
+    if (i === 3) {
+      await page.mouse.move(10, 400);
+      await page.keyboard.press('r');
+      await tour.locator('text=✓ Done').waitFor({ timeout: 5000 });
+    }
+    if (i === 1 && shots) await page.screenshot({ path: join(shots, 'walkthrough.png') });
+    const next = tour.locator('button', { hasText: /^(Next|Finish)$/ });
+    const last = (await next.textContent()) === 'Finish';
+    await next.click();
+    if (last) break;
+  }
+  assert.equal(await tour.count(), 0);
+
   // The UI thread stays responsive during a heavy render: measure the worst gap between animation frames.
   await page.selectOption('#size', '2048');
   const gap = await page.evaluate(

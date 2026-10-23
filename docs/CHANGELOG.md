@@ -231,3 +231,7 @@ Curve automation clips are edited in place on the timeline, Ableton/FL style; th
 
 - A video with sound brings its sound: dropping it on the timeline (or as the first import) also places its audio on a free audio track, matching the picture's span. Moving the picture doesn't move the sound yet (they aren't linked).
 - Linked picture and sound: a video's clip and its sound share a link (optional `link` field, old files unaffected), so moving, trimming, splitting and deleting one does the other. Ctrl/Cmd+L or right-click ? Unlink/Link sound. Linked clips have a yellow underline. Copies and duplicates come out unlinked.
+
+## 0.2.0-beta.1: first tester build (2026-10-23)
+
+Help ? Walkthrough: an optional step-by-step tour that points at the real controls and ticks steps off as you do them, offered once on first launch (never in tests or CLI runs). docs/TESTERS.md is the tester note (install, SmartScreen, what to try, bug reports, known limits); `pnpm dist` builds the installers it refers to.

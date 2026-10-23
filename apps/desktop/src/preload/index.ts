@@ -49,6 +49,7 @@ const api: MoshpitApi = {
   setTitle: (title, dirty) => ipcRenderer.send('set-title', title, dirty),
   onMenu: (fn) => on<MenuCommand>('menu', fn),
   onOpenPath: (fn) => on<string>('open-path', fn),
+  quiet: process.argv.includes('--moshpit-quiet') || process.argv.includes('--moshpit-cli'),
   cliJob: () => (process.argv.includes('--moshpit-cli') ? ipcRenderer.invoke('cli:job') : Promise.resolve(null)),
   cliLog: (line) => ipcRenderer.send('cli:log', line),
   cliWrite: (path, bytes) => ipcRenderer.invoke('cli:write', path, bytes),

@@ -875,3 +875,9 @@ body {
 .guide li{margin-bottom:4px}
 .clip.linked,.aclip.linked{box-shadow:inset 0 -2px 0 #ffd36b}
 .clip.linked.sel,.aclip.linked.sel{box-shadow:inset 0 -2px 0 #ffd36b,0 0 0 1px var(--accent,#3ee0ff)}
+.tour{position:fixed;right:24px;top:150px;z-index:60;width:340px;background:var(--panel);border:1px solid #ffd36b;border-radius:6px;padding:12px 14px;box-shadow:0 8px 30px #000a}
+.tour p{margin:8px 0;line-height:1.45}
+.tour .tour-check{font-family:var(--mono);font-size:11px;color:#a99bc4}
+.tour .tour-check.ok{color:#7dffa8}
+.tour .btn.primary{border-color:#ffd36b;color:#ffd36b}
+.tour-ring{position:fixed;z-index:59;border:2px solid #ffd36b;border-radius:6px;pointer-events:none;box-shadow:0 0 0 4px #ffd36b33;transition:all .15s}

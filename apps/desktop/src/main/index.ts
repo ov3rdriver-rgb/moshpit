@@ -74,7 +74,7 @@ function buildMenu() {
     },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [item('Quick Guide', 'guide'), item('Report a Bug…', 'reportBug'), { type: 'separator' }, { label: 'Third-Party Licences…', click: () => void showLicences() }] },
+    { role: 'help', submenu: [item('Quick Guide', 'guide'), item('Walkthrough', 'tour'), item('Report a Bug…', 'reportBug'), { type: 'separator' }, { label: 'Third-Party Licences…', click: () => void showLicences() }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -110,7 +110,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       // Command-line runs work in a hidden window: tell its page, and don't throttle it.
-      ...(CLI ? { additionalArguments: ['--moshpit-cli'], backgroundThrottling: false } : {}),
+      ...(CLI ? { additionalArguments: ['--moshpit-cli'], backgroundThrottling: false } : E2E_DIR ? { additionalArguments: ['--moshpit-quiet'] } : {}),
     },
   });
   if (!CLI) win.once('ready-to-show', () => win?.show());

@@ -1,0 +1,67 @@
+# Moshpit beta: read me first
+
+Thanks for testing! Moshpit is a glitch-art tool for posters, album art, music visuals and live sets. It moshes pictures and video together through a stack of effects, and it can lock everything to music.
+
+This is an early build (0.2.0-beta.1). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
+
+## Install (Windows 10/11, 64-bit)
+
+1. Run `Moshpit-0.2.0-beta.1-win-x64.exe`.
+2. Windows will probably say **"Windows protected your PC"**. The app isn't code-signed yet, so Windows doesn't recognise the publisher. Click **More info**, then **Run anyway**.
+3. Pick an install folder and finish. Moshpit opens from the Start menu.
+
+If you'd rather not install anything, use `Moshpit-0.2.0-beta.1-win-x64-portable.exe` instead. It runs straight from wherever you put it, and it starts a little slower.
+
+To remove it, go to Windows Settings → Apps → Moshpit → Uninstall.
+
+## First launch
+
+Moshpit opens on some generated sample pictures already moshed together, and offers a **3-minute walkthrough**. Take it if you like; you can bring it back any time from **Help → Walkthrough**. **Help → Quick Guide** (F1) is a one-page cheat sheet. Point at any control, and the **Info** box in the bottom left says what it does.
+
+## What to try
+
+Do as much or as little as you like. The ✱ items are the ones most worth your time.
+
+**Stills**
+- ✱ Drop a few of your own images on the window. Try the **recipes** (top bar), press **R** to reseed, and click **Variations** to see six takes at once.
+- Add effects from **+ Add effect…** at the bottom of the chain and push the sliders hard.
+- ✱ **Export** a PNG at 4K or 8K. Does it look like the preview?
+
+**Moving pictures**
+- ✱ Click a slider's **∿** button to animate it, then press **Space**. A still becomes a 4-second loop.
+- Try the recipes *Moving datamosh*, *Kaleido tunnel* and *Slit-scan drift*.
+- Drop in a video. Scrub, play, and drag clips around the timeline. **B** is the blade (cut) tool, **A** is select. Dragging a video's picture now moves its sound with it; **Ctrl+L** unlinks them.
+- Right-click a video clip → **Codec mosh** for a real broken-codec datamosh.
+- Export an MP4.
+
+**Music** (the heart of it)
+- ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo.
+- ✱ Right-click a slider → **Automate with a curve**. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve.
+- Right-click a slider → **Automate from audio**, so the slider follows the kick or the bass.
+- In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.
+- Export an MP4 with the soundtrack.
+
+**Live** (if you do live visuals)
+- Comp tab → **Perform**: open the output on a second screen, add a webcam, listen to a mic. Keys 1–6 switch recipes.
+- Right-click a slider → **Learn MIDI / OSC**, then twist a knob on your controller.
+- If you use Resolume, TouchDesigner or OBS with Spout, Moshpit can send its picture to them as "Moshpit".
+
+## What we'd love to hear
+
+- Anything that **crashes, freezes or looks wrong**.
+- Anywhere you got **stuck or confused**, even for a few seconds.
+- What you **made**: send a picture or video if you're happy to share it.
+- What you **wished it did**.
+- Your **computer**: CPU, graphics card and RAM. Speed varies a lot between machines.
+
+## Reporting a bug
+
+**Help → Report a Bug…** saves a folder in *Documents\Moshpit bug reports* containing a screenshot, the current frame, the project and recent errors, then opens it. Zip that folder and send it with a sentence or two about what you were doing. If the app froze and you had to close it, just tell us what happened.
+
+## Known limits in this build
+
+- Windows only for now; a Mac build is coming.
+- No auto-update. New builds arrive as a new installer; install it over the old one.
+- Heavy effect chains on long or high-resolution video can drop frames during playback, especially on laptops. The final export is never affected, just slower.
+- Projects you save (`.mosh`) will keep opening in future builds.
+- Face effects and the AI cut-out work best on clear, front-facing faces.

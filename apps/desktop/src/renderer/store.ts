@@ -56,6 +56,8 @@ export interface AppState {
   spouting: boolean;
   /** The quick guide overlay is open. */
   guide: boolean;
+  /** The walkthrough's current step, or null when it isn't running. */
+  tour: number | null;
   liveAudio: boolean;
   liveLevel: number;
   /** MIDI/OSC learn: the setting waiting for the next control message. */
@@ -150,6 +152,7 @@ export const createAppStore = (project = newProject()) =>
     recordHits: false,
     spouting: false,
     guide: false,
+    tour: null,
     liveAudio: false,
     liveLevel: 0,
     lastControl: '',

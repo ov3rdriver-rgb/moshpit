@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tour, TourOffer } from './Tour';
 import { currentComp, store, useApp } from '../store';
 import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryRun } from '../controller';
 import { StaleRender } from '../render/pool';
@@ -237,6 +238,8 @@ export function Stage() {
       <Timeline />
       <Jobs />
       {variations && <Variations />}
+      <Tour />
+      <TourOffer />
     </div>
   );
 }

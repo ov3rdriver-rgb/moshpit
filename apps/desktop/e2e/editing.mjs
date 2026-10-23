@@ -129,7 +129,7 @@ try {
   await page.keyboard.press('l');
   await page.waitForFunction(() => window.__moshpitState().playing);
   await page.keyboard.press('l');
-  await page.waitForFunction(() => /2×/.test(document.querySelector('#status')?.textContent ?? ''));
+  await page.waitForFunction(() => window.__moshpitPlayer().speed === 2);
   await page.keyboard.press('k');
   await page.waitForFunction(() => !window.__moshpitState().playing);
   await page.keyboard.press('End');

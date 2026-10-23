@@ -13,6 +13,8 @@ const ACTION_TIP: Record<string, string> = {
 };
 const SOURCE_TIP: Record<string, string> = {
   onset: 'Onsets: hits detected in an audio track (kicks, snares, plucks)',
+  'midi note': 'A MIDI note, live (a pad or key): fires as you play it, not in renders',
+  osc: 'An OSC message to an address, live: fires as it arrives, not in renders',
   beat: 'Every beat of the comp tempo',
   bar: 'Every bar of the comp tempo',
   marker: 'Every timeline marker',
@@ -47,6 +49,15 @@ export function TriggersPanel() {
               <select aria-label="When" title={`When: ${SOURCE_TIP[t.source]}`} value={t.source} onChange={(e) => set(t, { source: e.target.value as Trigger['source'] })}>
                 {TRIGGER_SOURCES.map((s) => <option key={s} value={s} title={SOURCE_TIP[s]}>on {s}</option>)}
               </select>
+              {t.source === 'midi note' && (
+                <>
+                  <input type="number" aria-label="MIDI note" title="The note (0–127); empty: any note" min={0} max={127} placeholder="any note" value={t.note ?? ''} onChange={(e) => set(t, { note: e.target.value === '' ? undefined : +e.target.value }, true)} onBlur={() => actions.endGesture()} />
+                  <input type="number" aria-label="MIDI channel" title="The channel (1–16); empty: any" min={1} max={16} placeholder="any ch" value={t.channel ?? ''} onChange={(e) => set(t, { channel: e.target.value === '' ? undefined : +e.target.value }, true)} onBlur={() => actions.endGesture()} />
+                </>
+              )}
+              {t.source === 'osc' && (
+                <input type="text" aria-label="OSC address" title="The OSC address that fires it" value={t.address ?? ''} onChange={(e) => set(t, { address: e.target.value }, true)} onBlur={() => actions.endGesture()} />
+              )}
               {t.source === 'onset' && (
                 <select aria-label="Audio track" title="Which audio track's onsets" value={t.track ?? ''} onChange={(e) => set(t, { track: e.target.value || undefined })}>
                   <option value="">first audio track</option>

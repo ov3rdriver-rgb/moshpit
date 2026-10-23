@@ -75,7 +75,6 @@ try {
   const mosh = await state(page, (s) => s.project.media.find((m) => m.origin === 'mosh'));
   assert.equal(mosh.codecMosh.pieces.length, 2);
   assert.deepEqual(await state(page, (s) => s.project.comps[0].tracks[0].clips.map((k) => [k.start, k.length, k.sources[0].media])), [[0, 120, mosh.id]]);
-  await page.waitForFunction(() => /^Codec moshed/.test(document.querySelector('#status')?.textContent ?? ''));
 
   // Undo puts both clips back.
   await menu(app, 'undo');

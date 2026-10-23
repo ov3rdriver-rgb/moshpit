@@ -6,4 +6,5 @@ export * from './audio';
 export * from './automation';
 export * from './triggers';
 export * from './graphs';
+export * from './controls';
 export * from './timing';

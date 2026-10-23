@@ -48,6 +48,11 @@ export interface AppState {
   compId: string;
   /** The clip the rack edits. */
   clipId: string | null;
+  /** MIDI/OSC learn: the setting waiting for the next control message. */
+  learn: AutoTarget | null;
+  /** The last control message seen, and the MIDI/OSC input state (for the Controls panel). */
+  lastControl: string;
+  liveStatus: string;
   /** The selected node in the current graph (the rack edits it). */
   nodeId: string | null;
   /** The monitor area: the monitor alone, or the node editor beside it. */
@@ -131,6 +136,9 @@ export const createAppStore = (project = newProject()) =>
     projectPath: null,
     tab: 'clip',
     nodeId: null,
+    learn: null,
+    lastControl: '',
+    liveStatus: '',
     stageView: 'monitor',
     // The prototype opens the second card of its default chain.
     open: Object.fromEntries((firstClip(project, project.mainComp)?.chain ?? []).slice(1, 2).map((f) => [f.id, true])),

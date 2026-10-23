@@ -89,7 +89,7 @@ Added on request before M7; the design is in DECISIONS.md.
 - [x] MCP server on top of it, its tools generated from the command registry.
 
 ### M7c: MIDI and OSC
-- [ ] MIDI-learn on any control. OSC input mapping. MIDI notes and OSC messages as trigger sources.
+- [x] MIDI-learn on any control. OSC input mapping. MIDI notes and OSC messages as trigger sources.
 
 ### M7d: Performance mode
 - [ ] Performance mode: fullscreen output window, live camera and capture input, live audio analysis, recipe switching on triggers.

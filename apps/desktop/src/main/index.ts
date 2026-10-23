@@ -6,6 +6,7 @@ import type { EmbeddedMedia, MenuCommand, PickedFile } from '../shared/api';
 import { AUDIO_EXT, handleMediaScheme, probeAudioFile, registerAudioIpc, registerMediaScheme } from './audio';
 import { CLI, runCli } from './cli';
 import { startControl } from './control';
+import { startOsc } from './osc';
 import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, stopAllStreams, VIDEO_EXT } from './video';
 
 // E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
@@ -268,6 +269,7 @@ else {
     // The control API (scripts, MCP). Tests get their own connection file under their folder.
     if (E2E_DIR && !process.env.MOSHPIT_CONTROL_FILE) process.env.MOSHPIT_CONTROL_FILE = join(E2E_DIR, 'control.json');
     startControl(() => win);
+    startOsc(() => win);
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) createWindow();
     });

@@ -9,6 +9,8 @@ export interface ProjectFile {
   version: 6;
   mainComp: string;
   patterns: Project['patterns'];
+  /** MIDI/OSC mappings (optional). */
+  controls?: Project['controls'];
   media: MediaItem[];
   comps: Comp[];
   tempo: Project['tempo'];
@@ -25,6 +27,7 @@ export function toFile(p: Project, rel: (abs: string) => string): ProjectFile {
     version: 6,
     mainComp: p.mainComp,
     patterns: p.patterns,
+    ...(p.controls?.length ? { controls: p.controls } : {}),
     media: p.media.map((m) => (m.path ? { ...m, path: rel(m.path) } : m)),
     comps: p.comps,
     tempo: p.tempo,
@@ -142,5 +145,6 @@ export function fromFile(text: string, abs: (rel: string) => string): Project {
     tempo: { ...DEFAULT_TEMPO, ...f.tempo },
     markers: f.markers ?? [],
     patterns: f.patterns ?? {},
+    ...(f.controls?.length ? { controls: f.controls } : {}),
   };
 }

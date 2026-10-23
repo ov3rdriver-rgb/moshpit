@@ -61,6 +61,12 @@ const api: MoshpitApi = {
     return () => ipcRenderer.off('control:call', h);
   },
   controlReply: (id, ok, value) => ipcRenderer.send('control:reply', id, ok, value),
+  onOscMessage: (fn) => {
+    const h = (_e: unknown, address: string, args: (number | string | boolean)[]) => fn(address, args);
+    ipcRenderer.on('osc:message', h);
+    return () => ipcRenderer.off('osc:message', h);
+  },
+  oscStatus: () => ipcRenderer.invoke('osc:status'),
 };
 
 contextBridge.exposeInMainWorld('moshpit', api);

@@ -1,5 +1,6 @@
 import { runCliJob } from './cli';
 import { listenForControl } from './control';
+import { startLive } from './live';
 import { InfoView } from './components/InfoView';
 import { RECIPES } from '@moshpit/engine';
 import { useEffect } from 'react';
@@ -235,9 +236,16 @@ export function App() {
     // Command-line mode (a hidden window): run the job instead of waiting for the user.
     void window.moshpit.cliJob().then((job) => job && runCliJob(job));
     const offControl = listenForControl();
+    let offLive: (() => void) | undefined;
+    void startLive().then((off) => (offLive = off));
     const offMenu = window.moshpit.onMenu((cmd) => COMMANDS[cmd]?.());
     const offOpen = window.moshpit.onOpenPath(openProjectPath);
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && store.getState().learn) {
+        store.setState({ learn: null });
+        setStatus('Learning cancelled');
+        return;
+      }
       if (e.key === 'Escape' && store.getState().picking) {
         store.setState({ picking: null });
         setStatus('Colour pick cancelled');
@@ -349,6 +357,7 @@ export function App() {
       offMenu();
       offOpen();
       offControl();
+      offLive?.();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('paste', onPaste);
       document.removeEventListener('copy', onCopy);

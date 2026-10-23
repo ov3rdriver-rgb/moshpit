@@ -4,7 +4,7 @@ import { AUDIO_FEATURES, type AudioDrive, type AutoClip } from '@moshpit/engine'
 import { useEffect } from 'react';
 import { Popup } from './Popup';
 import { automate, clipsFor, targetLabel } from '../automate';
-import { tryRun } from '../controller';
+import { tryRun, setStatus } from '../controller';
 import { timecode } from '../player';
 import { actions, currentComp, store, useApp } from '../store';
 
@@ -33,6 +33,10 @@ export function ParamMenu() {
   return (
     <Popup x={menu.x} y={menu.y}>
       {item('Automate with a curve', 'New curve automation clip for this setting (over the loop, its clip, or the whole comp)', () => automate(menu.target, 'curve'))}
+      {item('Learn MIDI / OSC', 'Map a MIDI knob, key or OSC message to this setting: choose this, then move the knob', () => {
+        store.setState({ learn: menu.target });
+        setStatus('Learning: move a MIDI knob, press a key or send an OSC message (Esc cancels)', 'busy');
+      })}
       {item('Automate from audio', 'New automation clip that follows an audio track (level, bands or onsets)', () => automate(menu.target, 'audio'))}
       {existing.length > 0 &&
         item(`Select its automation (${existing.length})`, 'Select the automation clip driving this setting', () =>

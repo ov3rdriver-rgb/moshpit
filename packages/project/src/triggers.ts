@@ -24,6 +24,11 @@ function clean(p: Project, t: Trigger): Trigger {
     every: Math.max(1, Math.round(Number(t.every) || 1)), chance: Math.max(0, Math.min(1, Number.isFinite(t.chance) ? t.chance : 1)),
   };
   if (t.source === 'onset' && t.track) out.track = t.track;
+  if (t.source === 'midi note') {
+    if (t.note !== undefined && t.note !== null) out.note = Math.max(0, Math.min(127, Math.round(Number(t.note))));
+    if (t.channel !== undefined && t.channel !== null) out.channel = Math.max(1, Math.min(16, Math.round(Number(t.channel))));
+  }
+  if (t.source === 'osc') out.address = typeof t.address === 'string' && t.address.startsWith('/') ? t.address : '/moshpit/hit';
   if (t.action === 'recipe' || t.action === 'resample') {
     if (t.clip) {
       locateClip(p, t.clip);

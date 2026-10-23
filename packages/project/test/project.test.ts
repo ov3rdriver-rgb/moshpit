@@ -551,3 +551,39 @@ describe('splitting stacks', () => {
     expect(firstClip(p).graph).toBeUndefined();
   });
 });
+
+describe('MIDI and OSC controls', () => {
+  it('map, re-learn, change, save and remove', () => {
+    let p = newProject([IMG]);
+    const fx = firstClip(p).chain.find((f) => f.type === 'rgb')!.id;
+    const target = { effect: fx, param: 'rx' };
+    let r = run(p, ['control.add', { source: { kind: 'cc', channel: 1, number: 74 }, target }]);
+    p = r.p;
+    const id = r.results[0] as string;
+    expect(p.controls).toEqual([{ id, source: { kind: 'cc', channel: 1, number: 74 }, target, min: 0, max: 1 }]);
+    // Learning the same source onto the same target again replaces the mapping.
+    r = run(p, ['control.add', { source: { kind: 'cc', channel: 1, number: 74 }, target, min: 0.2 }]);
+    p = r.p;
+    expect(p.controls).toHaveLength(1);
+    p = run(p, ['control.add', { source: { kind: 'osc', address: '/moshpit/rx' }, target }]).p;
+    p = run(p, ['control.set', { id: r.results[0], set: { max: 0.5 } }]).p;
+    expect(p.controls!.map((c) => [c.source.kind, c.min, c.max])).toEqual([['cc', 0.2, 0.5], ['osc', 0, 1]]);
+    expect(() => runCommand(p, 'control.add', { source: { kind: 'cc', channel: 0, number: 1 }, target })).toThrow(/channels/);
+    expect(() => runCommand(p, 'control.add', { source: { kind: 'osc', address: 'x' }, target })).toThrow(/starts with/);
+    expect(() => runCommand(p, 'control.add', { source: { kind: 'osc', address: '/x' }, target: { effect: fx, param: 'nope' } })).toThrow(/can't be controlled/);
+    expect(fromFile(JSON.stringify(toFile(p, (x) => x)), (x) => x).controls).toHaveLength(2);
+    for (const c of p.controls!) p = run(p, ['control.remove', { id: c.id }]).p;
+    expect(p.controls).toBeUndefined();
+  });
+
+  it('live trigger sources and effect.reseed', () => {
+    let p = newProject([IMG]);
+    const fx = firstClip(p).chain[0];
+    const r = run(p, ['trigger.add', { comp: p.mainComp, trigger: { source: 'midi note', note: 36, channel: 10, action: 'reseed', effect: fx.id } }], ['trigger.add', { comp: p.mainComp, trigger: { source: 'osc', action: 'toggle', effect: fx.id } }]);
+    p = r.p;
+    expect(main(p).triggers!.map((t) => [t.source, t.note, t.channel, t.address])).toEqual([['midi note', 36, 10, undefined], ['osc', undefined, undefined, '/moshpit/hit']]);
+    const before = firstClip(p).chain[0].seedKey ?? fx.id;
+    p = run(p, ['effect.reseed', { effect: fx.id }]).p;
+    expect(firstClip(p).chain[0].seedKey).not.toBe(before);
+  });
+});

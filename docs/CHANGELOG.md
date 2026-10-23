@@ -176,3 +176,13 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
   - Calls run in the renderer through the same command layer as the UI.
 - **MCP server** (`packages/cli/bin/moshpit-mcp.mjs`, stdio): 100 tools. That's every project command, generated from the registry with JSON Schema from its ArgSpecs, plus state, render (returned as an image), params, recipes, triggers, seek, undo/redo and open/save. It connects to the running app over the control API and says so when the app isn't open.
 - Tests: `e2e/control.mjs` covers a wrong token and a browser origin (both refused), every method family, undo of API edits, errors, and the MCP server through a real MCP client (tool list, schema, command, image render, error).
+
+## M7c: MIDI and OSC (2026-10-23)
+
+- **MIDI-learn and OSC mapping:** right-click any slider → Learn MIDI / OSC, then move a knob, press a key or send an OSC message. Mappings are stored in the project (`controls`, optional), with a min/max sweep. A CC or OSC value (0–1) sweeps the setting; a note sets it from velocity, and back to min on note-off. Each knob burst is one undo step.
+- The **Controls panel** (Comp tab) shows the MIDI inputs and the OSC port, the last message received, the learning state (Esc cancels), and every mapping with min/max sliders and remove.
+- **Live triggers:** new sources "midi note" (note and channel, or any) and "osc" (an address). They fire the trigger's action as messages arrive: reseed (an effect, via the new `effect.reseed`, or the comp), toggle, gate (on for `hold` frames), or the next recipe. Renders don't see them; use beat, bar, onset or marker triggers for that.
+- **Inputs:** Web MIDI in the renderer (every input, hot-plugged), and OSC over UDP in main (port 9000, or `MOSHPIT_OSC_PORT`; bundles are flattened) using the `osc` package's message reader (MIT).
+- Commands: `control.add`, `control.set`, `control.remove` and `effect.reseed`.
+- Tests: project tests for mappings and live trigger fields, and `e2e/live.mjs` (MIDI learn from the menu with simulated MIDI, range, one-step undo, OSC learn and drive over real UDP, OSC and MIDI-note triggers).
+- Not verified here: real MIDI hardware. The Web MIDI path is the same handler the test drives, but no device was connected.

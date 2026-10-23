@@ -123,4 +123,7 @@ export interface MoshpitApi {
   /** The control API (main/control.ts): calls in, replies out. */
   onControlCall(fn: (id: number, method: string, params: Record<string, unknown>) => void): () => void;
   controlReply(id: number, ok: boolean, value: unknown): void;
+  /** OSC input (main/osc.ts): incoming messages, and whether the UDP port is open. */
+  onOscMessage(fn: (address: string, args: (number | string | boolean)[]) => void): () => void;
+  oscStatus(): Promise<{ port: number; listening: boolean; error: string }>;
 }

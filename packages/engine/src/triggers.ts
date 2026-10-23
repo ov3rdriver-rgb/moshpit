@@ -7,7 +7,8 @@ import { compEffects } from './graph';
 import { hashStr, mulberry32 } from './rng';
 import type { Comp, Marker, Tempo } from './timeline';
 
-export const TRIGGER_SOURCES = ['onset', 'beat', 'bar', 'marker'] as const;
+/** 'midi note' and 'osc' fire live (the app applies their action as they arrive); renders don't see them. */
+export const TRIGGER_SOURCES = ['onset', 'beat', 'bar', 'marker', 'midi note', 'osc'] as const;
 export type TriggerSource = (typeof TRIGGER_SOURCES)[number];
 export const TRIGGER_ACTIONS = ['reseed', 'toggle', 'gate', 'recipe', 'resample'] as const;
 export type TriggerAction = (typeof TRIGGER_ACTIONS)[number];
@@ -18,6 +19,11 @@ export interface Trigger {
   source: TriggerSource;
   /** Onsets: the audio track to listen to (absent: the first audio track with clips). */
   track?: string;
+  /** MIDI note: the note (0–127; absent: any) and channel (1–16; absent: any). */
+  note?: number;
+  channel?: number;
+  /** OSC: the address that fires it (e.g. /moshpit/hit). */
+  address?: string;
   /** Fire on every Nth event. */
   every: number;
   /** The chance (0–1) that an event fires, seeded per event. */
@@ -35,6 +41,7 @@ export interface Trigger {
 
 /** Times (comp seconds, ascending) of a trigger's source events up to `upTo`. */
 function eventTimes(tr: Trigger, comp: Comp, tempo: Tempo, markers: Marker[], s: FeatureSampler | undefined, upTo: number): number[] {
+  if (tr.source === 'midi note' || tr.source === 'osc') return [];
   if (tr.source === 'marker') return markers.map((m) => m.frame / comp.fps).filter((t) => t <= upTo).sort((a, b) => a - b);
   if (tr.source === 'onset') {
     const track = tr.track ?? comp.audio.find((a) => a.clips.length)?.id;

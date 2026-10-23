@@ -29,7 +29,7 @@ const CHUNK = 4;
 /** Playback counters, for the debug hook. */
 /** Playback counters. renderMs is queue + render time per frame; workMs the workers' own render time. */
 export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0, workMs: 0, cacheHits: 0, cacheMisses: 0 };
-(globalThis as unknown as { __moshpitPlayer?: () => unknown }).__moshpitPlayer = () => ({ ...stats, queued: pool.queued, epoch, due });
+(globalThis as unknown as { __moshpitPlayer?: () => unknown }).__moshpitPlayer = () => ({ ...stats, queued: pool.queued, epoch, due, speed });
 
 /** The playback range: the loop region if set, else the whole comp. */
 export function playRange(s: AppState = store.getState()) {

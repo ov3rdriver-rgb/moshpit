@@ -1,5 +1,6 @@
 // The left rack: the selected clip (sources, base mix, chain) or the comp (settings, final chain).
 import { TriggersPanel } from './Triggers';
+import { ControlsPanel } from './Controls';
 import { showNodes } from './Nodes';
 import { BASE_PARAMS, compDependsOn, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { Fragment, useState } from 'react';
@@ -449,6 +450,7 @@ export function Rack() {
           <Chain title="Final chain" aux="runs on the composite" target={`final:${compId}`} />
           {finalGraph && <GraphExtras owner={`final:${compId}`} />}
           <TriggersPanel />
+          <ControlsPanel />
           <ModList />
         </>
       )}

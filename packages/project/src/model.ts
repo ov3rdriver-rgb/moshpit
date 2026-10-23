@@ -5,10 +5,13 @@ import {
 
 // Web Crypto exists in every host (Node, workers, Electron); this package has no DOM types.
 declare const crypto: { randomUUID(): string };
+import type { ControlMapping } from './controls';
 
 export interface Project extends Timeline {
   /** The comp the app opens on and exports by default. */
   mainComp: string;
+  /** MIDI/OSC mappings (controls.ts). */
+  controls?: ControlMapping[];
 }
 
 export const uid = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;

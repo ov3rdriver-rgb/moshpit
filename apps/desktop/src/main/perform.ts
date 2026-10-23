@@ -2,6 +2,7 @@
 // page so it can draw straight into it) and the display list. Test runs can ask for Chromium's fake camera and
 // microphone (MOSHPIT_FAKE_MEDIA), so live input works without hardware.
 import { app, BrowserWindow, ipcMain, screen } from 'electron';
+import { registerSpout } from './spout';
 
 if (process.env.MOSHPIT_FAKE_MEDIA) {
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
@@ -21,6 +22,7 @@ export function registerPerform(win: BrowserWindow) {
     );
   }
   // Only the output window may open, and only from the app's page; everything else is refused.
+  registerSpout();
   win.webContents.setWindowOpenHandler(({ frameName }) =>
     frameName === OUTPUT_NAME
       ? { action: 'allow', overrideBrowserWindowOptions: { frame: false, backgroundColor: '#000000', autoHideMenuBar: true, title: 'Moshpit output', fullscreenable: true } }

@@ -26,6 +26,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@napolab/texture-bridge-core':
+        specifier: 0.15.0
+        version: 0.15.0(electron@45.0.0)
       osc:
         specifier: ^2.4.5
         version: 2.4.5
@@ -394,6 +397,32 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
+  '@napolab/texture-bridge-core@0.15.0':
+    resolution: {integrity: sha512-M6PZxfsl5LtrVSXBSzjPO9pqmntiDxIpaTgtDRdqhFVFXwx4ppqNOlb0MX54rzY8bpwWRUmcsAj8xj6eJZyKoA==}
+    peerDependencies:
+      electron: '>=40.0.0'
+    peerDependenciesMeta:
+      electron:
+        optional: true
+
+  '@napolab/texture-bridge-darwin-arm64@0.15.0':
+    resolution: {integrity: sha512-6hFpi431AcfhYu5nZenKIvQwfGXa6sekLkhYEP4YTKV4TsPjvtHUV3RrBGEmABjYjSkMEsPbbL6s7ZmE4ryF+Q==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@napolab/texture-bridge-darwin-x64@0.15.0':
+    resolution: {integrity: sha512-ln0iFCfhBYS5+0d4Phe9avLMNkI64d1IhgNnPERZRduJOw0qnWV0tLVsin7qzHx/cbdkieBGfbT9csTpzoZ41g==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@napolab/texture-bridge-win32-x64-msvc@0.15.0':
+    resolution: {integrity: sha512-KH+mLDqbX7ThR0Kq2QM4VyJjBH9gEEtC9uq/xT5dd4T1Ex2+cFnNUGfn8s6cg2B/KDsR/EexuZls9LcgohVlqQ==}
+    cpu: [x64]
+    os: [win32]
+
+  '@napolab/texture-bridge@0.15.0':
+    resolution: {integrity: sha512-hAKPHfx9Y5VhMcxNqIeR7ib3kg59EmX/k4d+2q+kTraOUOZpa+sZEWXQgN6Wri7Kua3Vrc8MFpyTFnsQglKv7g==}
+
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
@@ -515,6 +544,11 @@ packages:
 
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
+
+  '@rollup/rollup-linux-x64-gnu@4.65.0':
+    resolution: {integrity: sha512-GExdD15WPvu/x/drELjVam7vX8EsPgvTMOa/iJL/p/4m/oOqzbb7JXZg8fXR4hlXtg/sF2zyTZ3bR0AEtEMlhQ==}
+    cpu: [x64]
+    os: [linux]
 
   '@serialport/binding-mock@10.2.2':
     resolution: {integrity: sha512-HAFzGhk9OuFMpuor7aT5G1ChPgn5qSsklTFOTUX72Rl6p0xwcSVsRtG/xaGp6bxpN7fI9D/S8THLBWbBgS6ldw==}
@@ -1779,6 +1813,10 @@ packages:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
 
+  neverthrow@8.2.0:
+    resolution: {integrity: sha512-kOCT/1MCPAxY5iUV3wytNFUMUolzuwd/VF/1KCx7kf6CutrOsTie+84zTGTpgQycjvfLdBBdvBvFLqFD2c0wkQ==}
+    engines: {node: '>=18'}
+
   node-abi@4.39.0:
     resolution: {integrity: sha512-pULjI3qsVrn6K5DZz5tCpX2dL8IKM9/xBMRz29hBko8UFXZ/C3QxRMl/Z7wKaQwaxPmYU+7UPKbDf7EO+ASvfA==}
     engines: {node: '>=22.12.0'}
@@ -2854,6 +2892,28 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@napolab/texture-bridge-core@0.15.0(electron@45.0.0)':
+    dependencies:
+      '@napolab/texture-bridge': 0.15.0
+      neverthrow: 8.2.0
+    optionalDependencies:
+      electron: 45.0.0
+
+  '@napolab/texture-bridge-darwin-arm64@0.15.0':
+    optional: true
+
+  '@napolab/texture-bridge-darwin-x64@0.15.0':
+    optional: true
+
+  '@napolab/texture-bridge-win32-x64-msvc@0.15.0':
+    optional: true
+
+  '@napolab/texture-bridge@0.15.0':
+    optionalDependencies:
+      '@napolab/texture-bridge-darwin-arm64': 0.15.0
+      '@napolab/texture-bridge-darwin-x64': 0.15.0
+      '@napolab/texture-bridge-win32-x64-msvc': 0.15.0
+
   '@noble/hashes@1.8.0': {}
 
   '@noble/hashes@2.4.0': {}
@@ -2930,6 +2990,9 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.0.1': {}
+
+  '@rollup/rollup-linux-x64-gnu@4.65.0':
+    optional: true
 
   '@serialport/binding-mock@10.2.2':
     dependencies:
@@ -4313,6 +4376,10 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
+
+  neverthrow@8.2.0:
+    optionalDependencies:
+      '@rollup/rollup-linux-x64-gnu': 4.65.0
 
   node-abi@4.39.0:
     dependencies:

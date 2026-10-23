@@ -1,6 +1,6 @@
 // The Perform panel (Comp tab): the output window, live cameras and capture cards, and the live audio input.
 import { useEffect, useState } from 'react';
-import { addCamera, audioInputs, cameras, closeOutput, openOutput, startAudioInput, stopAudioInput } from '../perform';
+import { addCamera, audioInputs, cameras, closeOutput, openOutput, startAudioInput, startSpout, stopAudioInput, stopSpout } from '../perform';
 import { setStatus } from '../controller';
 import { store, useApp } from '../store';
 
@@ -9,6 +9,7 @@ export function PerformPanel() {
   const liveAudio = useApp((s) => s.liveAudio);
   const level = useApp((s) => s.liveLevel);
   const recordHits = useApp((s) => s.recordHits);
+  const spouting = useApp((s) => s.spouting);
   const [displays, setDisplays] = useState<{ id: number; label: string; primary: boolean }[]>([]);
   const [display, setDisplay] = useState<number | null>(null);
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
@@ -42,6 +43,14 @@ export function PerformPanel() {
           <button type="button" className="btn mini on" title="Close the output window (or press Esc in it)" onClick={closeOutput}>Close output</button>
         ) : (
           <button type="button" className="btn mini" title="Open the output window: the monitor's picture, fullscreen, for a projector or second screen" onClick={() => void openOutput(display)}>Open output</button>
+        )}
+      </div>
+      <div className="trig-row" title="Send the picture to VJ software (Resolume, TouchDesigner, OBS…) as a GPU texture named Moshpit">
+        <span className="grow">Spout / Syphon</span>
+        {spouting ? (
+          <button type="button" className="btn mini on" title="Stop sending" onClick={stopSpout}>Stop sending</button>
+        ) : (
+          <button type="button" className="btn mini" title="Start sending the picture as a Spout (Windows) or Syphon (macOS) source named Moshpit" onClick={() => void startSpout()}>Send</button>
         )}
       </div>
       <div className="trig-row">

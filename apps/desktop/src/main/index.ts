@@ -87,11 +87,12 @@ async function showLicences() {
     type: 'info',
     title: 'Third-party licences',
     message: 'Moshpit runs FFmpeg as a separate program, licensed under the GNU LGPL v3.',
-    detail: `${build.split('\n\n')[0]}\n\nFFmpeg is a trademark of Fabrice Bellard. Its source code is available at the link above.`,
-    buttons: ['OK', 'Open licence text', 'Show build configuration'],
+    detail: `${build.split('\n\n')[0]}\n\nFFmpeg is a trademark of Fabrice Bellard. Its source code is available at the link above.\n\nSpout/Syphon output uses texture-bridge (MIT), which includes Spout2 and the Syphon Framework (BSD licences). MediaPipe and its models are Apache-2.0.`,
+    buttons: ['OK', 'Open licence text', 'Show build configuration', 'Spout/Syphon notices'],
   });
   if (r.response === 1) void shell.openPath(join(dir, 'LICENSE.txt'));
   if (r.response === 2) void shell.openPath(join(dir, 'BUILD.txt'));
+  if (r.response === 3) void shell.openPath(join(app.isPackaged ? join(process.resourcesPath, 'licenses') : join(app.getAppPath(), 'resources/licenses'), 'texture-bridge-THIRD-PARTY-NOTICES.txt'));
 }
 
 function createWindow() {

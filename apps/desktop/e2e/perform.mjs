@@ -59,6 +59,22 @@ try {
   await page.keyboard.press('2');
   await page.waitForFunction(() => /^Recipe 2:/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 5000 });
 
+  // Spout/Syphon: frames reach a sender named Moshpit that other apps can see.
+  await page.click('[role="tab"] >> text=Comp');
+  const st0 = await page.evaluate(() => window.moshpit.spoutStatus());
+  if (st0.available) {
+    await page.click('.perform button:has-text("Send")');
+    await page.waitForFunction(() => window.__moshpitState().spouting);
+    await run(page, 'comp.set', { comp: await state(page, (s) => s.project.mainComp), seed: 321 });
+    for (let i = 0; i < 60 && !((await page.evaluate(() => window.moshpit.spoutStatus())).frames > 0); i++) await page.waitForTimeout(250);
+    const st = await page.evaluate(() => window.moshpit.spoutStatus());
+    console.log(`spout: ${st.frames} frames sent, ${st.dropped} dropped, senders: ${st.senders.join(', ')}`);
+    assert.ok(st.senders.includes('Moshpit'), `senders ${st.senders}`);
+    await page.click('.perform button:has-text("Stop sending")');
+    for (let i = 0; i < 20 && (await page.evaluate(() => window.moshpit.spoutStatus())).running; i++) await page.waitForTimeout(250);
+    assert.equal((await page.evaluate(() => window.moshpit.spoutStatus())).running, false);
+  } else console.log('spout: not available here, skipped');
+
   // Esc in the output window closes it.
   // (The window closes during the key press, so the press itself may report the page gone.)
   await out.keyboard.press('Escape').catch(() => {});

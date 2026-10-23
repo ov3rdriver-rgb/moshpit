@@ -69,7 +69,14 @@ const api: MoshpitApi = {
   oscStatus: () => ipcRenderer.invoke('osc:status'),
   displays: () => ipcRenderer.invoke('perform:displays'),
   setOutputDisplay: (id) => ipcRenderer.invoke('perform:display', id),
+  spoutStatus: () => ipcRenderer.invoke('spout:status'),
+  spoutStart: (w, h) => ipcRenderer.invoke('spout:start', w, h),
+  spoutStop: () => ipcRenderer.invoke('spout:stop'),
+  spoutResize: (w, h) => ipcRenderer.invoke('spout:resize', w, h),
   saveBugReport: (files) => ipcRenderer.invoke('bug:save', files),
 };
 
 contextBridge.exposeInMainWorld('moshpit', api);
+
+// The Spout/Syphon frame channel (main/spout.ts): hand the page its end.
+ipcRenderer.on('spout:port', (e) => (globalThis as unknown as { postMessage(m: string, o: string, t: unknown[]): void }).postMessage('moshpit-spout-port', '*', e.ports));

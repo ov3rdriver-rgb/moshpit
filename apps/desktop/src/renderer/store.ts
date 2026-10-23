@@ -52,6 +52,8 @@ export interface AppState {
   performing: boolean;
   /** Recording live trigger hits as markers (so renders can replay them through marker triggers). */
   recordHits: boolean;
+  /** Spout/Syphon output is running. */
+  spouting: boolean;
   /** The quick guide overlay is open. */
   guide: boolean;
   liveAudio: boolean;
@@ -147,6 +149,7 @@ export const createAppStore = (project = newProject()) =>
     learn: null,
     performing: false,
     recordHits: false,
+    spouting: false,
     guide: false,
     liveAudio: false,
     liveLevel: 0,

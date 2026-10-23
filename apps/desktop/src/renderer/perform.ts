@@ -43,15 +43,58 @@ export function closeOutput() {
   store.setState({ performing: false });
 }
 
-/** Draw a rendered frame to the output too (called with every monitor draw). */
+/** Draw a rendered frame to the output window and the Spout window too (called with every monitor draw). */
 export function mirror(img: ImageData) {
   lastImage = img;
-  if (!outputCanvas) return;
-  if (outputCanvas.width !== img.width || outputCanvas.height !== img.height) {
-    outputCanvas.width = img.width;
-    outputCanvas.height = img.height;
+  if (outputCanvas) {
+    if (outputCanvas.width !== img.width || outputCanvas.height !== img.height) {
+      outputCanvas.width = img.width;
+      outputCanvas.height = img.height;
+    }
+    outputCanvas.getContext('2d')!.putImageData(img, 0, 0);
   }
-  outputCanvas.getContext('2d')!.putImageData(img, 0, 0);
+  if (spoutPort) {
+    // The Spout window matches the frame's size, so receivers get it pixel for pixel.
+    const size = `${img.width}x${img.height}`;
+    if (size !== spoutSize) {
+      spoutSize = size;
+      void window.moshpit.spoutResize(img.width, img.height);
+    }
+    const buf = img.data.slice().buffer;
+    spoutPort.postMessage({ w: img.width, h: img.height, buf }, [buf]);
+  }
+}
+
+// ---------- Spout / Syphon ----------
+
+/** The frame channel to the hidden Spout window (main/spout.ts), and the size it was last given. */
+let spoutPort: MessagePort | null = null, spoutSize = '';
+window.addEventListener('message', (e) => {
+  if (e.data === 'moshpit-spout-port' && e.ports[0]) {
+    spoutPort = e.ports[0];
+    if (lastImage) mirror(lastImage);
+  }
+});
+
+/** Send the picture to Spout (Windows) or Syphon (macOS) as "Moshpit". */
+export async function startSpout() {
+  const st = await window.moshpit.spoutStatus();
+  if (!st.available) return setStatus('Spout/Syphon output isn\u2019t available on this system.', 'err');
+  try {
+    spoutSize = lastImage ? `${lastImage.width}x${lastImage.height}` : '';
+    await window.moshpit.spoutStart(lastImage?.width ?? 1280, lastImage?.height ?? 720);
+    store.setState({ spouting: true });
+    setStatus('Sending to Spout/Syphon as "Moshpit"');
+  } catch (e) {
+    setStatus(`Spout failed: ${e instanceof Error ? e.message : e}`, 'err');
+  }
+}
+
+export function stopSpout() {
+  spoutPort?.close();
+  spoutPort = null;
+  void window.moshpit.spoutStop();
+  store.setState({ spouting: false });
 }
 
 // ---------- live cameras ----------

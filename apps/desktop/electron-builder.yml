@@ -7,6 +7,9 @@ files:
   - out/**
   - package.json
 asar: true
+# Native add-ons (Spout/Syphon via @napolab/texture-bridge) load from disk, not from inside the archive.
+asarUnpack:
+  - '**/*.node'
 fileAssociations:
   - ext: mosh
     name: Moshpit project
@@ -38,3 +41,6 @@ extraResources:
   # MediaPipe models and WASM (Apache-2.0), fetched by tools/models/fetch.mjs.
   - from: resources/models
     to: models
+  # Licences and notices of bundled third-party code (texture-bridge: MIT, with Spout2 and Syphon, BSD).
+  - from: resources/licenses
+    to: licenses

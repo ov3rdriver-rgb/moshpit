@@ -131,6 +131,12 @@ export interface MoshpitApi {
   /** Performance mode: the displays, and which one the output window opens on (null: a second one if any). */
   displays(): Promise<{ id: number; label: string; primary: boolean }[]>;
   setOutputDisplay(id: number | null): Promise<unknown>;
+  /** Spout/Syphon output (main/spout.ts): whether it's available and running, frames sent, senders visible. */
+  spoutStatus(): Promise<{ available: boolean; running: boolean; frames: number; dropped: number; error: string; senders: string[] }>;
+  /** Start (at a frame size), stop or resize the Spout/Syphon output; frames then go over a MessagePort. */
+  spoutStart(width: number, height: number): Promise<void>;
+  spoutStop(): Promise<void>;
+  spoutResize(width: number, height: number): Promise<void>;
   /** Help → Report a bug: write these files (plus a window screenshot and versions) to a new folder; its path. */
   saveBugReport(files: { name: string; text?: string; bytes?: Uint8Array }[]): Promise<string>;
 }

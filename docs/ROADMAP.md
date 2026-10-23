@@ -93,4 +93,4 @@ Added on request before M7; the design is in DECISIONS.md.
 
 ### M7d: Performance mode
 - [x] Performance mode: fullscreen output window, live camera and capture input, live audio analysis, recipe switching on triggers.
-- [ ] Later: Syphon and Spout output, and new effects from SPEC.md section 3 (slit-scan, motion-vector visualiser, stutter, flow sort).
+- [x] Later: Syphon and Spout output, and new effects from SPEC.md section 3 (slit-scan, motion-vector visualiser, stutter, flow sort). Syphon is untested until macOS CI runs.

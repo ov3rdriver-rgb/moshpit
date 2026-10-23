@@ -67,6 +67,8 @@ export interface Clip {
   chain: EffectInstance[];
   /** A disabled clip stays on the timeline but doesn't render (Resolve's "Enable clip", D). */
   disabled?: boolean;
+  /** Shared with the audio clip carrying this clip's sound: they move, trim, split and delete together. */
+  link?: string;
   /** LFO animators on base-mix params, by param name. */
   baseAnim?: Record<string, Lfo>;
   /**
@@ -113,6 +115,8 @@ export interface AudioClip {
   in: number;
   /** Linear gain (1 is unchanged). */
   gain: number;
+  /** Shared with the media clip whose sound this is: they move, trim, split and delete together. */
+  link?: string;
 }
 
 /** An audio track: stems, a mix, or a video's sound. Tracks are mixed for playback and export. */

@@ -47,6 +47,24 @@ try {
   // Its sound comes along on an audio track, the same length as the picture.
   const sound = await page.evaluate(() => window.__moshpitState().project.comps[0].audio.flatMap((t) => t.clips).map((c) => [c.start, c.length]));
   assert.deepEqual(sound, [[0, 90]], 'the video brings its sound');
+  // Linked: dragging the picture moves its sound; Ctrl+L unlinks; undo puts both back.
+  const geo = () => page.evaluate(() => {
+    const c = window.__moshpitState().project.comps[0];
+    return [c.tracks[0].clips[0], c.audio[0].clips[0]].map((k) => [k.start, !!k.link]);
+  });
+  assert.deepEqual(await geo(), [[0, true], [0, true]]);
+  const vc = await page.locator('.clip').first().boundingBox();
+  await page.mouse.move(vc.x + vc.width / 2, vc.y + vc.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(vc.x + vc.width / 2 + vc.width / 9, vc.y + vc.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const [[vs], [as]] = await geo();
+  assert.ok(vs > 0 && vs === as, `sound follows the picture: ${vs} / ${as}`);
+  await menu(app, 'undo');
+  assert.deepEqual(await geo(), [[0, true], [0, true]]);
+  await page.keyboard.press('Control+l');
+  assert.deepEqual(await geo(), [[0, false], [0, false]]);
+  await menu(app, 'undo');
   await rendered(page);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage.startsWith('url'), null, { timeout: 30000 });
 

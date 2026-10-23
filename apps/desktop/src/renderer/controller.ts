@@ -278,7 +278,7 @@ export async function addFiles(files: Incoming[], target: AddTarget = { to: 'aut
         const voiced = refs.find((r) => r.video?.hasAudio);
         if (voiced) {
           const c = locateClip(store.getState().project, samples).clip;
-          placeSound(voiced.id, c.start, c.length, key);
+          placeSound(voiced.id, c.id, c.start, c.length, key);
         }
         store.setState({ clipId: samples, selected: [samples] });
       } else if (target.to === 'track') {
@@ -330,7 +330,7 @@ export function placeMedia(sources: ({ media: string } | { comp: string })[], tr
     for (const source of sources) {
       last = actions.run<string>('clip.addMedia', { track, start: at, source, insert }, k);
       const c = locateClip(store.getState().project, last).clip;
-      if ('media' in source) placeSound(source.media, c.start, c.length, k);
+      if ('media' in source) placeSound(source.media, c.id, c.start, c.length, k);
       at = c.start + c.length;
     }
   } catch (e) {
@@ -340,15 +340,16 @@ export function placeMedia(sources: ({ media: string } | { comp: string })[], tr
   if (last) store.setState({ clipId: last, selected: [last], trackId: track, tab: 'clip' });
 }
 
-/** A video with sound brings its sound along: onto the first audio track free over its span (a new one if none is). */
-function placeSound(media: string, start: number, length: number, key: string) {
+/** A video with sound brings its sound along: onto the first audio track free over its span (a new one if none is), linked to its picture. */
+function placeSound(media: string, picture: string, start: number, length: number, key: string) {
   const s = store.getState(), m = s.project.media.find((x) => x.id === media);
   if (!m?.video?.hasAudio) return;
   const comp = currentComp(s), end = start + length;
   const free = comp.audio.find((t) => t.clips.every((c) => c.start + c.length <= start || c.start >= end));
   try {
     const track = free?.id ?? actions.run<string>('audio.addTrack', { comp: comp.id }, key);
-    actions.run('audio.addClip', { track, start, media, length }, key);
+    const audio = actions.run<string>('audio.addClip', { track, start, media, length }, key);
+    actions.run('clip.link', { clip: picture, audio }, key);
     void prepareAudio(m);
   } catch (e) {
     setStatus(`The picture is placed but its sound isn't: ${errMsg(e)}`, 'err');

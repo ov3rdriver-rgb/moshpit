@@ -62,12 +62,12 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
     <div
       className={
         'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '') +
-        (clip.disabled ? ' disabled' : '') + (track.locked ? ' locked' : '') + ` tool-${tool}`
+        (clip.disabled ? ' disabled' : '') + (track.locked ? ' locked' : '') + (clip.link ? ' linked' : '') + ` tool-${tool}`
       }
       data-clip={clip.id}
       data-color={clip.color}
       style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
-      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
+      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.link ? ' · linked to its sound (Ctrl+L unlinks)' : ''}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();

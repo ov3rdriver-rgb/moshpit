@@ -58,10 +58,10 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
   const w = Math.max(2, clip.length * zoom);
   return (
     <div
-      className={'aclip' + (selected ? ' sel' : '')}
+      className={'aclip' + (selected ? ' sel' : '') + (clip.link ? ' linked' : '')}
       data-aclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${name} · drag to move, edges to trim, Alt-drag to slip`}
+      title={`${name} · drag to move, edges to trim, Alt-drag to slip${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
       onPointerDown={(e) => {
         e.stopPropagation();
         store.setState({ audioClipId: clip.id, selected: [], clipId: null });

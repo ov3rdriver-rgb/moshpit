@@ -10,7 +10,7 @@ import { useEffect } from 'react';
 import type { MenuCommand } from '../shared/api';
 import { ParamMenu } from './components/AutoPanel';
 import { ClipMenu } from './components/ClipMenu';
-import { appendFromBin, editFromBin, jumpEdit, nudge, placeOnTop, replaceFromBin, selectForward, toggleEnabled, zoomToFit } from './edits';
+import { appendFromBin, editFromBin, jumpEdit, nudge, placeOnTop, replaceFromBin, selectForward, toggleEnabled, toggleLink, zoomToFit } from './edits';
 import { Rack } from './components/Rack';
 import { Stage } from './components/Stage';
 import {
@@ -308,6 +308,11 @@ export function App() {
       }
       if (e.altKey && (e.key === 'y' || e.key === 'Y')) {
         selectForward(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'l' || e.key === 'L')) {
+        e.preventDefault();
+        toggleLink();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;

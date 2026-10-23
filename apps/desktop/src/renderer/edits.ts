@@ -89,3 +89,35 @@ export function toggleEnabled() {
 
 /** Shift+Z: zoom the timeline to fit the comp. */
 export const zoomToFit = () => document.querySelector<HTMLButtonElement>('.tlbar button[title="Fit the comp in view"]')?.click();
+
+/** The sound a picture clip could link to (or the picture a sound could): same media, overlapping, nearest start first. */
+export function linkPartner(id: string): string | null {
+  const comp = currentComp(store.getState());
+  const pic = comp.tracks.flatMap((t) => t.clips).find((k) => k.id === id);
+  const snd = comp.audio.flatMap((t) => t.clips).find((k) => k.id === id);
+  const media = pic ? pic.sources.flatMap((x) => ('media' in x ? [x.media] : []))[0] : snd?.media;
+  const me = pic ?? snd;
+  if (!media || !me) return null;
+  const overlaps = (k: { start: number; length: number }) => k.start < me.start + me.length && me.start < k.start + k.length;
+  const pool = pic
+    ? comp.audio.flatMap((t) => t.clips).filter((k) => k.media === media && !k.link && overlaps(k))
+    : comp.tracks.flatMap((t) => t.clips).filter((k) => !k.link && k.sources.some((x) => 'media' in x && x.media === media) && overlaps(k));
+  return pool.sort((a, b) => Math.abs(a.start - me.start) - Math.abs(b.start - me.start))[0]?.id ?? null;
+}
+
+/** Link or unlink the selected clip's picture and sound (Ctrl/Cmd+L, as in Premiere). */
+export function toggleLink(id = store.getState().audioClipId ?? store.getState().selected[0]) {
+  if (!id) return setStatus('Select a clip first.', 'err');
+  const comp = currentComp(store.getState());
+  const clip = [...comp.tracks.flatMap((t) => t.clips), ...comp.audio.flatMap((t) => t.clips)].find((k) => k.id === id);
+  if (!clip) return;
+  if (clip.link) {
+    tryRun('clip.unlink', { clip: id });
+    return setStatus('Unlinked: picture and sound now edit on their own.');
+  }
+  const other = linkPartner(id);
+  if (!other) return setStatus('Nothing to link to: a picture links to its own sound where they overlap.', 'err');
+  const audio = 'sources' in clip ? other : id, picture = 'sources' in clip ? id : other;
+  tryRun('clip.link', { clip: picture, audio });
+  setStatus('Linked: picture and sound move, trim, split and delete together.');
+}

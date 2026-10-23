@@ -3,6 +3,7 @@ export * from './format';
 export * from './commands';
 export * from './editing';
 export * from './audio';
+export * from './link';
 export * from './automation';
 export * from './triggers';
 export * from './graphs';

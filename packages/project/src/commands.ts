@@ -25,6 +25,8 @@ export interface CommandDef {
 }
 
 export const COMMANDS: Record<string, CommandDef> = {};
+/** Run after every command with the project before and the draft after (linked clips follow each other: link.ts). */
+export const AFTER: ((before: Project, after: Project, name: string) => void)[] = [];
 const def = (d: CommandDef) => { COMMANDS[d.name] = d; };
 
 const str = (description: string, optional = false): ArgSpec => ({ type: 'string', description, optional });
@@ -64,6 +66,7 @@ export function runCommand(p: Project, name: string, args: Record<string, unknow
   validate(d, args);
   const draft = structuredClone(p);
   const result = d.apply(draft, args);
+  for (const h of AFTER) h(p, draft, name);
   return { project: draft, result };
 }
 

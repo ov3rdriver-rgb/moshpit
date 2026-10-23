@@ -3,7 +3,7 @@ import { CLIP_COLORS } from '@moshpit/engine';
 import { useEffect } from 'react';
 import { Popup } from './Popup';
 import { tryRun } from '../controller';
-import { toggleEnabled } from '../edits';
+import { linkPartner, toggleEnabled, toggleLink } from '../edits';
 import { canCodecMosh, codecMoshClip, spliceTarget } from '../moshes';
 import { actions, currentComp, store, useApp } from '../store';
 import { breakApartSelected, combineSelected, copySelected, deleteSelectedClip, duplicateSelected } from './Timeline';
@@ -43,6 +43,9 @@ export function ClipMenu() {
       {item('Copy', 'Copy the clip (Ctrl/Cmd+C)', () => copySelected())}
       {item('Duplicate', 'A copy right after it (Ctrl/Cmd+D)', duplicateSelected)}
       {item(clip.disabled ? 'Enable clip' : 'Disable clip', 'A disabled clip stays on the timeline but doesn\'t render (D)', toggleEnabled)}
+      {clip.link
+        ? item('Unlink sound', 'Picture and sound edit on their own (Ctrl/Cmd+L)', () => toggleLink(clip.id))
+        : linkPartner(clip.id) && item('Link sound', 'Picture and sound move, trim, split and delete together (Ctrl/Cmd+L)', () => toggleLink(clip.id))}
       {item('Delete', 'Remove, leaving a gap (Delete)', () => deleteSelectedClip(false))}
       {item('Ripple delete', 'Remove and close the gap (Shift+Delete)', () => deleteSelectedClip(true))}
       {clip.kind === 'media'

@@ -587,3 +587,35 @@ describe('MIDI and OSC controls', () => {
     expect(firstClip(p).chain[0].seedKey).not.toBe(before);
   });
 });
+
+describe('linked picture and sound', () => {
+  it('move, trim, split and delete follow each other; copies and unlinked clips edit alone', () => {
+    let { p } = run(newProject([IMG]), ['media.add', { item: VID }]);
+    const t = main(p).tracks[0].id;
+    const r = run(p, ['clip.addMedia', { track: t, start: 0, source: { media: 'vid' } }], ['audio.addTrack', { comp: p.mainComp }]);
+    p = r.p;
+    const [v, at] = r.results as string[];
+    const len = locateClip(p, v).clip.length;
+    const a = run(p, ['audio.addClip', { track: at, start: 0, media: 'vid', length: len }]);
+    p = run(a.p, ['clip.link', { clip: v, audio: a.results[0] }]).p;
+    const sound = () => main(p).audio[0].clips.map((k) => [k.start, k.length, +k.in.toFixed(2)]);
+
+    p = run(p, ['clip.move', { clip: v, start: 30 }]).p;
+    expect(sound()).toEqual([[30, len, 0]]);
+    p = run(p, ['audio.trimClip', { clip: a.results[0], edge: 'start', frame: 40 }]).p;
+    expect(locateClip(p, v).clip).toMatchObject({ start: 40, length: len - 10 });
+    expect(sound()).toEqual([[40, len - 10, 10 / main(p).fps].map((x) => +x.toFixed(2))]);
+    p = run(p, ['clip.split', { clip: v, frame: 50 }]).p;
+    expect(sound().map((x) => x[0])).toEqual([40, 50]);
+    const halves = main(p).audio[0].clips;
+    expect(halves[0].link).not.toBe(halves[1].link);
+    p = run(p, ['clip.remove', { clip: v }]).p;
+    expect(sound().map((x) => x[0])).toEqual([50]);
+
+    // Unlinked: the sound stays put.
+    const second = main(p).tracks[0].clips.find((k) => k.start === 50)!.id;
+    p = run(p, ['clip.unlink', { clip: second }], ['clip.move', { clip: second, start: 90 }]).p;
+    expect(sound().map((x) => x[0])).toEqual([50]);
+    expect(main(p).audio[0].clips[0].link).toBeUndefined();
+  });
+});

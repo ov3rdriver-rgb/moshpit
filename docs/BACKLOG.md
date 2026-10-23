@@ -21,4 +21,4 @@ Small quality-of-life items and bugs noticed while using the app. Quick fixes ar
 - `bench:video` has a three-video-track case.
 
 ## Open
-- Long-session soak test: play, scrub and edit for 30+ minutes and watch frame rate. During debugging a dev window slowed to ~1 fps after many reloads (fresh instance fine); unclear if real.
+- Soak test (2026-10-23, 30 min, deliberately heavy chain on 720p video, this laptop): memory flat (~3.4 GB) and render speed steady after an early dip, so no leak. But after a 5 s stall at minute 8, dropped frames rose from ~30 to ~340 per 13 s of playback and stayed there, while frames rendered per second stayed ~22. Suspected: CPU thermal throttling pushing the heavy chain just under 30 fps, plus temporal playback pinning frame runs to workers so it never catches up. To check: rerun `e2e/soak.mjs` (now also logs queue lag) on a lighter chain and/or a cooler machine. If it's the playback, let pinned runs fall back to free workers when they lag.

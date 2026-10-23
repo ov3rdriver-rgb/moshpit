@@ -1,5 +1,6 @@
 import { runCliJob } from './cli';
 import { listenForControl } from './control';
+import { collectErrors, reportBug } from './bugreport';
 import { recipeKey } from './perform';
 import { startLive } from './live';
 import { InfoView } from './components/InfoView';
@@ -72,6 +73,8 @@ export const COMMANDS: Record<MenuCommand, () => unknown> = {
   variations: () => store.setState({ variations: true }),
   resample,
   reseed,
+  reportBug,
+  guide: () => store.setState({ guide: true }),
 };
 
 function TopBar() {
@@ -233,6 +236,7 @@ function TopBar() {
 
 export function App() {
   useEffect(() => {
+    collectErrors();
     boot();
     // Command-line mode (a hidden window): run the job instead of waiting for the user.
     void window.moshpit.cliJob().then((job) => job && runCliJob(job));

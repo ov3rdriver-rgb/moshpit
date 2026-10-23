@@ -214,3 +214,9 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
   At trail 0 the overlay is exactly the prototype's (goldens unchanged).
 - **Packaged build:** `pnpm dist` built the NSIS installer and portable exe, and all 13 e2e suites pass against the packaged app (`MOSHPIT_EXE`). The installer itself wasn't run on this machine.
 - The timeline e2e retries its bin-to-track HTML5 drag once (Playwright occasionally drops one), as the audio test does.
+- **Record hits as markers** (Perform panel): live MIDI-note, OSC and live-onset trigger hits also drop a marker at the playhead, so a marker trigger can replay them in renders and exports.
+- **Monitor zoom:** past 100% the monitor re-renders sharper (up to the comp's full size) at the same on-screen size.
+- **Help → Report a Bug…** saves a window screenshot, the current frame, the project, recent errors and warnings, app state and versions to `Documents/Moshpit bug reports/<time>/`, and opens it. Nothing is sent.
+- **`pnpm dev`** keeps the project across reloads (dev only).
+- `bench:video` gains a three-video-track case.
+- Tests: hit recording and the bug report in `e2e/live.mjs`, and zoom sharpening in `e2e/timeline.mjs`. The dev reload restore was checked by hand (change the seed, reload, it's kept).

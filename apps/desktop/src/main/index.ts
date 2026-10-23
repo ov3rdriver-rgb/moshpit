@@ -8,6 +8,7 @@ import { CLI, runCli } from './cli';
 import { startControl } from './control';
 import { startOsc } from './osc';
 import { registerPerform } from './perform';
+import { registerBugReport } from './bugreport';
 import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, stopAllStreams, VIDEO_EXT } from './video';
 
 // E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
@@ -73,7 +74,7 @@ function buildMenu() {
     },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'Third-Party Licences…', click: () => void showLicences() }] },
+    { role: 'help', submenu: [item('Quick Guide', 'guide'), item('Report a Bug…', 'reportBug'), { type: 'separator' }, { label: 'Third-Party Licences…', click: () => void showLicences() }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -272,6 +273,7 @@ else {
     if (E2E_DIR && !process.env.MOSHPIT_CONTROL_FILE) process.env.MOSHPIT_CONTROL_FILE = join(E2E_DIR, 'control.json');
     startControl(() => win);
     startOsc(() => win);
+    registerBugReport(() => win);
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) createWindow();
     });

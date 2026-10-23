@@ -61,7 +61,9 @@ export type MenuCommand =
   | 'redo'
   | 'variations'
   | 'resample'
-  | 'reseed';
+  | 'reseed'
+  | 'reportBug'
+  | 'guide';
 
 /** A command-line job (main/cli.ts), run by the hidden window. */
 export type CliJob =
@@ -129,4 +131,6 @@ export interface MoshpitApi {
   /** Performance mode: the displays, and which one the output window opens on (null: a second one if any). */
   displays(): Promise<{ id: number; label: string; primary: boolean }[]>;
   setOutputDisplay(id: number | null): Promise<unknown>;
+  /** Help → Report a bug: write these files (plus a window screenshot and versions) to a new folder; its path. */
+  saveBugReport(files: { name: string; text?: string; bytes?: Uint8Array }[]): Promise<string>;
 }

@@ -72,6 +72,24 @@ try {
   }
   await clearChain();
 
+  // Three video tracks at once: the clip on two more tracks, screen-blended (each with RGB split).
+  {
+    const st = (fn) => page.evaluate(`(${fn})(window.__moshpitState())`);
+    const runCmd = (n, a) => page.evaluate(([x, y]) => window.__moshpitRun(x, y), [n, a]);
+    const comp = await st((s) => s.project.mainComp), media = await st((s) => s.project.media.find((m) => m.video).id);
+    const frames = await st((s) => s.project.comps[0].frames);
+    const added = [];
+    for (let i = 0; i < 2; i++) {
+      const track = await runCmd('track.add', { comp, index: 0 });
+      await runCmd('track.set', { track, blend: 'screen' });
+      const clip = await runCmd('clip.addMedia', { track, start: 0, source: { media }, length: frames });
+      await runCmd('effect.add', { target: clip, type: 'rgb' });
+      added.push(track);
+    }
+    await playFor('1/2 preview, 3 video tracks (screen blend)', 30);
+    for (const track of added) await runCmd('track.remove', { track });
+  }
+
   // The default chain (face, datamosh, JPEG, pixel sort, RGB, grain).
   await page.selectOption('#recipe', 'Classic mosh');
   await playFor('1/2 preview, default chain', 12);

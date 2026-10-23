@@ -14,9 +14,11 @@ Small quality-of-life items and bugs noticed while using the app. Quick fixes ar
 
 - Resizable timeline area (splitter above the transport) and per-track heights.
 
+## Done (after M7)
+- Monitor zoom past 100% re-renders sharper (up to the comp's size) at the same on-screen size.
+- `pnpm dev` keeps the project across reloads (session storage; dev only).
+- Help → Report a Bug saves a screenshot, the frame, the project, recent errors and versions to Documents/Moshpit bug reports.
+- `bench:video` has a three-video-track case.
+
 ## Open
 - Long-session soak test: play, scrub and edit for 30+ minutes and watch frame rate. During debugging a dev window slowed to ~1 fps after many reloads (fresh instance fine); unclear if real.
-- Monitor zoom magnifies the preview render; re-render at a higher resolution when zoomed in past 100%.
-- Hot reload during `pnpm dev` resets the project (state lives in module scope); keep it across reloads for smoother iteration.
-- Help → Report a bug: save a screenshot, project state and recent errors to `bug-reports/` in one click.
-- Benchmark playback with several video tracks at once.

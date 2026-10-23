@@ -2,12 +2,13 @@
 import { useEffect, useState } from 'react';
 import { addCamera, audioInputs, cameras, closeOutput, openOutput, startAudioInput, stopAudioInput } from '../perform';
 import { setStatus } from '../controller';
-import { useApp } from '../store';
+import { store, useApp } from '../store';
 
 export function PerformPanel() {
   const performing = useApp((s) => s.performing);
   const liveAudio = useApp((s) => s.liveAudio);
   const level = useApp((s) => s.liveLevel);
+  const recordHits = useApp((s) => s.recordHits);
   const [displays, setDisplays] = useState<{ id: number; label: string; primary: boolean }[]>([]);
   const [display, setDisplay] = useState<number | null>(null);
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
@@ -74,6 +75,9 @@ export function PerformPanel() {
           </button>
         )}
       </div>
+      <label className="trig-row" title="Every live trigger hit (MIDI note, OSC, live onset) also drops a marker at the playhead. Add a trigger 'on marker' to replay them in renders and exports">
+        <input type="checkbox" checked={recordHits} onChange={(e) => store.setState({ recordHits: e.target.checked })} /> Record hits as markers
+      </label>
       {liveAudio && (
         <div className="meter" title="Live input level" aria-label="Live input level">
           <span style={{ width: `${Math.round(level * 100)}%` }} />

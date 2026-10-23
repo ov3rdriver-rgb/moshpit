@@ -3,7 +3,7 @@
 // live triggers from an OSC address and a MIDI note.
 import assert from 'node:assert/strict';
 import { createSocket } from 'node:dgram';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,7 +15,7 @@ const osc = createRequire(join(root, 'package.json'))('osc/src/osc.js');
 const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-live-'));
 const packaged = process.env.MOSHPIT_EXE;
 const port = 39000 + Math.floor(Math.random() * 2000);
-const app = await electron.launch({ ...(packaged ? { executablePath: packaged } : {}), args: packaged ? [] : [root], env: { ...process.env, MOSHPIT_E2E_DIR: dir, MOSHPIT_OSC_PORT: String(port) } });
+const app = await electron.launch({ ...(packaged ? { executablePath: packaged } : {}), args: packaged ? [] : [root], env: { ...process.env, MOSHPIT_E2E_DIR: dir, MOSHPIT_OSC_PORT: String(port), MOSHPIT_BUG_DIR: join(dir, 'bugs') } });
 const state = (page, fn) => page.evaluate(`(${fn})(window.__moshpitState())`);
 const run = (page, name, args) => page.evaluate(([n, a]) => window.__moshpitRun(n, a), [name, args]);
 const midi = (page, e) => page.evaluate((x) => window.__moshpitControl(x), e);
@@ -73,6 +73,20 @@ try {
   assert.equal(await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'rgb').seedKey ?? ''), key, 'another note does nothing');
   await midi(page, { kind: 'note', channel: 10, number: 36, on: true, value: 1 });
   assert.notEqual(await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'rgb').seedKey ?? ''), key, 'note 36 reseeds');
+
+  // Record hits: a live trigger hit also drops a marker at the playhead.
+  await page.keyboard.press('Home');
+  await page.evaluate(() => window.__moshpitSet?.({ recordHits: true }));
+  await sendOsc('/hit');
+  await page.waitForFunction(() => window.__moshpitState().project.markers.some((m) => /^hit · OSC \/hit/.test(m.name)), null, { timeout: 5000 });
+
+  // Help → Report a bug writes the report folder.
+  await menu('reportBug');
+  await page.waitForFunction(() => /^Bug report saved/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 });
+  const [report] = await readdir(join(dir, 'bugs'));
+  const files = (await readdir(join(dir, 'bugs', report))).sort();
+  for (const f of ['about.json', 'errors.log', 'frame.png', 'project.mosh', 'state.json', 'window.png']) assert.ok(files.includes(f), `${f} in ${files}`);
+  assert.equal(JSON.parse(await readFile(join(dir, 'bugs', report, 'project.mosh'), 'utf8')).app, 'moshpit');
 } finally {
   udp.close();
   await app.close();

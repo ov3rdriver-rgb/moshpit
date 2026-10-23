@@ -39,9 +39,20 @@ function settleLater(key: string) {
 /** Per-trigger hit counts (every Nth) and recipe positions, for live triggers. */
 const hits = new Map<string, number>();
 
+/** Recording hits: drop a marker at the playhead (once per frame), so marker triggers replay them in renders. */
+let lastMarked = -1;
+function recordHit(label: string) {
+  const s = store.getState();
+  if (!s.recordHits || s.frame === lastMarked) return;
+  lastMarked = s.frame;
+  tryRun('marker.add', { frame: s.frame, name: `hit · ${label}` }, 'record-hits');
+  settleLater('record-hits');
+}
+
 function fireTrigger(id: string) {
   const comp = currentComp(store.getState()), tr = comp.triggers?.find((t) => t.id === id);
   if (!tr?.on) return;
+  recordHit(tr.source === 'osc' ? `OSC ${tr.address}` : tr.source === 'midi note' ? `note ${tr.note ?? 'any'}` : 'live onset');
   const n = (hits.get(id) ?? 0) + 1;
   hits.set(id, n);
   if (n % Math.max(1, tr.every) !== 0 || Math.random() >= tr.chance) return;

@@ -50,6 +50,10 @@ export interface AppState {
   clipId: string | null;
   /** Performance mode: the output window is open; a live audio input runs (and its level now). */
   performing: boolean;
+  /** Recording live trigger hits as markers (so renders can replay them through marker triggers). */
+  recordHits: boolean;
+  /** The quick guide overlay is open. */
+  guide: boolean;
   liveAudio: boolean;
   liveLevel: number;
   /** MIDI/OSC learn: the setting waiting for the next control message. */
@@ -142,6 +146,8 @@ export const createAppStore = (project = newProject()) =>
     nodeId: null,
     learn: null,
     performing: false,
+    recordHits: false,
+    guide: false,
     liveAudio: false,
     liveLevel: 0,
     lastControl: '',
@@ -298,3 +304,4 @@ const debug = globalThis as unknown as { __moshpitState?: () => AppState; __mosh
 debug.__moshpitState = () => store.getState();
 // Run a command on the app's project, as the UI would (tests and debugging).
 debug.__moshpitRun = (name, args) => actions.run(name, args);
+(globalThis as unknown as { __moshpitSet?: (patch: Partial<AppState>) => void }).__moshpitSet = (patch) => store.setState(patch);

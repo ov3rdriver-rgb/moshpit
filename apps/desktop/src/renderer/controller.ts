@@ -96,11 +96,14 @@ export function attachMonitor(c: HTMLCanvasElement | null) {
   if (c && last) draw(last);
 }
 
-export function draw(o: RenderOutput) {
+/** Draw a frame on the monitor. `scale` > 1: a sharper render, shown at the size the normal preview would be. */
+export function draw(o: RenderOutput, scale = 1) {
   last = o;
   if (!monitor) return;
   monitor.width = o.width;
   monitor.height = o.height;
+  monitor.style.width = scale !== 1 ? `${o.width / scale}px` : '';
+  monitor.style.height = scale !== 1 ? `${o.height / scale}px` : '';
   const img = new ImageData(new Uint8ClampedArray(o.data), o.width, o.height);
   monitor.getContext('2d')!.putImageData(img, 0, 0);
   mirror(img);
@@ -157,12 +160,14 @@ async function renderPreviewOnce() {
     return;
   }
   const mine = ++generation, full = previewLong(comp);
-  const long = drafting ? Math.max(256, Math.round(full / 2)) : full;
+  // Zoomed in past 100%: render sharper (up to the comp's full size) and show it at the same size on screen.
+  const sharp = s.view.z > 1 && !drafting ? Math.min(comp.longSide, Math.round(full * s.view.z)) : full;
+  const long = drafting ? Math.max(256, Math.round(full / 2)) : sharp;
   setStatus('Rendering…', 'busy');
   try {
     const o = await render(p, comp.id, s.frame, long, 'preview');
     if (mine !== generation) return;
-    draw(o);
+    draw(o, long / full);
     store.setState({
       notes: o.notes,
       dims: `${o.width}×${o.height}px · seed ${comp.seed}${long !== comp.longSide ? ` · preview 1/${Math.round(comp.longSide / long)}` : ''}`,
@@ -547,6 +552,40 @@ export async function loadProject(path: string, text: string): Promise<{ missing
   return { missing, audio: Promise.allSettled(audio) };
 }
 
+// ---------- dev: keep the project across hot reloads ----------
+
+const DEV_KEY = 'moshpit.dev.session';
+
+/** `pnpm dev` only: before a reload, keep the project (and where you were) in session storage. */
+if (import.meta.env.DEV)
+  window.addEventListener('beforeunload', () => {
+    const s = store.getState();
+    try {
+      sessionStorage.setItem(DEV_KEY, JSON.stringify({ text: JSON.stringify(toFile(s.project, (abs) => abs)), path: s.projectPath, clean: !isDirty(s), frame: s.frame, compId: s.compId }));
+    } catch {
+      /* too big for session storage: start fresh */
+    }
+  });
+
+/** After a dev reload, bring the project back (samples regenerate with the same hashes, so they relink). */
+async function restoreDevSession() {
+  if (!import.meta.env.DEV) return false;
+  let saved: { text: string; path: string | null; clean: boolean; frame: number; compId: string } | null = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(DEV_KEY) ?? 'null');
+    sessionStorage.removeItem(DEV_KEY);
+  } catch {
+    return false;
+  }
+  if (!saved) return false;
+  const r = await loadProject(saved.path ?? 'dev-session.mosh', saved.text);
+  if (!r) return false;
+  const p = store.getState().project;
+  store.setState({ projectPath: saved.path, saved: saved.clean ? p : { ...p }, compId: p.comps.some((c) => c.id === saved!.compId) ? saved.compId : p.mainComp, frame: saved.frame });
+  setStatus('Restored the project after a reload (dev)');
+  return true;
+}
+
 // ---------- boot ----------
 
 let booted = false;
@@ -555,6 +594,8 @@ export async function boot() {
   booted = true;
   store.subscribe((s, prev) => {
     if (s.project !== prev.project || s.compId !== prev.compId) scheduleRender(drafting ? 0 : 60);
+    // Zooming the monitor in (or back to fit) re-renders at the matching sharpness.
+    else if (s.view.z !== prev.view.z && (s.view.z > 1 || prev.view.z > 1)) scheduleRender(200);
     if (s.project !== prev.project || s.saved !== prev.saved || s.projectPath !== prev.projectPath) syncTitle();
   });
   syncTitle();
@@ -563,6 +604,7 @@ export async function boot() {
   // A project opened at launch may have arrived while the samples were generating.
   const s = store.getState();
   if (s.projectPath || s.project.media.length) return;
+  if (await restoreDevSession()) return;
   actions.load(newProject(samples), null);
   const clip = store.getState().clipId;
   const chain = clip ? locateClip(store.getState().project, clip).clip.chain : [];

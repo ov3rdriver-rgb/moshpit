@@ -96,6 +96,11 @@ try {
   await page.mouse.up({ button: 'middle' });
   const view = await state(page, (s) => s.view);
   assert.ok(view.z > 2 && Math.abs(view.x - 50) < 2 && Math.abs(view.y - 20) < 2, `monitor view ${JSON.stringify(view)}`);
+  // Zoomed in, the monitor re-renders sharper (more pixels) at the same on-screen size.
+  await page.waitForFunction(() => {
+    const c = document.querySelector('#out');
+    return c.style.width && c.width > parseFloat(c.style.width) * 1.2;
+  }, null, { timeout: 15000 });
   await page.click('#viewZoom');
   assert.deepEqual(await state(page, (s) => s.view), { z: 1, x: 0, y: 0 });
 

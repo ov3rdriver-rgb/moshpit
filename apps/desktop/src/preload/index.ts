@@ -69,6 +69,7 @@ const api: MoshpitApi = {
   oscStatus: () => ipcRenderer.invoke('osc:status'),
   displays: () => ipcRenderer.invoke('perform:displays'),
   setOutputDisplay: (id) => ipcRenderer.invoke('perform:display', id),
+  saveBugReport: (files) => ipcRenderer.invoke('bug:save', files),
 };
 
 contextBridge.exposeInMainWorld('moshpit', api);

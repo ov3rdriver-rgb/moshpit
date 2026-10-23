@@ -126,4 +126,7 @@ export interface MoshpitApi {
   /** OSC input (main/osc.ts): incoming messages, and whether the UDP port is open. */
   onOscMessage(fn: (address: string, args: (number | string | boolean)[]) => void): () => void;
   oscStatus(): Promise<{ port: number; listening: boolean; error: string }>;
+  /** Performance mode: the displays, and which one the output window opens on (null: a second one if any). */
+  displays(): Promise<{ id: number; label: string; primary: boolean }[]>;
+  setOutputDisplay(id: number | null): Promise<unknown>;
 }

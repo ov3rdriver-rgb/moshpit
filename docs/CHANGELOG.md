@@ -186,3 +186,15 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 - Commands: `control.add`, `control.set`, `control.remove` and `effect.reseed`.
 - Tests: project tests for mappings and live trigger fields, and `e2e/live.mjs` (MIDI learn from the menu with simulated MIDI, range, one-step undo, OSC learn and drive over real UDP, OSC and MIDI-note triggers).
 - Not verified here: real MIDI hardware. The Web MIDI path is the same handler the test drives, but no device was connected.
+
+## M7d: Performance mode (2026-10-23)
+
+- **Output window:** "Open output" in the Perform panel (Comp tab) opens a borderless window that mirrors the monitor, fullscreen on a second display (or a chosen one). It's opened by the page itself, so frames are drawn straight into it with no copying between processes, and it shows the current frame as soon as it opens. Esc in it closes it.
+- **Live cameras and capture cards:** "Add to bin" adds the device as live media, a video that never ends, which you place like any clip. Each render grabs its current frame, cover-fitted. Projects reopen their cameras by device name.
+- **Live audio input:** "Listen" analyses a mic or interface in real time: RMS level, 8 log bands, spectral flux and onsets (an adaptive threshold), each normalised against a slowly falling peak.
+  - It appears as the **Live input** track: audio automation clips can follow it, and onset triggers on it fire live. Each render request carries the features' current values.
+  - A level meter shows it's running.
+- **Recipe switching:** live triggers can step through recipes (M7c), and while the output is open, keys 1–6 load a recipe onto the selected clip.
+- Test runs can use Chromium's fake camera and microphone (`MOSHPIT_FAKE_MEDIA=1`).
+- Tests: an engine test for the live sampler, and `e2e/perform.mjs`: output mirroring, fake camera in the bin rendering on a track, mic level, a live onset trigger, recipe keys, Esc closing the output.
+- Not verified here: a real projector or second display (this machine has one screen), a real capture card and a real audio interface. The test uses Chromium's fake devices.

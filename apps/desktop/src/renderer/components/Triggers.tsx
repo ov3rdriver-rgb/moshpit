@@ -62,6 +62,7 @@ export function TriggersPanel() {
                 <select aria-label="Audio track" title="Which audio track's onsets" value={t.track ?? ''} onChange={(e) => set(t, { track: e.target.value || undefined })}>
                   <option value="">first audio track</option>
                   {comp.audio.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <option value="live" title="The live audio input (fires live, not in renders)">Live input</option>
                 </select>
               )}
               <button type="button" className="btn mini" title="Remove this trigger" onClick={() => tryRun('trigger.remove', { trigger: t.id })}>✕</button>

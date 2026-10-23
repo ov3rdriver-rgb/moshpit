@@ -11,6 +11,7 @@ import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
 import { actions, currentClip, currentComp, isDirty, store, type StatusKind } from './store';
 import { decodeNeed, proxyOk } from './video';
+import { liveFeatures, liveFrame, mirror, relinkCameras } from './perform';
 
 declare global {
   interface Window {
@@ -59,7 +60,8 @@ export async function buildRequest(
   const videos: Record<string, RawFrame> = {};
   await Promise.all(
     needs.map(async (n) => {
-      const d = await getVideo(n);
+      // A live camera gives its current frame (black while it isn't open).
+      const d = n.media.origin === 'live' ? (liveFrame(n) ?? new Uint8Array(n.width * n.height * 4)) : await getVideo(n);
       videos[n.key] = { width: n.width, height: n.height, data: d.slice().buffer };
     }),
   );
@@ -73,6 +75,7 @@ export async function buildRequest(
     timeline: { media: p.media, comps: p.comps, tempo: p.tempo, markers: p.markers, patterns: p.patterns },
     analyses,
     comp: compId, frame, longSide, sourceCap: Math.max(WORK_CAP, longSide), images, videos, flatten: true, png,
+    live: liveFeatures(),
   };
 }
 
@@ -98,7 +101,9 @@ export function draw(o: RenderOutput) {
   if (!monitor) return;
   monitor.width = o.width;
   monitor.height = o.height;
-  monitor.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(o.data), o.width, o.height), 0, 0);
+  const img = new ImageData(new Uint8ClampedArray(o.data), o.width, o.height);
+  monitor.getContext('2d')!.putImageData(img, 0, 0);
+  mirror(img);
 }
 
 /** True while a slider is being dragged: previews render at half size, then full size on release. */
@@ -443,6 +448,8 @@ export async function saveProject(saveAs = false) {
   // Samples and resamples have no file of their own (or live in the app's cache): write them next to the project.
   const media = s.project.media.map((m) => {
     if (m.origin === 'file' && m.path) return m;
+    // Live inputs have no file: they reopen by name.
+    if (m.origin === 'live') return m;
     if (m.path && m.path.replace(/\\/g, '/').includes(`/${mediaDir}/`)) return m;
     if (m.video && m.path) {
       const rel = `${mediaDir}/${basename(m.path)}`;
@@ -505,7 +512,7 @@ export async function loadProject(path: string, text: string): Promise<{ missing
   }
   const missing: string[] = [], audio: Promise<unknown>[] = [];
   for (const m of p.media) {
-    if (isAvailable(m)) continue;
+    if (isAvailable(m) || m.origin === 'live') continue;
     if (m.video || m.audio) {
       let f: PickedFile | undefined;
       try {
@@ -534,6 +541,7 @@ export async function loadProject(path: string, text: string): Promise<{ missing
       missing.push(m.name);
     }
   }
+  missing.push(...(await relinkCameras(p.media)));
   actions.load(p, path);
   setStatus(missing.length ? `Missing media: ${missing.join(', ')}. Relink it in Sources.` : 'Opened ' + basename(path), missing.length ? 'err' : '');
   return { missing, audio: Promise.allSettled(audio) };

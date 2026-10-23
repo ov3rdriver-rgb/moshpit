@@ -1,5 +1,6 @@
 import { runCliJob } from './cli';
 import { listenForControl } from './control';
+import { recipeKey } from './perform';
 import { startLive } from './live';
 import { InfoView } from './components/InfoView';
 import { RECIPES } from '@moshpit/engine';
@@ -241,6 +242,13 @@ export function App() {
     const offMenu = window.moshpit.onMenu((cmd) => COMMANDS[cmd]?.());
     const offOpen = window.moshpit.onOpenPath(openProjectPath);
     const onKey = (e: KeyboardEvent) => {
+      // Performing: 1–6 load a recipe onto the selected clip.
+      if (store.getState().performing && /^[1-6]$/.test(e.key) && !isTyping(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (recipeKey(Number(e.key), Object.keys(RECIPES))) {
+          e.preventDefault();
+          return;
+        }
+      }
       if (e.key === 'Escape' && store.getState().learn) {
         store.setState({ learn: null });
         setStatus('Learning cancelled');

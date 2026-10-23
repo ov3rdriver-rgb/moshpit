@@ -1,4 +1,4 @@
-import type { FeatureData, Timeline } from '@moshpit/engine';
+import type { LiveFeatures, FeatureData, Timeline } from '@moshpit/engine';
 
 export interface RawFrame {
   width: number;
@@ -25,6 +25,8 @@ export interface RenderRequest {
   flatten: boolean;
   /** Return PNG bytes instead of raw pixels. */
   png: boolean;
+  /** Live audio input features right now (performance mode), for the 'live' audio track. */
+  live?: LiveFeatures;
 }
 
 export type ToWorker =

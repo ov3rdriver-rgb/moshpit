@@ -72,6 +72,7 @@ export function AutoClipPanel({ clip }: { clip: AutoClip }) {
               <label htmlFor="adtrack">Follow</label>
               <select id="adtrack" title="The audio track this clip listens to" value={clip.audio.track} onChange={(e) => set({ track: e.target.value })}>
                 {audioTracks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <option value="live" title="The live audio input (performance mode: a mic or interface)">Live input</option>
               </select>
             </div>
             <div className="prm wide" title="What it listens for: overall level, onsets (hits), spectral change, or a frequency band">

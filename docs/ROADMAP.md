@@ -92,5 +92,5 @@ Added on request before M7; the design is in DECISIONS.md.
 - [x] MIDI-learn on any control. OSC input mapping. MIDI notes and OSC messages as trigger sources.
 
 ### M7d: Performance mode
-- [ ] Performance mode: fullscreen output window, live camera and capture input, live audio analysis, recipe switching on triggers.
+- [x] Performance mode: fullscreen output window, live camera and capture input, live audio analysis, recipe switching on triggers.
 - [ ] Later: Syphon and Spout output, and new effects from SPEC.md section 3 (slit-scan, motion-vector visualiser, stutter, flow sort).

@@ -53,6 +53,7 @@ jobs:
           MOSHPIT_EXE="$PWD/$exe" node e2e/cli.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/control.mjs
           MOSHPIT_EXE="$PWD/$exe" node e2e/live.mjs
+          MOSHPIT_EXE="$PWD/$exe" node e2e/perform.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: moshpit-${{ matrix.os }}

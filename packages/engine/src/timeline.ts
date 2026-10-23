@@ -20,7 +20,7 @@ export interface VideoMeta {
   hasAudio: boolean;
 }
 
-export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh';
+export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh' | 'live';
 
 export interface MediaItem {
   id: string;
@@ -37,6 +37,8 @@ export interface MediaItem {
   audio?: { duration: number; sampleRate: number; channels: number };
   /** How a resampled range was made, so it can be re-rendered. */
   resample?: { comp: string; from: number; to: number; seed: number };
+  /** A live input (performance mode): a camera or capture card, reopened by its label when the project loads. */
+  live?: { kind: 'camera'; label: string };
   /** How a codec mosh was made (media pieces in seconds, encoder quality), so it can be remade. */
   codecMosh?: { pieces: { media: string; in: number; duration: number }[]; quality: number; cuts?: number[] };
 }

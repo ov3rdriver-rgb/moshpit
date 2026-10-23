@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, BASE_PARAMS, defaultLfo, followFeature, lfoValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
+  applyAutomation, BASE_PARAMS, defaultLfo, followFeature, lfoValue, makeSampler, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
   type AutoClip, type Comp, type FeatureSampler, type Frame, type Pattern, type Timeline,
 } from '../src';
 
@@ -173,5 +173,16 @@ describe('triggers', () => {
     const res = withTrigger({ action: 'resample', clip: 'k' });
     expect(fxAt(res, 0).resampleFrom).toBeUndefined();
     expect(fxAt(res, 7).resampleFrom).toBe(5);
+  });
+});
+
+describe('live audio input', () => {
+  test('the live track reads the features now, at any time; other tracks are untouched', () => {
+    const live = { level: 0.4, flux: 0.2, bands: [0, 0.9, 0, 0, 0, 0, 0, 0], onset: 1, onsets: 7 };
+    const s = makeSampler([], [], () => undefined, live);
+    expect([s.sample('live', 'level', 0), s.sample('live', 'bass', 99), s.sample('live', 'onsets', 3)]).toEqual([0.4, 0.9, 1]);
+    expect(s.onsetCount('live', 5)).toBe(7);
+    expect(s.sample('other', 'level', 0)).toBe(0);
+    expect(followFeature(s, { track: 'live', feature: 'level', amount: 1, attack: 10, release: 100, invert: false }, 1)).toBeCloseTo(0.4, 2);
   });
 });

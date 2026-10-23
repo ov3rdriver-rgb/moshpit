@@ -4,6 +4,7 @@ import { compEffects, denormalize, RECIPES, targetDef, type AutoTarget } from '@
 import { sourceLabel, type ControlSource } from '@moshpit/project';
 import { reseed, setStatus, targetClip, tryRun } from './controller';
 import { targetLabel } from './automate';
+import { LIVE_TRACK, onLiveOnset } from './perform';
 import { actions, currentComp, store } from './store';
 
 /** One incoming control message: a CC (value 0–1), a note (on/off, velocity 0–1) or an OSC message. */
@@ -109,9 +110,12 @@ export function midiEvent(data: Uint8Array): ControlEvent | null {
   return null;
 }
 
-/** Start listening: every MIDI input (and inputs plugged in later), and OSC from main. */
+/** Start listening: every MIDI input (and inputs plugged in later), OSC from main, and live audio onsets. */
 export async function startLive() {
   const offOsc = window.moshpit.onOscMessage((address, args) => handleControl({ kind: 'osc', address, args }));
+  const offOnset = onLiveOnset(() => {
+    for (const tr of currentComp(store.getState()).triggers ?? []) if (tr.source === 'onset' && tr.track === LIVE_TRACK) fireTrigger(tr.id);
+  });
   const osc = await window.moshpit.oscStatus().catch(() => null);
   let midi = 'MIDI unavailable';
   try {
@@ -130,7 +134,10 @@ export async function startLive() {
   } catch {
     store.setState({ liveStatus: `${midi} · ${osc?.listening ? `OSC on UDP ${osc.port}` : 'OSC off'}` });
   }
-  return offOsc;
+  return () => {
+    offOsc();
+    offOnset();
+  };
 }
 
 // For tests and debugging: feed a message as if it came from MIDI or OSC.

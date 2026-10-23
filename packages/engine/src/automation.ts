@@ -257,6 +257,18 @@ export function applyAutomation(
   return out;
 }
 
+/** The audio "track" a live input (mic or interface, performance mode) appears as. */
+export const LIVE_TRACK = 'live';
+
+/** Live input features right now (0–1), and how many onsets it has had. */
+export interface LiveFeatures {
+  level: number;
+  flux: number;
+  bands: number[];
+  onset: number;
+  onsets: number;
+}
+
 /** The analysis data a sampler reads (the media package's AudioAnalysis has this shape). */
 export interface FeatureData {
   rate: number;
@@ -272,7 +284,22 @@ const BANDS: Record<string, number> = { sub: 0, bass: 1, 'low mid': 2, mid: 3, '
  * A FeatureSampler over a timeline's audio tracks: the feature of whichever audio clip plays on the track at a
  * comp time, read from that media's analysis (by hash). Silence where no clip plays.
  */
-export function makeSampler(comps: Comp[], media: { id: string; hash: string }[], analysis: (hash: string) => FeatureData | undefined): FeatureSampler {
+export function makeSampler(
+  comps: Comp[], media: { id: string; hash: string }[], analysis: (hash: string) => FeatureData | undefined, live?: LiveFeatures,
+): FeatureSampler {
+  const inner = fileSampler(comps, media, analysis);
+  if (!live) return inner;
+  // The live input reads the same at every time: it's now.
+  return {
+    sample: (track, feature, seconds) =>
+      track !== LIVE_TRACK ? inner.sample(track, feature, seconds)
+      : feature === 'level' ? live.level : feature === 'flux' ? live.flux : feature === 'onsets' ? live.onset : (live.bands[BANDS[feature]] ?? 0),
+    onsetCount: (track, seconds) => (track === LIVE_TRACK ? live.onsets : inner.onsetCount(track, seconds)),
+    onsets: (track) => (track === LIVE_TRACK ? [] : (inner.onsets?.(track) ?? [])),
+  };
+}
+
+function fileSampler(comps: Comp[], media: { id: string; hash: string }[], analysis: (hash: string) => FeatureData | undefined): FeatureSampler {
   const tracks = new Map(comps.flatMap((c) => c.audio.map((t) => [t.id, { t, fps: c.fps }] as const)));
   const hashOf = new Map(media.map((m) => [m.id, m.hash]));
   const at = (track: string, seconds: number) => {

@@ -47,7 +47,7 @@ export function mediaUrl(hash: string): string {
 }
 
 let refCount = 0;
-const newMediaId = () => `m_${Date.now().toString(36)}${(++refCount).toString(36)}`;
+export const newMediaId = () => `m_${Date.now().toString(36)}${(++refCount).toString(36)}`;
 
 /** Register encoded image bytes. Throws when the bytes aren't a decodable image. */
 export async function registerMedia(
@@ -70,6 +70,8 @@ export async function registerMedia(
 /** Videos stay on disk; main probes them. `available` tracks which video hashes are linked this session. */
 const videos = new Set<string>();
 export const isAvailable = (ref: MediaRef) => (ref.video || ref.audio ? videos.has(ref.hash) : bytesByHash.has(ref.hash));
+/** Mark a video-like media hash linked (or not) this session: live cameras come and go. */
+export const setLinked = (hash: string, on: boolean) => void (on ? videos.add(hash) : videos.delete(hash));
 
 /** Audio files (songs, stems) stay on disk too. */
 export function registerAudio(f: Extract<PickedFile, { kind: 'audio' }>): MediaRef {

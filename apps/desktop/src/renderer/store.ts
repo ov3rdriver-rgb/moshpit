@@ -48,6 +48,10 @@ export interface AppState {
   compId: string;
   /** The clip the rack edits. */
   clipId: string | null;
+  /** Performance mode: the output window is open; a live audio input runs (and its level now). */
+  performing: boolean;
+  liveAudio: boolean;
+  liveLevel: number;
   /** MIDI/OSC learn: the setting waiting for the next control message. */
   learn: AutoTarget | null;
   /** The last control message seen, and the MIDI/OSC input state (for the Controls panel). */
@@ -137,6 +141,9 @@ export const createAppStore = (project = newProject()) =>
     tab: 'clip',
     nodeId: null,
     learn: null,
+    performing: false,
+    liveAudio: false,
+    liveLevel: 0,
     lastControl: '',
     liveStatus: '',
     stageView: 'monitor',

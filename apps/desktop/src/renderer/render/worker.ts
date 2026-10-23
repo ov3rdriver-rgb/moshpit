@@ -50,7 +50,7 @@ async function render(req: RenderRequest) {
   const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, raster, {
     image: (m) => decode(m.hash, req.sourceCap),
     video: (key) => videos.get(key),
-    features: makeSampler(req.timeline.comps, req.timeline.media, (h) => analyses.get(h)),
+    features: makeSampler(req.timeline.comps, req.timeline.media, (h) => analyses.get(h), req.live),
     cache: stages,
     cacheTag: String(req.sourceCap),
   }, req.longSide);

@@ -7,6 +7,7 @@ import { AUDIO_EXT, handleMediaScheme, probeAudioFile, registerAudioIpc, registe
 import { CLI, runCli } from './cli';
 import { startControl } from './control';
 import { startOsc } from './osc';
+import { registerPerform } from './perform';
 import { cancelAllExports, ffmpegLicenceDir, initFfmpeg, probeVideo, registerVideoIpc, stopAllStreams, VIDEO_EXT } from './video';
 
 // E2E runs set this to a folder: save dialogs then answer with paths inside it, and open dialogs return
@@ -111,6 +112,7 @@ function createWindow() {
     },
   });
   if (!CLI) win.once('ready-to-show', () => win?.show());
+  registerPerform(win);
   // A reload or crash leaves no one to read the frame streams: stop their ffmpeg processes.
   win.webContents.on('did-start-loading', stopAllStreams);
   win.webContents.on('render-process-gone', stopAllStreams);

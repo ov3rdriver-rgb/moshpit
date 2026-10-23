@@ -67,6 +67,8 @@ const api: MoshpitApi = {
     return () => ipcRenderer.off('osc:message', h);
   },
   oscStatus: () => ipcRenderer.invoke('osc:status'),
+  displays: () => ipcRenderer.invoke('perform:displays'),
+  setOutputDisplay: (id) => ipcRenderer.invoke('perform:display', id),
 };
 
 contextBridge.exposeInMainWorld('moshpit', api);

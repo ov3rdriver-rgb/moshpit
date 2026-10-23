@@ -44,6 +44,9 @@ try {
   await page.waitForSelector('.th.vid');
   await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
   assert.match(await text(page, '#timecode'), /[/]90 /);
+  // Its sound comes along on an audio track, the same length as the picture.
+  const sound = await page.evaluate(() => window.__moshpitState().project.comps[0].audio.flatMap((t) => t.clips).map((c) => [c.start, c.length]));
+  assert.deepEqual(sound, [[0, 90]], 'the video brings its sound');
   await rendered(page);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage.startsWith('url'), null, { timeout: 30000 });
 

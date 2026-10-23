@@ -228,3 +228,5 @@ Single-file browser prototype in prototype/moshpit.html. This is the reference b
 ## Inline automation editing (2026-10-23)
 
 Curve automation clips are edited in place on the timeline, Ableton/FL style; the pop-up curve editor is gone. Select a clip, then: click to add a point, drag to move it (snaps to 1/4 beats, Shift for free), right-click or double-click to delete it; drag a segment's small dot to bend it, right-click the dot to step linear → curve → hold, double-click it to straighten. Drag the name strip (or Alt-drag) to move the clip. Automation tracks start at 72px and show the setting's range. Presets, loop and make unique moved to the Clip panel.
+
+- A video with sound brings its sound: dropping it on the timeline (or as the first import) also places its audio on a free audio track, matching the picture's span. Moving the picture doesn't move the sound yet (they aren't linked).

@@ -106,7 +106,7 @@ try {
 
   // Second track on top, with its own clip at the playhead (frame 0): deselect, then add media.
   await page.click('button:text-is("+ Track")');
-  const lanes = page.locator('.lane');
+  const lanes = page.locator('.trow:not(.audio):not(.auto) .lane');
   assert.equal(await lanes.count(), 2);
   // Importing goes to the bin; drag the video from the bin onto the top track at frame 0.
   await menu(app, 'addImages');

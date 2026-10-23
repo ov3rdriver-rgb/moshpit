@@ -274,6 +274,12 @@ export async function addFiles(files: Incoming[], target: AddTarget = { to: 'aut
         for (let i = n - 1; i >= 0; i--) actions.run('source.remove', { clip: samples, index: i }, key);
         for (const r of refs) actions.run('source.add', { clip: samples, source: { media: r.id } }, key);
         for (const m of store.getState().project.media.filter((x) => x.origin === 'sample')) actions.run('media.remove', { media: m.id }, key);
+        // The first video with sound plays its sound under the clip.
+        const voiced = refs.find((r) => r.video?.hasAudio);
+        if (voiced) {
+          const c = locateClip(store.getState().project, samples).clip;
+          placeSound(voiced.id, c.start, c.length, key);
+        }
         store.setState({ clipId: samples, selected: [samples] });
       } else if (target.to === 'track') {
         const pics = refs.filter((r) => !r.audio);
@@ -324,6 +330,7 @@ export function placeMedia(sources: ({ media: string } | { comp: string })[], tr
     for (const source of sources) {
       last = actions.run<string>('clip.addMedia', { track, start: at, source, insert }, k);
       const c = locateClip(store.getState().project, last).clip;
+      if ('media' in source) placeSound(source.media, c.start, c.length, k);
       at = c.start + c.length;
     }
   } catch (e) {
@@ -331,6 +338,21 @@ export function placeMedia(sources: ({ media: string } | { comp: string })[], tr
   }
   if (!key) actions.endGesture();
   if (last) store.setState({ clipId: last, selected: [last], trackId: track, tab: 'clip' });
+}
+
+/** A video with sound brings its sound along: onto the first audio track free over its span (a new one if none is). */
+function placeSound(media: string, start: number, length: number, key: string) {
+  const s = store.getState(), m = s.project.media.find((x) => x.id === media);
+  if (!m?.video?.hasAudio) return;
+  const comp = currentComp(s), end = start + length;
+  const free = comp.audio.find((t) => t.clips.every((c) => c.start + c.length <= start || c.start >= end));
+  try {
+    const track = free?.id ?? actions.run<string>('audio.addTrack', { comp: comp.id }, key);
+    actions.run('audio.addClip', { track, start, media, length }, key);
+    void prepareAudio(m);
+  } catch (e) {
+    setStatus(`The picture is placed but its sound isn't: ${errMsg(e)}`, 'err');
+  }
 }
 
 /** Add the composite of the tracks below as a source of a mosh clip. */

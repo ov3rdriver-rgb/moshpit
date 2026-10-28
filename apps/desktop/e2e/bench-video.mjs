@@ -23,7 +23,8 @@ try {
   await page.waitForFunction(() => /^Rendered/.test(document.querySelector('#status')?.textContent ?? ''));
   await menu('addImages');
   await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
-  await page.selectOption('#size', '1600'); // nearest long side to 1920 in the prototype's list
+  await page.selectOption('#size', '1920x1080');
+  await page.selectOption('#preview', '960'); // half of 1080p
   await page.waitForFunction(() => !document.querySelector('.transport .tag'), null, { timeout: 120000 });
 
   const gpu = await page.evaluate(() => {
@@ -55,10 +56,10 @@ try {
   await page.waitForTimeout(300);
   await page.selectOption('[aria-label="Add effect"]', 'rgb');
   await page.selectOption('[aria-label="Add effect"]', 'noise');
-  await playFor('1/2 preview, GPU-suitable chain', 30);
-  await page.selectOption('#proxy', '1');
-  await playFor('full preview, GPU-suitable chain', 0);
-  await page.selectOption('#proxy', '2');
+  await playFor('960px preview, GPU-suitable chain', 30);
+  await page.selectOption('#preview', '0');
+  await playFor('full 1080p preview, GPU-suitable chain', 0);
+  await page.selectOption('#preview', '960');
 
   // Temporal effects on the video: Transform then Feedback, then Datamosh bleed (memory 8).
   const clearChain = async () => {
@@ -86,13 +87,13 @@ try {
       await runCmd('effect.add', { target: clip, type: 'rgb' });
       added.push(track);
     }
-    await playFor('1/2 preview, 3 video tracks (screen blend)', 30);
+    await playFor('960px preview, 3 video tracks (screen blend)', 30);
     for (const track of added) await runCmd('track.remove', { track });
   }
 
   // The default chain (face, datamosh, JPEG, pixel sort, RGB, grain).
   await page.selectOption('#recipe', 'Classic mosh');
-  await playFor('1/2 preview, default chain', 12);
+  await playFor('960px preview, default chain', 12);
 
   // Final render: H.264 of the whole 5 s clip.
   await page.selectOption('#format', 'h264');

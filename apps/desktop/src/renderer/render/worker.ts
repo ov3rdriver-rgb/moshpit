@@ -1,5 +1,5 @@
 // Engine worker: decodes media once, renders stills off the UI thread.
-import { flatten, makeSampler, renderComp, StageCache, type FeatureData, type Frame } from '@moshpit/engine';
+import { flatten, makeSampler, renderComp, StageCache, trace, type FeatureData, type Frame } from '@moshpit/engine';
 import { offscreenRaster } from '@moshpit/engine/host-offscreen';
 import { createWebglGpu } from '@moshpit/engine/host-webgl';
 import { createMediapipeVision } from '@moshpit/engine/host-vision';
@@ -47,6 +47,7 @@ async function decode(hash: string, cap: number): Promise<Frame> {
 async function render(req: RenderRequest) {
   const t0 = performance.now(), h0 = stages.hits, m0 = stages.misses;
   const videos = new Map(Object.entries(req.videos).map(([k, v]) => [k, { width: v.width, height: v.height, data: new Uint8ClampedArray(v.data) }]));
+  trace.times = {};
   const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, raster, {
     image: (m) => decode(m.hash, req.sourceCap),
     video: (key) => videos.get(key),
@@ -64,7 +65,9 @@ async function render(req: RenderRequest) {
     // A copy: the frame may live on in the stage cache, so its buffer can't be handed over.
     data = out.data.slice().buffer;
   }
-  return { width: out.width, height: out.height, data, notes, ms: performance.now() - t0, cache: { hits: stages.hits - h0, misses: stages.misses - m0 } };
+  const times = trace.times;
+  trace.times = null;
+  return { width: out.width, height: out.height, data, notes, times, ms: performance.now() - t0, cache: { hits: stages.hits - h0, misses: stages.misses - m0 } };
 }
 
 scope.onmessage = async (e) => {

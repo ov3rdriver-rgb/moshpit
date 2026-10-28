@@ -41,6 +41,8 @@ export interface RenderOutput {
   /** RGBA pixels, or PNG bytes when requested. */
   data: ArrayBuffer;
   notes: Record<string, string>;
+  /** Milliseconds each effect instance took in this render (history re-renders included), by id. */
+  times?: Record<string, number>;
   /** Time spent rendering in the worker (not waiting in the queue). */
   ms: number;
   /** The worker's stage cache: lookups that hit and missed during this render. */

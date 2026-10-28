@@ -3,7 +3,8 @@ import { resampleRange } from '../exporter';
 import { pause, play, seek, setLoop, step, timecode } from '../player';
 import { currentComp, store, useApp } from '../store';
 
-const PROXIES = [1, 2, 4];
+/** Preview sizes: the long side in pixels (0: the comp's full size), named by their 16:9 height. */
+const PREVIEWS: [number, string][] = [[0, 'full'], [1920, '1080p'], [1280, '720p'], [960, '540p'], [640, '360p']];
 
 export function Transport() {
   const comp = useApp(currentComp);
@@ -11,7 +12,7 @@ export function Transport() {
   const frame = useApp((s) => s.frame);
   const playing = useApp((s) => s.playing);
   const dropped = useApp((s) => s.dropped);
-  const proxy = useApp((s) => s.proxy);
+  const preview = useApp((s) => s.preview);
   const loop = useApp((s) => s.loop);
   const making = useApp((s) => s.project.media.some((m) => m.video && (s.proxyProgress[m.hash] ?? 0) < 1));
   return (
@@ -30,8 +31,8 @@ export function Transport() {
         {loop && <button type="button" className="btn mini" title="Remove the loop region (play and export the whole comp)" onClick={() => setLoop('clear')}>Clear loop</button>}
         <button type="button" className="btn mini" id="resampleRange" onClick={resampleRange} title="Render the loop (or comp) into a new video source">Resample range</button>
         <label htmlFor="proxy">preview</label>
-        <select id="proxy" title="Preview resolution: lower is faster to play and scrub" value={proxy} onChange={(e) => { store.setState({ proxy: +e.target.value }); seek(store.getState().frame); }}>
-          {PROXIES.map((p) => <option key={p} value={p}>{p === 1 ? 'full' : `1/${p}`}</option>)}
+        <select id="preview" title="Preview size while playing and scrubbing (the export size is separate): smaller is faster" value={preview} onChange={(e) => { store.setState({ preview: +e.target.value }); seek(store.getState().frame); }}>
+          {PREVIEWS.map(([px, name]) => <option key={px} value={px}>{name}</option>)}
         </select>
         {making && <span className="tag">making proxy…</span>}
         {dropped > 0 && <span className="drops" id="dropped">{dropped} dropped</span>}

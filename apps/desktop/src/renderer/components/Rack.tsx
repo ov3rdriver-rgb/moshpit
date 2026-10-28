@@ -4,8 +4,8 @@ import { ControlsPanel } from './Controls';
 import { PerformPanel } from './Perform';
 import { showNodes } from './Nodes';
 import { BASE_PARAMS, compDependsOn, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
-import { Fragment, useState } from 'react';
-import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, relink, setStatus, tryRun } from '../controller';
+import { Fragment, useRef, useState } from 'react';
+import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
 import { AutoClipPanel, ModList } from './AutoPanel';
 import { MediaBin } from './MediaBin';
@@ -223,6 +223,7 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
   });
   const open = useApp((s) => s.open);
   const notes = useApp((s) => s.notes);
+  const times = useApp((s) => s.times);
   const openCard = (id: string | undefined) => id && store.setState((s) => ({ open: { ...s.open, [id]: true } }));
   return (
     <section className="panel">
@@ -257,6 +258,11 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
                 <button type="button" className="name" title={`${EFFECT_HELP[fx.type] ?? def.label} Click to show or hide its settings.`} aria-expanded={!!open[fx.id]} onClick={() => actions.toggleOpen(fx.id)}>
                   {def.label}
                   <span>{fx.on ? (notes[fx.id] ?? '') : 'off'}</span>
+                  {fx.on && times[fx.id] !== undefined && (
+                    <em className={times[fx.id] >= 25 ? 'slow' : ''} title="How long this effect took in the last frame (over 25 ms is too slow for 30 fps on its own)">
+                      {Math.round(times[fx.id])} ms
+                    </em>
+                  )}
                 </button>
                 {ib('↑', 'Move up', () => tryRun('effect.move', { effect: fx.id, delta: -1 }), i === 0)}
                 {ib('↓', 'Move down', () => tryRun('effect.move', { effect: fx.id, delta: 1 }), i === chain.length - 1)}
@@ -420,6 +426,36 @@ function GraphExtras({ owner }: { owner: string }) {
   );
 }
 
+/** A rack tab that also opens when a drag hovers over it for a moment, so bin items can be dragged onto the Clip tab. */
+function DragTab({ tab, current }: { tab: 'bin' | 'clip' | 'comp'; current: string }) {
+  const [over, setOver] = useState(false);
+  const timer = useRef(0);
+  const title = tab === 'bin' ? 'Media bin: everything imported' : tab === 'clip' ? 'The selected clip: sources, base mix and chain (drag bin items here to add them as sources)' : 'Comp settings and the final chain';
+  return (
+    <button
+      type="button" title={title} role="tab" aria-selected={current === tab} className={(current === tab ? 'on' : '') + (over ? ' dragover' : '')}
+      onClick={() => store.setState({ tab })}
+      onDragEnter={(e) => {
+        if (!e.dataTransfer.types.includes(BIN_MIME)) return;
+        setOver(true);
+        clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => store.setState({ tab }), 250);
+      }}
+      onDragOver={(e) => e.dataTransfer.types.includes(BIN_MIME) && e.preventDefault()}
+      onDragLeave={() => {
+        setOver(false);
+        clearTimeout(timer.current);
+      }}
+      onDrop={() => {
+        setOver(false);
+        clearTimeout(timer.current);
+      }}
+    >
+      {tab === 'bin' ? 'Media' : tab === 'clip' ? 'Clip' : 'Comp'}
+    </button>
+  );
+}
+
 export function Rack() {
   const tab = useApp((s) => s.tab);
   const autoClip = useApp((s) => (s.autoClipId ? currentComp(s).automation.flatMap((t) => t.clips).find((c) => c.id === s.autoClipId) : undefined));
@@ -427,12 +463,23 @@ export function Rack() {
   const compId = useApp((s) => currentComp(s).id);
   const finalGraph = useApp((s) => !!currentComp(s).finalGraph);
   return (
-    <div className="rack">
+    <div
+      className="rack"
+      // A bin item dragged onto the Clip tab becomes a source of the selected clip.
+      onDragOver={(e) => {
+        if (tab === 'clip' && clip && e.dataTransfer.types.includes(BIN_MIME)) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const bin = e.dataTransfer.getData(BIN_MIME);
+        if (!bin || tab !== 'clip' || !clip) return;
+        e.preventDefault();
+        e.stopPropagation();
+        addSourceToClip(clip.id, JSON.parse(bin));
+      }}
+    >
       <div className="tabs" role="tablist">
         {(['bin', 'clip', 'comp'] as const).map((t) => (
-          <button key={t} type="button" title={t === 'bin' ? 'Media bin: everything imported' : t === 'clip' ? 'The selected clip: sources, base mix and chain' : 'Comp settings and the final chain'} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => store.setState({ tab: t })}>
-            {t === 'bin' ? 'Media' : t === 'clip' ? 'Clip' : 'Comp'}
-          </button>
+          <DragTab key={t} tab={t} current={tab} />
         ))}
       </div>
       {tab === 'bin' && <MediaBin />}

@@ -23,7 +23,7 @@ const HISTORY_LIMIT = 200;
 
 const VIEW_KEY = 'moshpit.view';
 /** Remembered layout sizes, if any. */
-const VIEW: { panelH?: number; trackH?: Record<string, number>; rowH?: number } = (() => {
+const VIEW: { panelH?: number; trackH?: Record<string, number>; rowH?: number; preview?: number } = (() => {
   try {
     return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
   } catch {
@@ -94,8 +94,10 @@ export interface AppState {
   playing: boolean;
   /** Loop region in frames (inclusive start, exclusive end); null loops the whole comp. */
   loop: { in: number; out: number } | null;
-  /** Preview resolution divisor: 1, 2 or 4. */
-  proxy: number;
+  /** Video preview: the long side in pixels, or 0 for the comp's full size. Independent of the export size. */
+  preview: number;
+  /** Milliseconds per effect instance in the last render (by id). */
+  times: Record<string, number>;
   dropped: number;
   exportFormat: ExportFormatId;
   jobs: ExportJob[];
@@ -165,7 +167,8 @@ export const createAppStore = (project = newProject()) =>
     status: { text: 'Ready', kind: '' },
     dims: '',
     variations: false,
-    proxy: 2,
+    preview: VIEW.preview ?? 960,
+    times: {},
     dropped: 0,
     exportFormat: 'png',
     jobs: [],
@@ -293,9 +296,9 @@ export const store = createAppStore();
 
 // Layout sizes are per-viewer conveniences: remembered in localStorage (which may be unavailable).
 store.subscribe((s, prev) => {
-  if (s.panelH === prev.panelH && s.trackH === prev.trackH && s.rowH === prev.rowH) return;
+  if (s.panelH === prev.panelH && s.trackH === prev.trackH && s.rowH === prev.rowH && s.preview === prev.preview) return;
   try {
-    localStorage.setItem(VIEW_KEY, JSON.stringify({ panelH: s.panelH, trackH: s.trackH, rowH: s.rowH }));
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ panelH: s.panelH, trackH: s.trackH, rowH: s.rowH, preview: s.preview }));
   } catch {
     /* not remembered this time */
   }

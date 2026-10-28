@@ -47,7 +47,7 @@ export class VideoFeed {
   private next = 0;
   private ended = false;
   private started = false;
-  /** The last few frames handed out, so a repeated request doesn't wait on a stream that has moved past it. */
+  /** The last `keep` frames handed out: temporal effects ask for them again (frames back from the current one). */
   private recent = new Map<number, Uint8Array>();
   private closed = false;
   private generation = 0;
@@ -56,6 +56,7 @@ export class VideoFeed {
     private n: { media: MediaItem; fps: number; width: number; height: number },
     private useProxy: boolean,
     private ahead = 48,
+    private keep = 4,
   ) {}
 
   private async restart(at: number) {
@@ -129,7 +130,7 @@ export class VideoFeed {
       }
     this.from = Math.max(this.from, index);
     this.recent.set(index, data);
-    if (this.recent.size > 4) this.recent.delete(this.recent.keys().next().value!);
+    while (this.recent.size > this.keep) this.recent.delete(this.recent.keys().next().value!);
     return data;
   }
 
@@ -161,7 +162,8 @@ export class VideoFeed {
  */
 export class FeedSet {
   private feeds = new Map<string, VideoFeed[]>();
-  constructor(private preview: boolean, private ahead = 48) {}
+  /** `keep`: frames each stream remembers after handing them out (one more than temporal effects read back). */
+  constructor(private preview: boolean, private ahead = 48, private keep = 4) {}
 
   get(n: VideoNeed): Promise<Uint8Array> {
     const key = `${n.media.id}:${n.media.hash}:${n.width}x${n.height}@${n.fps}`;
@@ -170,7 +172,7 @@ export class FeedSet {
     let f = list.find((x) => x.serves(n.index));
     if (!f) {
       if (list.length >= 4) list.shift()!.close();
-      list.push((f = new VideoFeed(n, this.preview && proxyOk(n), this.ahead)));
+      list.push((f = new VideoFeed(n, this.preview && proxyOk(n), this.ahead, this.keep)));
     }
     return f.get(n.index);
   }

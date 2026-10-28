@@ -32,7 +32,7 @@ export async function reportBug() {
       name: 'state.json',
       text: JSON.stringify({
         projectPath: s.projectPath, comp: comp.id, frame: s.frame, playing: s.playing, clip: s.clipId, tab: s.tab, status: s.status,
-        proxy: s.proxy, jobs: s.jobs, live: s.liveStatus, performing: s.performing, undo: s.past.length, notes: s.notes,
+        preview: s.preview, jobs: s.jobs, live: s.liveStatus, performing: s.performing, undo: s.past.length, notes: s.notes,
       }, null, 2),
     },
     { name: 'errors.log', text: recent.join('\n') || '(no errors or warnings this session)' },

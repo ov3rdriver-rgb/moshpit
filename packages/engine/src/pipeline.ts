@@ -65,6 +65,14 @@ export interface ChainCache {
 /** Where temporal effects get earlier frames: the input of chain step `index`, `n` frames back. */
 export type ChainHistory = (index: number, n: number) => Promise<Frame | null>;
 
+/**
+ * A timing trace: while `times` is set, runChain adds each step's milliseconds to it (by effect instance id).
+ * A host sets it around one render (a worker renders one job at a time) and shows the numbers in its UI.
+ */
+export const trace: { times: Record<string, number> | null } = { times: null };
+/** A clock for the trace: performance.now() where there is one (workers, Node), else Date.now(). */
+const now = () => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
+
 /** Run an effect chain over a frame. `frame` is the frame index seed modes count from. */
 export async function runChain(
   img: Frame, chain: EffectInstance[], seed: number, frame: number, sources: Source[], raster: Raster, notes: Record<string, string>,
@@ -116,6 +124,10 @@ export async function runChain(
       note: (m: string) => { notes[fx.id] = m; },
     };
     const params = resolveParams(def.params, fx.params);
+    const t0 = trace.times ? now() : 0;
+    const timed = () => {
+      if (trace.times) trace.times[fx.id] = (trace.times[fx.id] ?? 0) + now() - t0;
+    };
     // GPU effects run back to back on the GPU; the image only comes back for a CPU effect or the end.
     if (gpu && def.gpu && !def.temporal) {
       if (!tex) tex = gpu.upload(img);
@@ -128,11 +140,13 @@ export async function runChain(
         settle();
         cache.cache.set(keys[i], { img, note: notes[fx.id] }, img.data.length);
       }
+      timed();
       continue;
     }
     settle();
     img = await def.run(cloneFrame(img), params, ctx);
     if (cache) cache.cache.set(keys[i], { img, note: notes[fx.id] }, img.data.length);
+    timed();
   }
   settle();
   return img;

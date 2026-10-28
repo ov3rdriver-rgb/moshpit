@@ -159,7 +159,7 @@ export class RenderPool {
     slot.job = null;
     if (job && job.id === m.id) {
       if (m.t === 'done')
-        job.resolve({ width: m.width, height: m.height, data: m.data, notes: m.notes, ms: m.ms, cache: m.cache });
+        job.resolve({ width: m.width, height: m.height, data: m.data, notes: m.notes, times: m.times, ms: m.ms, cache: m.cache });
       else job.reject(new Error(m.message));
     }
     this.pump();

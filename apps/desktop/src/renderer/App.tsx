@@ -5,8 +5,8 @@ import { Guide } from './components/Guide';
 import { recipeKey } from './perform';
 import { startLive } from './live';
 import { InfoView } from './components/InfoView';
-import { RECIPES } from '@moshpit/engine';
-import { useEffect } from 'react';
+import { RECIPES, compSize } from '@moshpit/engine';
+import { useEffect, useState } from 'react';
 import type { MenuCommand } from '../shared/api';
 import { ParamMenu } from './components/AutoPanel';
 import { ClipMenu } from './components/ClipMenu';
@@ -35,12 +35,24 @@ import { EXPORT_FORMATS, queueExport } from './exporter';
 import { seek, setLoop, shuttle, step, togglePlay } from './player';
 import { actions, currentComp, store, useApp, type ExportFormatId } from './store';
 
-const ASPECTS = ['first image', '1:1', '4:5', '16:9', '9:16'];
 /** Which chain card each recipe opens, matching the prototype. */
 const RECIPE_OPEN: Record<string, number> = {
   'Mosaic drip portrait': 1, 'Body-part collage': 1, 'Landmark mesh': 2, 'Blob tracker': 2, 'Colour blob tracker': 0, 'Classic mosh': 1,
 };
-const LONG_SIDES = [512, 768, 1024, 1600, 2048];
+/** Output sizes: social, video and print (the long side sets how big effects draw). */
+const SIZE_PRESETS: [string, number, number][] = [
+  ['1080 × 1080 · square', 1080, 1080],
+  ['1080 × 1350 · 4:5 portrait', 1080, 1350],
+  ['1080 × 1920 · 9:16 story', 1080, 1920],
+  ['1280 × 720 · 720p', 1280, 720],
+  ['1920 × 1080 · 1080p', 1920, 1080],
+  ['3840 × 2160 · 4K', 3840, 2160],
+  ['3600 × 3600 · 12″ sleeve, 300 dpi', 3600, 3600],
+  ['2480 × 3508 · A4, 300 dpi', 2480, 3508],
+  ['3508 × 4961 · A3, 300 dpi', 3508, 4961],
+  ['3600 × 5400 · 24 × 36″ poster, 150 dpi', 3600, 5400],
+];
+const MAX_SIDE = 8192;
 const EXPORT_SIZES = [0, 2048, 4096, 6144, MAX_EXPORT];
 
 const isTextField = (t: EventTarget | null) =>
@@ -130,14 +142,7 @@ function TopBar() {
           Reseed
         </button>
       </div>
-      <div className="ctl">
-        <label htmlFor="aspect">frame</label>
-        <select id="aspect" title="Frame shape: the first source's shape, or a fixed ratio" value={comp.aspect} onChange={(e) => set({ aspect: e.target.value })}>
-          {ASPECTS.map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </select>
-      </div>
+      <SizeControl />
       <div className="ctl">
         <label htmlFor="recipe">recipe</label>
         <select
@@ -166,16 +171,6 @@ function TopBar() {
         <select id="bg" title="Background behind transparent areas (transparent keeps alpha in exports)" value={comp.background} onChange={(e) => set({ background: e.target.value })}>
           {['transparent', 'white', 'black'].map((b) => (
             <option key={b}>{b}</option>
-          ))}
-        </select>
-      </div>
-      <div className="ctl">
-        <label htmlFor="size">long side</label>
-        <select id="size" title="Render size: pixels on the long side (sizes in effects scale with it)" value={comp.longSide} onChange={(e) => set({ longSide: +e.target.value })}>
-          {LONG_SIDES.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
           ))}
         </select>
       </div>
@@ -232,6 +227,72 @@ function TopBar() {
           Export
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The comp's output size: a preset, "match first source", or any width × height (locked to the current shape
+ * unless you unlock it). The preview size (transport bar) is separate, so a big export never slows playback.
+ */
+function SizeControl() {
+  const comp = useApp(currentComp);
+  // Selected as a string: a selector must not return a fresh array on every read.
+  const [w, h] = useApp((s) => compSize(s.project, currentComp(s)).join('x')).split('x').map(Number);
+  const [lock, setLock] = useState(true);
+  const first = comp.aspect === 'first image';
+  const preset = SIZE_PRESETS.find(([, pw, ph]) => !first && pw === w && ph === h);
+  const value = first ? 'first' : preset ? `${preset[1]}x${preset[2]}` : 'custom';
+  const set = (patch: Record<string, unknown>) => tryRun('comp.set', { comp: comp.id, ...patch });
+  const clampSide = (v: number) => Math.max(8, Math.min(MAX_SIDE, Math.round(v) || 8));
+  /** One side typed: scale the other with it (locked), or take it as is. */
+  const typed = (side: 'w' | 'h', raw: number) => {
+    const v = clampSide(raw);
+    if (lock) {
+      // Keep the shape: the long side follows the typed side in proportion (the first-source shape stays as such).
+      const longSide = clampSide(side === 'w' ? (v * comp.longSide) / w : (v * comp.longSide) / h);
+      if (longSide !== comp.longSide) set({ longSide });
+      return;
+    }
+    const nw = side === 'w' ? v : w, nh = side === 'h' ? v : h;
+    set({ longSide: Math.max(nw, nh), aspect: `${nw}:${nh}` });
+  };
+  const sideInput = (side: 'w' | 'h', px: number) => (
+    <input
+      id={side === 'w' ? 'sizeW' : 'sizeH'} type="number" min={8} max={MAX_SIDE} key={`${side}${px}`} defaultValue={px} aria-label={side === 'w' ? 'Width' : 'Height'}
+      title={`${side === 'w' ? 'Width' : 'Height'} in pixels (8 to ${MAX_SIDE})`}
+      onBlur={(e) => (clampSide(+e.target.value) !== px ? typed(side, +e.target.value) : (e.target.value = String(px)))}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+  return (
+    <div className="ctl sizebox">
+      <label htmlFor="size">size</label>
+      <select
+        id="size" title="Output size: a preset, the first source's shape, or type any width and height" value={value}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === 'first') set({ aspect: 'first image' });
+          else if (v !== 'custom') {
+            const [pw, ph] = v.split('x').map(Number);
+            set({ longSide: Math.max(pw, ph), aspect: `${pw}:${ph}` });
+          }
+        }}
+      >
+        <option value="first">match first source</option>
+        {SIZE_PRESETS.map(([label, pw, ph]) => <option key={label} value={`${pw}x${ph}`}>{label}</option>)}
+        <option value="custom">custom</option>
+      </select>
+      {sideInput('w', w)}
+      <span className="aux">×</span>
+      {sideInput('h', h)}
+      <button
+        type="button" className={'btn mini lock' + (lock ? ' on' : '')} aria-pressed={lock}
+        title={lock ? 'Shape locked: typing one side scales the other. Click to set width and height separately' : 'Shape free: width and height are set separately. Click to lock the shape'}
+        onClick={() => setLock(!lock)}
+      >
+        {lock ? '🔗' : '⛓️‍💥'}
+      </button>
     </div>
   );
 }

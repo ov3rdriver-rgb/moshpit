@@ -63,7 +63,8 @@ export type MenuCommand =
   | 'resample'
   | 'reseed'
   | 'reportBug'
-  | 'guide';
+  | 'guide'
+  | 'tour';
 
 /** A command-line job (main/cli.ts), run by the hidden window. */
 export type CliJob =

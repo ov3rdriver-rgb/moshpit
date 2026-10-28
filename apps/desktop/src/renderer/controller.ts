@@ -1,7 +1,5 @@
 // Glue between the store, the render pool and the main process: rendering, media, files, presets.
-import {
-  compSize as engineCompSize, exportPresetV1, framesNeeded, type Comp, type MediaItem, type Still, type VideoNeed,
-} from '@moshpit/engine';
+import { compSize as engineCompSize, exportPresetV1, framesNeeded, type Comp, type MediaItem, type Still, type VideoNeed, graphHistory, historyNeeded } from '@moshpit/engine';
 import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
 import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
@@ -126,8 +124,18 @@ export function scheduleRender(delay = 60) {
   timer = window.setTimeout(renderPreview, delay);
 }
 
-/** Preview long side: video-length comps preview at the proxy resolution, stills at full size (as in M1). */
-export const previewLong = (comp: Comp) => (comp.frames > 1 ? Math.round(comp.longSide / store.getState().proxy) : comp.longSide);
+/** How far back a comp's temporal effects read, at most (0: none). Playback and exports size their buffers by it. */
+export const historyDepth = (c: Comp) =>
+  Math.max(
+    c.finalGraph ? graphHistory(c.finalGraph, historyNeeded) : historyNeeded(c.finalChain),
+    ...c.tracks.flatMap((t) => t.clips.map((k) => (k.graph ? graphHistory(k.graph, historyNeeded) : historyNeeded(k.chain)))),
+  );
+
+/** Preview long side: video-length comps preview at the preview size (a cap, so the export size never slows playback); stills at full size. */
+export const previewLong = (comp: Comp) => {
+  const cap = store.getState().preview;
+  return comp.frames > 1 && cap > 0 ? Math.min(comp.longSide, cap) : comp.longSide;
+};
 
 /** Previews run one at a time: decodes start ffmpeg, so overlapping them during a scrub would pile up processes. */
 let previewBusy = false;
@@ -170,6 +178,7 @@ async function renderPreviewOnce() {
     draw(o, long / full);
     store.setState({
       notes: o.notes,
+      times: o.times ?? {},
       dims: `${o.width}×${o.height}px · seed ${comp.seed}${long !== comp.longSide ? ` · preview 1/${Math.round(comp.longSide / long)}` : ''}`,
     });
     setStatus(`Rendered in ${Math.round(o.ms)} ms`);
@@ -353,6 +362,21 @@ function placeSound(media: string, picture: string, start: number, length: numbe
     void prepareAudio(m);
   } catch (e) {
     setStatus(`The picture is placed but its sound isn't: ${errMsg(e)}`, 'err');
+  }
+}
+
+/** Add a bin item (media or comp) as a source of a clip; a plain media clip becomes a mosh clip to take it. */
+export function addSourceToClip(clip: string, source: { media: string } | { comp: string }) {
+  const key = `addsrc:${Date.now()}`;
+  try {
+    const c = locateClip(store.getState().project, clip).clip;
+    if (c.kind !== 'mosh') actions.run('clip.convert', { clip }, key);
+    actions.run('source.add', { clip, source }, key);
+    actions.endGesture();
+    store.setState({ tab: 'clip', clipId: clip, selected: [clip] });
+    setStatus('Added as a source of the selected clip');
+  } catch (e) {
+    setStatus(errMsg(e), 'err');
   }
 }
 

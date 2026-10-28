@@ -1,7 +1,7 @@
 // The media bin: every imported media item and comp, ready to drag onto the timeline.
 import { compDependsOn } from '@moshpit/engine';
 import { useState } from 'react';
-import { addBrowserFiles, addImagesDialog, placeMedia, relink, setStatus } from '../controller';
+import { addBrowserFiles, addImagesDialog, addSourceToClip, placeMedia, relink, setStatus, targetClip } from '../controller';
 import { isAvailable, mediaUrl } from '../media';
 import { BIN_MIME } from '../names';
 import { currentComp, store, useApp } from '../store';
@@ -31,7 +31,7 @@ export function MediaBin() {
   const comps = project.comps.filter((c) => c.id !== compId);
   return (
     <section className="panel bin">
-      <div className="ph"><h2>Media bin</h2><span className="aux">pictures onto tracks, sound onto audio tracks</span></div>
+      <div className="ph"><h2>Media bin</h2><span className="aux">drag onto a track, or onto the Clip tab to add as a source</span></div>
       <button
         type="button" className={'drop' + (over ? ' over' : '')} title="Import images, video and audio into the bin" onClick={() => addImagesDialog({ to: 'bin' })}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}
@@ -46,7 +46,7 @@ export function MediaBin() {
           return (
             <div
               key={m.id} className={'bitem' + (ok ? '' : ' missing') + (sel === m.id ? ' sel' : '')} data-media={m.id} draggable={ok}
-              title={`${m.name} · click to select for F9–F12 edits, double-click to place at the playhead, or drag onto a track`}
+              title={`${m.name} · drag onto a track, or onto the Clip tab to add it as a source of the selected clip; double-click places it at the playhead; click selects it for F9–F12 edits`}
               onClick={() => store.setState({ binSel: { media: m.id } })}
               onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ media: m.id })); e.dataTransfer.effectAllowed = 'copy'; }}
               onDoubleClick={() => ok && placeAtPlayhead({ media: m.id })}
@@ -66,6 +66,19 @@ export function MediaBin() {
                 </span>
               </div>
               {!ok && <button type="button" className="btn mini" title="This file wasn't found: choose where it is now" onClick={() => relink(m)}>Relink</button>}
+              {ok && (
+                <button
+                  type="button" className="btn mini toclip" title="Add as a source of the selected clip (or drag it onto the Clip tab)"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const clip = targetClip();
+                    if (clip) addSourceToClip(clip, { media: m.id });
+                    else setStatus('Select a clip on the timeline first.', 'err');
+                  }}
+                >
+                  → clip
+                </button>
+              )}
             </div>
           );
         })}

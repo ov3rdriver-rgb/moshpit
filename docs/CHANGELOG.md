@@ -235,3 +235,15 @@ Curve automation clips are edited in place on the timeline, Ableton/FL style; th
 ## 0.2.0-beta.1: first tester build (2026-10-23)
 
 Help ? Walkthrough: an optional step-by-step tour that points at the real controls and ticks steps off as you do them, offered once on first launch (never in tests or CLI runs). docs/TESTERS.md is the tester note (install, SmartScreen, what to try, bug reports, known limits); `pnpm dist` builds the installers it refers to.
+
+## Speed and feel (2026-10-28)
+
+Fixes for the first round of hands-on feedback: slow video playback, an app that selected its own text, no way to get a bin item into a clip, a length only in frames, and no way to set a real resolution.
+
+- **Preview size is its own setting** (transport bar: full, 1080p, 720p, 540p, 360p; default 540p). It used to be half the export size, so picking a big export quietly made playback four times heavier. Stills still preview at full size.
+- **Output size** (top bar) replaces "frame" and "long side": presets for social, video and print (square, 4:5, 9:16, 720p, 1080p, 4K, 12″ sleeve, A4, A3, 24 × 36″ poster), "match first source", or any width × height up to 8192, with a shape lock.
+- **Temporal effects play 2–3× faster.** Runs of frames pinned to a worker are now sized to the history the effects read (8–24 frames instead of 4), and video streams remember the frames those effects ask for again (they remembered 4, so every temporal frame restarted its ffmpeg stream). Exports pin runs the same way.
+- **Each effect shows its milliseconds** in the rack (orange over 25 ms), so you can see what's slow.
+- **Length in seconds** next to frames. **No text selection or I-beam** anywhere but fields. **Bin → clip:** drag a bin item onto the Clip tab (the tab opens under the drag), or press its "→ clip" button; a plain media clip becomes a mosh clip to take it.
+- Bench (`pnpm bench:video`, RTX 3060 laptop, 1080p comp, 960px preview): GPU chain 30 fps (10 ms a frame); 3 video tracks 30 fps; default chain 26–29 fps (124–162 ms a frame across workers; it's CPU-bound); Feedback 3 → 5–9 fps and Datamosh bleed 7.6 → 9–11 fps (they replay their whole window every frame by design: 105–150 ms); full 1080p preview of the GPU chain 22 fps (readback-bound). Final 1080p export of the default chain 3.2–3.6× real time (over the 2× budget; CPU effects). See BACKLOG for the follow-ups.
+- Fixed: `pnpm typecheck` had been failing silently (engine `performance`, desktop `'tour'` menu id); both fixed.

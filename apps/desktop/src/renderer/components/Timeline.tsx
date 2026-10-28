@@ -467,12 +467,19 @@ function CompBar() {
           {[12, 15, 24, 25, 30, 48, 50, 60].map((f) => <option key={f}>{f}</option>)}
           {![12, 15, 24, 25, 30, 48, 50, 60].includes(comp.fps) && <option value={comp.fps}>{comp.fps.toFixed(3)}</option>}
         </select>
-        <label htmlFor="frames">frames</label>
+        <label htmlFor="frames">length</label>
         <input
           id="frames" type="number" title="Comp length in frames (1 is a still)" min={1} max={100000} key={comp.frames} defaultValue={comp.frames}
           onBlur={(e) => { const v = Math.max(1, Math.min(100000, Math.floor(+e.target.value) || 1)); if (v !== comp.frames) tryRun('comp.set', { comp: comp.id, frames: v }); }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         />
+        <span className="aux">f</span>
+        <input
+          id="seconds" type="number" title="Comp length in seconds (rounded to whole frames)" min={0} max={100000} step={0.1} key={`${comp.frames}/${comp.fps}`} defaultValue={+(comp.frames / comp.fps).toFixed(2)}
+          onBlur={(e) => { const v = Math.max(1, Math.min(100000, Math.round((+e.target.value || 0) * comp.fps) || 1)); if (v !== comp.frames) tryRun('comp.set', { comp: comp.id, frames: v }); else e.target.value = String(+(comp.frames / comp.fps).toFixed(2)); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        />
+        <span className="aux">s</span>
       </div>
       <TempoControls />
       <div className="ctl tools" role="radiogroup" aria-label="Timeline tool">

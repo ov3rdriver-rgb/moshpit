@@ -1,14 +1,11 @@
 // Playback: renders frames ahead across the worker pool and shows each at its time, dropping late ones.
-import { buildRequest, draw, pool, previewFrames, previewLong, scheduleRender, setStatus, tryRun } from './controller';
+import { buildRequest, draw, historyDepth, pool, previewFrames, previewLong, scheduleRender, setStatus, tryRun } from './controller';
 import type { RenderOutput } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
 import { currentComp, store, type AppState } from './store';
-import { graphHistory, historyNeeded, type Comp } from '@moshpit/engine';
 
-const hasTemporal = (c: Comp) =>
-  (c.finalGraph ? graphHistory(c.finalGraph, historyNeeded) : historyNeeded(c.finalChain)) > 0 ||
-  c.tracks.some((t) => t.clips.some((k) => (k.graph ? graphHistory(k.graph, historyNeeded) : historyNeeded(k.chain)) > 0));
+
 import { FeedSet } from './video';
 
 let raf = 0;
@@ -23,9 +20,15 @@ let epoch = 0;
 let due = 0;
 /** Playback rate: 1 is normal; L doubles it, J plays backwards (negative). */
 let speed = 1;
-/** Whether the playing comp has temporal effects (frames then stick to workers in chunks of CHUNK). */
+/**
+ * Temporal effects: runs of `chunk` frames stick to one worker, whose stage cache then holds their history. A run
+ * starts by re-rendering the frames before it (as many as the effects read back), so runs are made a few times
+ * longer than that: with Feedback reading 8 frames back, a run of 4 cost 3 renders a frame; a run of 16 costs 1.5.
+ */
 let temporal = false;
-const CHUNK = 4;
+let chunk = 4;
+/** Frames rendered ahead of the playhead: enough to keep every worker on its own run, within a memory cap. */
+const AHEAD_MAX = 48;
 /** Playback counters, for the debug hook. */
 /** Playback counters. renderMs is queue + render time per frame; workMs the workers' own render time. */
 export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0, workMs: 0, cacheHits: 0, cacheMisses: 0 };
@@ -54,7 +57,7 @@ function request(frame: number) {
       t1 = performance.now();
       stats.decodeMs += t1 - t0;
       // Temporal chains: runs of CHUNK frames go to one worker, so its stage cache holds their history.
-      return pool.render(req, 'play', frame, temporal ? Math.floor(frame / CHUNK) : undefined);
+      return pool.render(req, 'play', frame, temporal ? Math.floor(frame / chunk) : undefined);
     })
     .then(
       (o) => {
@@ -97,7 +100,7 @@ function tick(now: number) {
   // Frames already due but not started are too late to show: drop them so the queue never backs up.
   pool.cancel('play', (tag) => tag !== undefined && (back ? tag > target : tag < target));
   // Keep the pool busy with the next frames in the playing direction.
-  const ahead = temporal ? pool.size * CHUNK + 2 : pool.size + 2;
+  const ahead = temporal ? Math.min(AHEAD_MAX, pool.size * chunk) + 2 : pool.size + 2;
   for (let i = 0; i < ahead; i++) {
     const f = target + (back ? -i : i);
     if (f >= r.in && f < r.out && !renders.has(f)) request(f);
@@ -110,8 +113,10 @@ function tick(now: number) {
     if (due && (best === null || (back ? f < best : f > best))) best = f;
   }
   if (best !== null) {
-    draw(renders.get(best)!.done!);
-    store.setState({ frame: best, dropped: s.dropped + Math.max(0, Math.abs(best - shown) - 1) });
+    const out = renders.get(best)!.done!;
+    draw(out);
+    // Per-effect times for the rack, now and then (every frame would re-render the rack at the frame rate).
+    store.setState({ frame: best, dropped: s.dropped + Math.max(0, Math.abs(best - shown) - 1), ...(best % 10 === 0 && out.times ? { times: out.times } : {}) });
     shown = best;
   }
   for (const f of renders.keys()) if (back ? f > Math.max(shown, target) : f < Math.min(shown, target)) renders.delete(f);
@@ -150,7 +155,9 @@ export function play(rate = 1) {
   }
   const r = playRange(s);
   speed = rate;
-  temporal = hasTemporal(currentComp(s));
+  const depth = historyDepth(currentComp(s));
+  temporal = depth > 0;
+  chunk = Math.max(8, Math.min(24, depth * 2));
   f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
   shown = rate < 0 ? f0 + 1 : f0 - 1;
@@ -158,7 +165,7 @@ export function play(rate = 1) {
   renders.clear();
   epoch++;
   pool.cancel('play');
-  feeds = new FeedSet(true);
+  feeds = new FeedSet(true, 48, depth + 1);
   store.setState({ playing: true, dropped: 0, frame: f0 });
   setStatus(rate === 1 ? 'Playing' : `Playing ${rate > 0 ? '' : 'backwards '}${Math.abs(rate)}×`);
   const comp = currentComp(s);

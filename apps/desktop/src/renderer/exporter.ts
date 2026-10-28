@@ -4,7 +4,7 @@ import type { Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
 import { audibleClips, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
-import { buildRequest, compSize, errMsg, exportPng, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
+import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
 import { registerVideo } from './media';
 import { playRange } from './player';
 import { actions, currentComp, store, type ExportFormatId, type ExportJob } from './store';
@@ -144,8 +144,11 @@ async function pump() {
 async function run(t: Task) {
   const { job, project } = t, id = job.id, comp = project.comps.find((c) => c.id === t.compId)!;
   const [W, H] = compSize(project, comp, t.long);
-  // Exports read the original files at full size, never the proxy.
-  const feeds = new FeedSet(false, 24);
+  // Exports read the original files at full size, never the proxy. Temporal effects read `depth` frames back: the
+  // streams remember that many, and runs of `chunk` frames stick to one worker so its cache holds their history.
+  const depth = historyDepth(comp), chunk = Math.max(8, Math.min(24, depth * 2));
+  const ahead = depth ? Math.min(48, pool.size * chunk) : pool.size + 1;
+  const feeds = new FeedSet(false, 24, depth + 1);
   // The soundtrack: the comp's audio tracks mixed (default), the first video's own sound, or none.
   const audioSrc = comp.tracks
     .flatMap((tr) => tr.clips.filter((c) => t.range.in >= c.start && t.range.in < c.start + c.length).map((c) => ({ c, tr })))
@@ -163,15 +166,20 @@ async function run(t: Task) {
   update(id, { state: 'running', startedAt: Date.now() });
   try {
     await window.moshpit.exportStart(id, opts);
-    // Render up to one frame per worker ahead, and write strictly in order.
+    // Render ahead across the workers, and write strictly in order.
     const inflight = new Map<number, Promise<ArrayBuffer>>();
     const want = (f: number) => {
       if (f < t.range.out && !inflight.has(f))
-        inflight.set(f, buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n)).then((r) => pool.render(r, 'batch')).then((o) => o.data));
+        inflight.set(
+          f,
+          buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n))
+            .then((r) => pool.render(r, 'batch', undefined, depth ? Math.floor(f / chunk) : undefined))
+            .then((o) => o.data),
+        );
     };
     for (let f = t.range.in; f < t.range.out; f++) {
       if (t.cancelled) throw new Error('cancelled');
-      for (let a = f; a < f + pool.size + 1; a++) want(a);
+      for (let a = f; a < f + ahead; a++) want(a);
       const data = await inflight.get(f)!;
       inflight.delete(f);
       await window.moshpit.exportFrame(id, new Uint8Array(data));

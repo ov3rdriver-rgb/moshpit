@@ -24,6 +24,25 @@ body {
   font-family: var(--body);
   font-size: 14px;
   line-height: 1.4;
+  /* An app, not a web page: nothing selects or shows a text cursor unless it's a field. */
+  user-select: none;
+  cursor: default;
+}
+input,
+textarea,
+[contenteditable='true'],
+.selectable {
+  user-select: text;
+  cursor: auto;
+}
+input[type='range'],
+input[type='checkbox'],
+input[type='radio'] {
+  cursor: default;
+}
+img,
+canvas {
+  -webkit-user-drag: none;
 }
 * {
   box-sizing: border-box;
@@ -881,3 +900,12 @@ body {
 .tour .tour-check.ok{color:#7dffa8}
 .tour .btn.primary{border-color:#ffd36b;color:#ffd36b}
 .tour-ring{position:fixed;z-index:59;border:2px solid #ffd36b;border-radius:6px;pointer-events:none;box-shadow:0 0 0 4px #ffd36b33;transition:all .15s}
+.fx header .name em{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--muted);margin-left:6px}
+.fx header .name em.slow{color:var(--warn)}
+.tabs button.dragover{border-color:var(--cy);background:#13202a}
+.bitem .toclip{flex:none;opacity:0;font-size:11px;padding:2px 6px}
+.bitem:hover .toclip{opacity:1}
+.sizebox{display:flex;align-items:center;gap:4px}
+.sizebox input{width:62px}
+.sizebox .lock{padding:2px 6px;font-size:12px}
+.sizebox .lock.on{color:var(--cy);border-color:var(--cy)}

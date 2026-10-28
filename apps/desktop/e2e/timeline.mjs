@@ -84,15 +84,23 @@ try {
   await row.locator('.rowgrip').dblclick();
   assert.ok(Math.abs((await row.boundingBox()).height - r0) < 2, 'double-click resets the track');
   await page.locator('.splitter').dblclick();
-  // Let the layout settle (the monitor resizes) before aiming at its centre.
+  // Let the layout settle (the monitor resizes, then re-renders at the preview size) before aiming at its centre.
   await page.waitForTimeout(300);
+  await rendered(page);
+  await page.waitForTimeout(100);
 
+  // A small preview, so zooming in has a sharper render to show (the comp is 1024 px).
+  await page.selectOption('#preview', '640');
+  await rendered(page);
+  await page.waitForTimeout(100);
   // Monitor view: wheel zooms, middle-drag pans, the badge resets.
+  // Aim at a whole pixel: the mouse lands on one, and the zoom keeps the point under it fixed.
   const mb = await page.locator('.mon').boundingBox();
-  await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+  const cx = Math.round(mb.x + mb.width / 2), cy = Math.round(mb.y + mb.height / 2);
+  await page.mouse.move(cx, cy);
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
   await page.mouse.down({ button: 'middle' });
-  await page.mouse.move(mb.x + mb.width / 2 + 50, mb.y + mb.height / 2 + 20, { steps: 4 });
+  await page.mouse.move(cx + 50, cy + 20, { steps: 4 });
   await page.mouse.up({ button: 'middle' });
   const view = await state(page, (s) => s.view);
   assert.ok(view.z > 2 && Math.abs(view.x - 50) < 2 && Math.abs(view.y - 20) < 2, `monitor view ${JSON.stringify(view)}`);
@@ -166,6 +174,12 @@ try {
   // Nested comp: a new comp with the video, used as a source in Main.
   await page.click('.tlbar >> text=New');
   await page.waitForFunction(() => window.__moshpitState().project.comps.length === 2);
+  await page.fill('#frames', '45');
+  await page.press('#frames', 'Enter');
+  assert.equal(await page.inputValue('#seconds'), '1.5');
+  await page.fill('#seconds', '2');
+  await page.press('#seconds', 'Enter');
+  assert.equal(await page.inputValue('#frames'), '60');
   await page.fill('#frames', '45');
   await page.press('#frames', 'Enter');
   const innerLane = await page.locator('.lane').first().boundingBox();

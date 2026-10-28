@@ -65,8 +65,30 @@ try {
   }
   assert.equal(await tour.count(), 0);
 
+  // Size: a preset sets width × height; typing one side with the shape locked scales the other; unlocked, it's exact.
+  const size = () => page.evaluate(() => { const c = window.__moshpitState().project.comps[0]; return [c.longSide, c.aspect]; });
+  await page.selectOption('#size', '1920x1080');
+  assert.deepEqual(await size(), [1920, '1920:1080']);
+  await page.fill('#sizeW', '960');
+  await page.press('#sizeW', 'Enter');
+  assert.deepEqual(await size(), [960, '1920:1080'], 'locked: the long side scales');
+  assert.equal(await page.inputValue('#sizeH'), '540');
+  await page.click('.sizebox .lock');
+  await page.fill('#sizeH', '960');
+  await page.press('#sizeH', 'Enter');
+  assert.deepEqual(await size(), [960, '960:960'], 'unlocked: exact');
+  await page.selectOption('#size', 'first');
+  assert.equal((await size())[1], 'first image');
+  // An app, not a page: sweeping the mouse across the toolbar selects no text.
+  const bar = await page.locator('.tlbar').boundingBox();
+  await page.mouse.move(bar.x + 5, bar.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width - 5, bar.y + 10, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => String(getSelection())), '', 'no text selected by a drag');
+
   // The UI thread stays responsive during a heavy render: measure the worst gap between animation frames.
-  await page.selectOption('#size', '2048');
+  await page.evaluate(() => window.__moshpitRun('comp.set', { comp: window.__moshpitState().project.mainComp, longSide: 2048 }));
   const gap = await page.evaluate(
     () =>
       new Promise((res) => {
@@ -149,7 +171,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.th').length === 4, null, { timeout: 30000 });
   await rendered(page);
   assert.equal(await page.locator('.fx').first().getAttribute('data-fx'), 'cutout');
-  assert.equal(await page.inputValue('#size'), '2048');
+  assert.equal(await page.evaluate(() => window.__moshpitState().project.comps[0].longSide), 2048);
   if (shots) await page.screenshot({ path: join(shots, 'reopened.png') });
 } finally {
   await app.close();

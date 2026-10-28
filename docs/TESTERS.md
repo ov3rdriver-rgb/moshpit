@@ -2,15 +2,15 @@
 
 Thanks for testing! Moshpit is a glitch-art tool for posters, album art, music visuals and live sets. It moshes pictures and video together through a stack of effects, and it can lock everything to music.
 
-This is an early build (0.2.0-beta.1). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
+This is an early build (0.2.0-beta.2). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
 
 ## Install (Windows 10/11, 64-bit)
 
-1. Run `Moshpit-0.2.0-beta.1-win-x64.exe`.
+1. Run `Moshpit-0.2.0-beta.2-win-x64.exe`.
 2. Windows will probably say **"Windows protected your PC"**. The app isn't code-signed yet, so Windows doesn't recognise the publisher. Click **More info**, then **Run anyway**.
 3. Pick an install folder and finish. Moshpit opens from the Start menu.
 
-If you'd rather not install anything, use `Moshpit-0.2.0-beta.1-win-x64-portable.exe` instead. It runs straight from wherever you put it, and it starts a little slower.
+If you'd rather not install anything, use `Moshpit-0.2.0-beta.2-win-x64-portable.exe` instead. It runs straight from wherever you put it, and it starts a little slower.
 
 To remove it, go to Windows Settings → Apps → Moshpit → Uninstall.
 
@@ -62,6 +62,8 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 
 - Windows only for now; a Mac build is coming.
 - No auto-update. New builds arrive as a new installer; install it over the old one.
-- Heavy effect chains on long or high-resolution video can drop frames during playback, especially on laptops. The final export is never affected, just slower.
+- Playback speed depends on the effects and the preview size. Each effect in the chain shows how many milliseconds it took in the last frame; anything over about 25 ms on its own can't keep up with 30 fps, so turn it off while you edit or drop the **preview** size (transport bar) to 540p or 360p. The preview size never changes the export, which is rendered at the full size you set.
+- The slowest effects are the ones that read earlier frames (Feedback, Datamosh bleed, Slit-scan, Stutter) and the pixel-heavy CPU ones (Pixel sort, Mosaic, Cut-out). Exports with these are correct, just slower than real time.
+- Scrubbing a freshly imported long video is slow until its half-size proxy is made ("making proxy…" in the transport bar). After that it's instant.
 - Projects you save (`.mosh`) will keep opening in future builds.
 - Face effects and the AI cut-out work best on clear, front-facing faces.

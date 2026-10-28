@@ -56,6 +56,18 @@ export const wave = defineEffect({
   },
 });
 
+/**
+ * Where a carrying effect continues from: its newest cached output within `back` frames, and how many frames ago.
+ * Null when nothing is cached (a cold frame: scrubbing, or the first frame of a run), so the window is replayed.
+ */
+async function carryFrom(back: number, previous: ((n: number) => Promise<Frame | null>) | undefined) {
+  for (let m = 1; m <= back && previous; m++) {
+    const out = await previous(m);
+    if (out) return { out, m };
+  }
+  return null;
+}
+
 /** Earlier inputs, oldest first, ending with the current one (skipping frames before the clip starts). */
 async function inputs(img: Frame, back: number, history: ((n: number) => Promise<Frame | null>) | undefined) {
   const out: Frame[] = [];
@@ -71,7 +83,7 @@ const FB_BLENDS = ['trails', 'screen', 'lighter', 'difference'] as const;
 
 /* --- feedback: the previous output, zoomed, turned and drifted, under the current frame --- */
 export const feedback = defineEffect({
-  type: 'feedback', label: 'Feedback', backend: 'cpu', temporal: true, maxHistory: 16,
+  type: 'feedback', label: 'Feedback', backend: 'cpu', temporal: true, carries: true, maxHistory: 16,
   params: {
     frames: num('Memory', 1, 16, 8),
     amount: num('Amount', 0, 0.98, 0.8, 0.01),
@@ -81,11 +93,15 @@ export const feedback = defineEffect({
     dy: num('Drift Y', -40, 40, 0),
     op: enumP('Blend', FB_BLENDS, 'trails'),
   },
-  async run(img, p, { k, raster, history }) {
-    const W = img.width, H = img.height, steps = await inputs(img, p.frames, history);
-    // Replay the loop over the window: each step draws the last output (transformed) and the new input.
-    let out = raster.fromFrame(steps[0]);
-    for (let j = 1; j < steps.length; j++) {
+  async run(img, p, { k, raster, history, previous }) {
+    const W = img.width, H = img.height, back = Math.max(1, Math.round(p.frames));
+    // In order (playing, exporting): continue from the last output, replaying only the frames since it.
+    // Cold (scrubbing): replay the loop over the window, each step drawing the last output under the new input.
+    const carry = await carryFrom(back, previous);
+    const gap = carry ? await inputs(img, carry.m - 1, history) : null;
+    const steps = gap && gap.length === carry!.m ? gap : await inputs(img, back, history);
+    let out = raster.fromFrame(gap && gap.length === carry!.m ? carry!.out : steps[0]);
+    for (let j = gap && gap.length === carry!.m ? 0 : 1; j < steps.length; j++) {
       const c = raster.canvas(W, H), x = raster.ctx(c), cur = raster.fromFrame(steps[j]);
       const prev = () => {
         x.save();
@@ -165,7 +181,7 @@ export function motionField(a: Frame, b: Frame, B: number, R: number, s: number)
 
 /* --- datamosh bleed: the previous output moves along the new frame's motion, without the new picture --- */
 export const bleed = defineEffect({
-  type: 'bleed', label: 'Datamosh bleed', backend: 'cpu', temporal: true, maxHistory: 16,
+  type: 'bleed', label: 'Datamosh bleed', backend: 'cpu', temporal: true, carries: true, maxHistory: 16,
   params: {
     frames: num('Memory', 2, 16, 8),
     block: num('Macroblock', 4, 64, 16),
@@ -173,11 +189,18 @@ export const bleed = defineEffect({
     refresh: num('Refresh', 0, 1, 0.04, 0.01),
     boost: num('Motion boost', 0, 4, 1.5, 0.05),
   },
-  async run(img, p, { k, rng, history, frame }) {
-    const W = img.width, H = img.height, steps = await inputs(img, p.frames, history);
+  async run(img, p, { k, rng, history, frame, previous }) {
+    const W = img.width, H = img.height, back = Math.max(2, Math.round(p.frames));
+    // In order: continue from the last output, moving it along the motion of the frames since (inputs still
+    // give the motion). Cold: replay the window from its oldest input.
+    const carry = await carryFrom(back, previous);
+    const win = carry ? await inputs(img, carry.m, history) : null;
+    const carried = !!(win && win.length === carry!.m + 1);
+    const steps = carried ? win! : await inputs(img, back, history);
     const B = Math.max(2, Math.round(p.block * k)), R = Math.max(1, Math.round(p.search * k)), s = Math.max(1, Math.round(B / 4));
     const seed = Math.floor(rng() * 2 ** 31);
-    let out = new Uint32Array(steps[0].data.buffer.slice(steps[0].data.byteOffset, steps[0].data.byteOffset + W * H * 4));
+    const from = carried ? carry!.out : steps[0];
+    let out = new Uint32Array(from.data.buffer.slice(from.data.byteOffset, from.data.byteOffset + W * H * 4));
     for (let j = 1; j < steps.length; j++) {
       const cur = new Uint32Array(steps[j].data.buffer, steps[j].data.byteOffset, W * H);
       const field = motionField(steps[j - 1], steps[j], B, R, s);

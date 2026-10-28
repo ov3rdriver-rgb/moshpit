@@ -7,7 +7,7 @@ import { graphHistory, runGraph, sourcesOf, type Graph, type GraphEnv, type Node
 import { stageKey, type StageCache } from './cache';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
-import { fitSources, frameSize, renderStill, runChain, type ChainHistory, type RenderResult } from './pipeline';
+import { cachedStill, fitSources, frameSize, now, renderStill, runChain, trace, type ChainHistory, type ChainPrevious, type RenderResult } from './pipeline';
 import { EFFECTS } from './registry';
 import type { Frame, Raster } from './types';
 import { makeFrame } from './util';
@@ -253,6 +253,8 @@ interface Visit {
   W: number;
   H: number;
   depth: number;
+  /** At most this many frames back for temporal effects (a host playing in order, whose effects carry on). */
+  cap?: number;
 }
 
 /** Walk every live clip source at a comp frame, recursing into nested comps. */
@@ -262,7 +264,7 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
     // Temporal effects re-render the clip's earlier frames, so their video frames are needed too.
-    const back = Math.min(v.frame - clip.start, clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain));
+    const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain));
     const sources = sourcesOf(clip);
     for (let local = v.frame - clip.start - back; local <= v.frame - clip.start; local++)
     for (const s of sources) {
@@ -277,7 +279,7 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
         const c = findComp(t, s.comp);
         if (!c) continue;
         const [W, H] = nestedSize(t, c, v);
-        walk(t, { comp: c, frame: nestedFrame(c, s.in ?? 0, local), W, H, depth: v.depth + 1 }, onVideo);
+        walk(t, { comp: c, frame: nestedFrame(c, s.in ?? 0, local), W, H, depth: v.depth + 1, cap: v.cap }, onVideo);
       }
     }
   }
@@ -306,16 +308,25 @@ export function historyNeeded(chain: EffectInstance[]) {
   return n;
 }
 
-/** The video frames a render of `compId` at `frame` will ask for, deduplicated. */
-export function framesNeeded(t: Timeline, compId: string, frame: number, longSide?: number): VideoNeed[] {
+/** Whether a chain has an effect that carries on from its own previous output (hosts then render frames in order on one worker). */
+export function carriesState(chain: EffectInstance[]) {
+  return chain.some((fx) => fx.on && EFFECTS[fx.type]?.carries);
+}
+
+/**
+ * The video frames a render of `compId` at `frame` will ask for, deduplicated. `historyCap` limits how far back
+ * temporal effects' frames are fetched: a host playing in order with carrying effects needs one frame back, not
+ * the whole window (which it would only replay cold).
+ */
+export function framesNeeded(t: Timeline, compId: string, frame: number, longSide?: number, historyCap?: number): VideoNeed[] {
   const comp = findComp(t, compId);
   if (!comp) return [];
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   const out = new Map<string, VideoNeed>();
   // A temporal final chain re-renders the whole comp at earlier frames.
-  const finalBack = comp.finalGraph ? graphHistory(comp.finalGraph, historyNeeded, comp.finalChain) : historyNeeded(comp.finalChain);
+  const finalBack = Math.min(historyCap ?? Infinity, comp.finalGraph ? graphHistory(comp.finalGraph, historyNeeded, comp.finalChain) : historyNeeded(comp.finalChain));
   for (let f = Math.max(0, frame - finalBack); f <= frame; f++)
-    walk(t, { comp, frame: f, W, H, depth: 0 }, (n) => out.set(n.key, n));
+    walk(t, { comp, frame: f, W, H, depth: 0, cap: historyCap }, (n) => out.set(n.key, n));
   return [...out.values()];
 }
 
@@ -370,7 +381,9 @@ export async function renderComp(
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   // What earlier frames depend on (the comp as authored, its automation, tempo, markers and audio), for keys
   // of temporal steps and resample sources.
+  const tsig = trace.times ? now() : 0;
   const sig = provider.cache ? stageKey('sig', found, t.patterns, t.tempo, t.markers, depth) : '';
+  if (trace.times) trace.times['_sig'] = (trace.times['_sig'] ?? 0) + now() - tsig;
 
   /**
    * A source's raw frame at comp frame `f` (clip-local frame `local`), with a stage-cache key when it has one.
@@ -401,7 +414,7 @@ export async function renderComp(
   const graphMemo = new Map<string, Promise<{ frame: Frame; key: string | null } | null>>();
 
   /** One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). */
-  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0): Promise<Frame | null> => {
+  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0, cachedOnly = false): Promise<Frame | null> => {
     const c = f === frame ? comp : at(f);
     const clip = c.tracks.flatMap((tr) => tr.clips).find((k) => k.id === clipId);
     if (!clip || f < clip.start || f >= clip.start + clip.length) return null;
@@ -467,8 +480,16 @@ export async function renderComp(
       if (!memo.has(key)) memo.set(key, clipImage(clipId, f - n, i, below));
       return memo.get(key)!;
     };
+    // A step's own earlier output, only from the cache (a carrying effect continues from it; nothing is rendered).
+    const previous: ChainPrevious = (i, n) => {
+      const key = `${depth}:${clipId}:${f - n}:prev:${i}`;
+      if (!memo.has(key)) memo.set(key, clipImage(clipId, f - n, i + 1, below, 0, true));
+      return memo.get(key)!;
+    };
     const cache = cacheable ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig } : undefined;
-    const r = await renderStill(still, clip.kind === 'media' ? frames.slice(0, 1) : frames, raster, Math.max(W, H), local, history, cache);
+    const sourceFrames = clip.kind === 'media' ? frames.slice(0, 1) : frames;
+    if (cachedOnly) return cache ? cachedStill(still, sourceFrames, Math.max(W, H), local, cache) : null;
+    const r = await renderStill(still, sourceFrames, raster, Math.max(W, H), local, history, cache, previous);
     if (f === frame && cut === undefined) Object.assign(notes, r.notes);
     return r.frame;
   };

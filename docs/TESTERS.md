@@ -63,7 +63,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - Windows only for now; a Mac build is coming.
 - No auto-update. New builds arrive as a new installer; install it over the old one.
 - Playback speed depends on the effects and the preview size. Each effect in the chain shows how many milliseconds it took in the last frame; anything over about 25 ms on its own can't keep up with 30 fps, so turn it off while you edit or drop the **preview** size (transport bar) to 540p or 360p. The preview size never changes the export, which is rendered at the full size you set.
-- The slowest effects are the ones that read earlier frames (Feedback, Datamosh bleed, Slit-scan, Stutter) and the pixel-heavy CPU ones (Pixel sort, Mosaic, Cut-out). Exports with these are correct, just slower than real time.
+- Feedback and Datamosh bleed build on the previous frame, so they play smoothly in order but look different when you scrub to a frame cold (shorter trails) than when you play through to it; exports play through, so they match playback. The slowest effects otherwise are Slit-scan and Stutter (they read many earlier frames) and the pixel-heavy CPU ones (Pixel sort, Mosaic, Cut-out). Exports with these are correct, just slower than real time.
 - Scrubbing a freshly imported long video is slow until its half-size proxy is made ("making proxy…" in the transport bar). After that it's instant.
 - Projects you save (`.mosh`) will keep opening in future builds.
 - Face effects and the AI cut-out work best on clear, front-facing faces.

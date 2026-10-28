@@ -1,5 +1,5 @@
 // Glue between the store, the render pool and the main process: rendering, media, files, presets.
-import { compSize as engineCompSize, exportPresetV1, framesNeeded, type Comp, type MediaItem, type Still, type VideoNeed, graphHistory, historyNeeded } from '@moshpit/engine';
+import { compSize as engineCompSize, exportPresetV1, framesNeeded, type Comp, type MediaItem, type Still, type VideoNeed, graphHistory, historyNeeded, carriesState } from '@moshpit/engine';
 import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
 import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
@@ -52,9 +52,9 @@ export const finalFrames: VideoGetter = (n) => decodeNeed(n, false);
 
 /** Everything a worker needs to render `compId` at `frame`: the timeline, image hashes and decoded video frames. */
 export async function buildRequest(
-  p: Project, compId: string, frame: number, longSide: number, png: boolean, getVideo: VideoGetter,
+  p: Project, compId: string, frame: number, longSide: number, png: boolean, getVideo: VideoGetter, historyCap?: number,
 ): Promise<RenderRequest> {
-  const needs = framesNeeded(p, compId, frame, longSide);
+  const needs = framesNeeded(p, compId, frame, longSide, historyCap);
   const videos: Record<string, RawFrame> = {};
   await Promise.all(
     needs.map(async (n) => {
@@ -130,6 +130,9 @@ export const historyDepth = (c: Comp) =>
     c.finalGraph ? graphHistory(c.finalGraph, historyNeeded) : historyNeeded(c.finalChain),
     ...c.tracks.flatMap((t) => t.clips.map((k) => (k.graph ? graphHistory(k.graph, historyNeeded) : historyNeeded(k.chain)))),
   );
+
+/** Whether a comp has an effect that carries on from its own last output (Feedback, Datamosh bleed): then its frames render in order on one worker. */
+export const compCarries = (c: Comp) => carriesState(c.finalChain) || c.tracks.some((t) => t.clips.some((k) => carriesState(k.chain)));
 
 /** Preview long side: video-length comps preview at the preview size (a cap, so the export size never slows playback); stills at full size. */
 export const previewLong = (comp: Comp) => {

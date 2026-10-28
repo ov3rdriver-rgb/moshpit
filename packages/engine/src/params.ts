@@ -49,6 +49,8 @@ export interface EffectDef<P extends ParamSchema = ParamSchema> {
   params: P;
   backend: 'cpu' | 'gpu';
   temporal?: boolean;
+  /** Temporal effects that carry on from their own previous output (ctx.previous): hosts render their frames in order on one worker. */
+  carries?: boolean;
   /** Temporal effects: the most frames back they ever read (hosts pre-decode video that far back). */
   maxHistory?: number;
   /** Temporal effects: how far back these settings read (default: the `frames` param, capped by maxHistory). */

@@ -56,7 +56,9 @@ async function render(req: RenderRequest) {
     cacheTag: String(req.sourceCap),
   }, req.longSide);
   const bg = req.timeline.comps.find((c) => c.id === req.comp)?.background ?? 'transparent';
+  const tf = performance.now();
   const out = req.flatten ? flatten(frame, bg) : frame;
+  if (trace.times) Object.assign(trace.times, { _flatten: performance.now() - tf, _total: performance.now() - t0 });
   let data: ArrayBuffer;
   if (req.png) {
     const c = offscreenRaster.fromFrame(out) as unknown as OffscreenCanvas;

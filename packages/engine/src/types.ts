@@ -128,6 +128,12 @@ export interface EffectContext {
    * clip starts. Rendered on demand, so any frame renders the same on its own.
    */
   history?: (n: number) => Promise<Frame | null>;
+  /**
+   * Temporal effects only: this effect's own output `n` frames ago, when a worker already rendered it (it is
+   * never rendered for this). Feedback-like effects carry on from it instead of replaying their window, so
+   * playing and exporting in order run in real time; scrubbing to a frame cold still replays the window.
+   */
+  previous?: (n: number) => Promise<Frame | null>;
   /** Short status text shown under the effect (e.g. "2 faces"). */
   note(msg: string): void;
 }

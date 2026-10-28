@@ -27,11 +27,25 @@ export interface RenderRequest {
   png: boolean;
   /** Live audio input features right now (performance mode), for the 'live' audio track. */
   live?: LiveFeatures;
+  /** Temporal comps: the worker reports the stages later frames read (the pool seeds other workers with them). */
+  shareHistory?: boolean;
+}
+
+/** A cached stage on its way between workers: a frame under its stage key. */
+export interface Seed {
+  key: string;
+  kind: 'mix' | 'step';
+  width: number;
+  height: number;
+  data: ArrayBuffer;
+  note?: string;
 }
 
 export type ToWorker =
   | { t: 'analysis'; hash: string; data: FeatureData }
   | { t: 'media'; hash: string; bytes: ArrayBuffer } | { t: 'render'; id: number; req: RenderRequest }
+  /** The answer to a 'need': the stage, or null when no one has it. */
+  | { t: 'stage'; id: number; seed: Seed | null }
   /** The worker's share of the stage-cache memory budget. */
   | { t: 'config'; cacheBytes: number };
 
@@ -50,4 +64,9 @@ export interface RenderOutput {
 }
 
 export type FromWorker =
-  ({ t: 'done'; id: number } & RenderOutput) | { t: 'error'; id: number; message: string };
+  | ({ t: 'done'; id: number } & RenderOutput)
+  | { t: 'error'; id: number; message: string }
+  /** A stage temporal effects read back later, shared as soon as it exists. */
+  | { t: 'share'; seed: Seed }
+  /** A stage this worker needs and lacks: the pool answers with 'stage' when it has it, or once no earlier frame can produce it. */
+  | { t: 'need'; id: number; key: string };

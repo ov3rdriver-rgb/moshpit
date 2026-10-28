@@ -74,6 +74,7 @@ export async function buildRequest(
     analyses,
     comp: compId, frame, longSide, sourceCap: Math.max(WORK_CAP, longSide), images, videos, flatten: true, png,
     live: liveFeatures(),
+    shareHistory: historyDepth(p.comps.find((c) => c.id === compId)!) > 0,
   };
 }
 

@@ -4,7 +4,7 @@ import type { Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
 import { audibleClips, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
-import { buildRequest, compCarries, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
+import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
 import { registerVideo } from './media';
 import { playRange } from './player';
 import { actions, currentComp, store, type ExportFormatId, type ExportJob } from './store';
@@ -144,11 +144,10 @@ async function pump() {
 async function run(t: Task) {
   const { job, project } = t, id = job.id, comp = project.comps.find((c) => c.id === t.compId)!;
   const [W, H] = compSize(project, comp, t.long);
-  // Exports read the original files at full size, never the proxy. Temporal effects read `depth` frames back: the
-  // streams remember that many, and runs of `chunk` frames stick to one worker so its cache holds their history.
-  // Carrying effects (Feedback, Datamosh bleed) continue from their last output: one worker renders every frame in order.
-  const depth = historyDepth(comp), chunk = Math.max(8, Math.min(24, depth * 2)), carries = compCarries(comp);
-  const ahead = carries ? 4 : depth ? Math.min(48, pool.size * chunk) : pool.size + 1;
+  // Exports read the original files at full size, never the proxy. Temporal effects render in order across the
+  // workers, reading the frames before through the pool's stage service; the first frame of the range starts cold.
+  const depth = historyDepth(comp);
+  const ahead = depth ? pool.size * 2 + 1 : pool.size + 1;
   const feeds = new FeedSet(false, 24, depth + 1);
   // The soundtrack: the comp's audio tracks mixed (default), the first video's own sound, or none.
   const audioSrc = comp.tracks
@@ -178,11 +177,11 @@ async function run(t: Task) {
         let t1 = 0;
         inflight.set(
           f,
-          buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n), carries && f !== t.range.in ? 1 : undefined)
+          buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n), depth && f !== t.range.in ? 1 : undefined)
             .then((r) => {
               t1 = performance.now();
               st.buildMs += t1 - t0;
-              return pool.render(r, 'batch', undefined, carries ? 0 : depth ? Math.floor(f / chunk) : undefined);
+              return pool.render(r, 'batch', f);
             })
             .then((o) => {
               st.renderMs += performance.now() - t1;

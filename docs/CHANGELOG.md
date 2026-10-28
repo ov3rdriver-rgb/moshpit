@@ -269,3 +269,10 @@ The default chain at 1080p, per frame in one worker (`pnpm profile`): **355 → 
 
 - **Automating the base mix no longer refits every source.** The fitted sources are their own cache stage (by source identity and size); the mix sits on top (seed and mix settings). Automating Pieces on the default still: 17.5 fps with drops → 30 fps, 0 dropped; the mix stage 81 → 7 ms a frame. What's left when a mix setting is automated is the chain re-running on a changed picture, which is what it costs.
 - **Tempo sync reads like a DAW.** An LFO synced to tempo picks a cycle length: 1/32, 1/16, 1/8, 1/4 (one beat), 1/2, 1, 2, 4 or 8 bars, instead of "n cycles per beat or bar"; per clip and per second keep their rates. Automation presets use the same divisions (bars follow the time signature). Saved projects are unchanged: the divisions are the same rate-per-beat/bar underneath, and an old rate that isn't a division shows as "custom".
+
+## Temporal effects as a pipeline (2026-10-28)
+
+Slit-scan (depth 16) after the default chain played at **0.4 fps**: each frame fetched 16 video frames (319 ms a request on the main thread), and a worker starting a run rebuilt 15 frames of history through every effect before slit-scan (2.8 s), by which time the clock had passed and the run was cancelled, so every frame started cold. Now **18–28 fps**.
+- **History lookups need keys, not pixels.** A history frame's stage key comes from the video frame's index, so in-order requests fetch one frame back for every temporal chain, not the window (6 ms a request).
+- **Workers share history through the pool.** The inputs of temporal steps (and carrying effects' outputs) are shared the moment they exist; a worker that lacks one waits for it instead of re-rendering it (the pool answers once it arrives, or at once when no earlier frame can still produce it). Temporal frames go round-robin in order, so the effects before the temporal step run on all workers and the temporal step pulls its inputs as they land. Feedback and Datamosh bleed use the same path: 30 fps on five workers instead of one.
+- Chunk pinning is gone (it was the warm-up problem).

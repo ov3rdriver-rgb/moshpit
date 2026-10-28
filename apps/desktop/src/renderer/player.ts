@@ -1,5 +1,5 @@
 // Playback: renders frames ahead across the worker pool and shows each at its time, dropping late ones.
-import { buildRequest, compCarries, draw, historyDepth, pool, previewFrames, previewLong, scheduleRender, setStatus, tryRun } from './controller';
+import { buildRequest, draw, historyDepth, pool, previewFrames, previewLong, scheduleRender, setStatus, tryRun } from './controller';
 import type { RenderOutput } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
@@ -21,16 +21,11 @@ let due = 0;
 /** Playback rate: 1 is normal; L doubles it, J plays backwards (negative). */
 let speed = 1;
 /**
- * Temporal effects: runs of `chunk` frames stick to one worker, whose stage cache then holds their history. A run
- * starts by re-rendering the frames before it (as many as the effects read back), so runs are made a few times
- * longer than that: with Feedback reading 8 frames back, a run of 4 cost 3 renders a frame; a run of 16 costs 1.5.
+ * Temporal effects (and carrying ones: Feedback, Datamosh bleed) render in order across the workers. The stages
+ * they read back come from whichever worker rendered the frames before (the pool's stage service), so no worker
+ * re-renders history; a frame that needs a stage still being rendered waits for it.
  */
 let temporal = false;
-let chunk = 4;
-/** Carrying effects (Feedback, Datamosh bleed) continue from their last output: every frame goes to one worker, in order. */
-let carries = false;
-/** Frames rendered ahead of the playhead: enough to keep every worker on its own run, within a memory cap. */
-const AHEAD_MAX = 48;
 /** Playback counters, for the debug hook. */
 /** Playback counters. renderMs is queue + render time per frame; workMs the workers' own render time. */
 export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0, workMs: 0, cacheHits: 0, cacheMisses: 0 };
@@ -52,15 +47,16 @@ function request(frame: number) {
   stats.requested++;
   // Playback reads each video through a buffered sequential stream.
   // Backwards, video can't stream sequentially: decode single frames instead.
-  // Carrying effects continue from the last output: after a run's first frame, only one frame back is fetched.
-  buildRequest(s.project, comp.id, frame, previewLong(comp), false, speed < 0 ? previewFrames : (n) => f.get(n), carries && frame !== f0 ? 1 : undefined)
+  // In order, the frames before this one are rendered (here or elsewhere), so one frame back is fetched; a play's
+  // first frame gets the whole window, to start cold.
+  buildRequest(s.project, comp.id, frame, previewLong(comp), false, speed < 0 ? previewFrames : (n) => f.get(n), temporal && frame !== f0 ? 1 : undefined)
     .then((req) => {
       // A new play, or a frame that fell due while its video was decoding, isn't worth rendering.
       if (mine !== epoch || frame < due) throw new StaleRender();
       t1 = performance.now();
       stats.decodeMs += t1 - t0;
       // Temporal chains: runs of CHUNK frames go to one worker, so its stage cache holds their history.
-      return pool.render(req, 'play', frame, carries ? 0 : temporal ? Math.floor(frame / chunk) : undefined);
+      return pool.render(req, 'play', frame);
     })
     .then(
       (o) => {
@@ -103,7 +99,8 @@ function tick(now: number) {
   // Frames already due but not started are too late to show: drop them so the queue never backs up.
   pool.cancel('play', (tag) => tag !== undefined && (back ? tag > target : tag < target));
   // Keep the pool busy with the next frames in the playing direction.
-  const ahead = carries ? 4 : temporal ? Math.min(AHEAD_MAX, pool.size * chunk) + 2 : pool.size + 2;
+  // Temporal: a deeper look-ahead keeps the pipeline full while frames wait on each other's stages.
+  const ahead = temporal ? pool.size * 2 + 2 : pool.size + 2;
   for (let i = 0; i < ahead; i++) {
     const f = target + (back ? -i : i);
     if (f >= r.in && f < r.out && !renders.has(f)) request(f);
@@ -160,8 +157,6 @@ export function play(rate = 1) {
   speed = rate;
   const depth = historyDepth(currentComp(s));
   temporal = depth > 0;
-  chunk = Math.max(8, Math.min(24, depth * 2));
-  carries = compCarries(currentComp(s));
   f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
   shown = rate < 0 ? f0 + 1 : f0 - 1;

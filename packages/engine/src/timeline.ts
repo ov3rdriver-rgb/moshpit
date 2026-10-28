@@ -7,7 +7,7 @@ import { graphHistory, runGraph, sourcesOf, type Graph, type GraphEnv, type Node
 import { stageKey, type StageCache } from './cache';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
-import { cachedStill, fitSources, frameSize, now, renderStill, runChain, trace, type ChainHistory, type ChainPrevious, type RenderResult } from './pipeline';
+import { cachedStill, fitSources, frameSize, now, renderStill, runChain, stillKey, trace, type ChainHistory, type ChainPrevious, type RenderResult } from './pipeline';
 import { EFFECTS } from './registry';
 import type { Frame, Raster } from './types';
 import { makeFrame } from './util';
@@ -355,6 +355,13 @@ export interface SourceProvider {
   cache?: StageCache;
   /** Anything else that changes what `image()` returns for the same media (e.g. a decode size cap). */
   cacheTag?: string;
+  /**
+   * Called with each stage a temporal effect reads back later (its input, and its own output), as it is cached:
+   * a host hands them to other workers, so a run of frames can move between workers without re-rendering history.
+   */
+  share?(key: string, img: Frame, kind: 'mix' | 'step', note?: string): void;
+  /** A stage this worker lacks that another may have rendered (or be rendering): the host waits for it, or gives null. */
+  fetchStage?(key: string): Promise<Frame | null>;
 }
 
 /** Options for a render: run the final chain only up to a step (temporal history), and share memoised frames. */
@@ -389,7 +396,7 @@ export async function renderComp(
    * A source's raw frame at comp frame `f` (clip-local frame `local`), with a stage-cache key when it has one.
    * undefined: the source is gone (skip it). null: a history frame whose video wasn't decoded (skip the frame).
    */
-  const fetchSource = async (s: NodeSource, c: Comp, local: number, f: number, below: Frame | null): Promise<{ frame: Frame; key: string | null } | null | undefined> => {
+  const fetchSource = async (s: NodeSource, c: Comp, local: number, f: number, below: Frame | null): Promise<{ frame: Frame | null; key: string | null } | null | undefined> => {
     if ('composite' in s) return undefined;
     // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
     if ('below' in s) return { frame: below ?? makeFrame(W, H), key: null };
@@ -400,8 +407,9 @@ export async function renderComp(
       const [w, h] = coverSize(m.width, m.height, W, H);
       const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h);
       const v = provider.video(vk);
-      // History can reach past what the host decoded (automation on Memory): that frame is just skipped.
-      if (!v && f !== frame) return null;
+      // A history frame the host didn't decode still has its key: its stages may be cached. If they aren't,
+      // the frame is skipped (a host playing in order sends one frame back; it is only needed cold).
+      if (!v && f !== frame) return { frame: null, key: `${m.hash}:${vk}` };
       if (!v) throw new Error(`Video frame for ${m.name} was not supplied.`);
       return { frame: v, key: `${m.hash}:${vk}` };
     }
@@ -431,7 +439,7 @@ export async function renderComp(
         source: async (src, g) => {
           if ('composite' in src) return null;
           const r = await fetchSource(src, g === frame ? comp : at(g), g - clip.start, g, below);
-          return r === undefined ? null : r;
+          return !r || !r.frame ? null : { frame: r.frame, key: r.key };
         },
         // Linked nodes read the clip itself: its sources (a media clip uses its first), base mix and chain.
         linked: async (g) => {
@@ -440,8 +448,8 @@ export async function renderComp(
           const sources: { frame: Frame; key: string | null }[] = [];
           for (const s of k.kind === 'media' ? k.sources.slice(0, 1) : k.sources) {
             const r = await fetchSource(s, cc, g - k.start, g, below);
-            if (r === null) return null;
-            if (r) sources.push(r);
+            if (r === null || (r && !r.frame)) return null;
+            if (r) sources.push({ frame: r.frame!, key: r.key });
           }
           return { sources, base: k.kind === 'media' ? MEDIA_BASE : k.base, chain: k.chain };
         },
@@ -451,15 +459,18 @@ export async function renderComp(
     const frames: Frame[] = [];
     // The stage-cache key of this clip's input: its sources' identity. Only media and video sources can be keyed.
     const ids: unknown[] = [provider.cacheTag ?? '', clip.kind, W, H];
-    let cacheable = !!provider.cache;
+    let cacheable = !!provider.cache, missing = false;
     for (const s of clip.sources) {
       const r = await fetchSource(s, c, local, f, below);
       if (r === null) return null;
       if (r === undefined) continue;
-      frames.push(r.frame);
+      if (r.frame) frames.push(r.frame);
+      else missing = true;
       if (r.key) ids.push(r.key);
       else cacheable = false;
     }
+    // Pixels missing (a history frame the host didn't send): only what's already cached can answer.
+    if (missing) cachedOnly = true;
     // A resample trigger feeds the clip's own output at its last hit back in as a source (a few hits deep).
     if (clip.resampleFrom !== undefined && rdepth < RESAMPLE_DEPTH && cut === undefined) {
       const key = `${depth}:${clipId}:resample:${clip.resampleFrom}`;
@@ -486,9 +497,18 @@ export async function renderComp(
       if (!memo.has(key)) memo.set(key, clipImage(clipId, f - n, i + 1, below, 0, true));
       return memo.get(key)!;
     };
-    const cache = cacheable ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig } : undefined;
+    const cache = cacheable ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig, share: provider.share?.bind(provider) } : undefined;
     const sourceFrames = clip.kind === 'media' ? frames.slice(0, 1) : frames;
-    if (cachedOnly) return cache ? cachedStill(still, sourceFrames, Math.max(W, H), local, cache) : null;
+    if (cachedOnly) {
+      if (!cache) return null;
+      const hit = cachedStill(still, sourceFrames, Math.max(W, H), local, cache);
+      if (hit || !provider.fetchStage) return hit;
+      // Not here: another worker may have it. Waiting beats re-rendering the frame's whole chain up to here.
+      const { key, kind } = stillKey(still, sourceFrames, Math.max(W, H), local, cache);
+      const got = await provider.fetchStage(key);
+      if (got) cache.cache.set(key, kind === 'mix' ? { sources: [], img: got } : { img: got }, got.data.length);
+      return got;
+    }
     const r = await renderStill(still, sourceFrames, raster, Math.max(W, H), local, history, cache, previous);
     if (f === frame && cut === undefined) Object.assign(notes, r.notes);
     return r.frame;

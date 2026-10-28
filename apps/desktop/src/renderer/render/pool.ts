@@ -1,6 +1,6 @@
 // A pool of engine workers. The UI thread only queues jobs and draws results.
 import type { FeatureData } from '@moshpit/engine';
-import type { FromWorker, RenderOutput, RenderRequest, ToWorker } from './protocol';
+import type { FromWorker, RenderOutput, RenderRequest, ToWorker, Seed } from './protocol';
 
 export class StaleRender extends Error {
   constructor() {
@@ -32,7 +32,12 @@ interface Slot {
   job: Job | null;
   media: Set<string>;
   analyses: Set<string>;
+  /** Shared stage keys this worker's cache holds (rendered there, or seeded). */
+  has: Set<string>;
 }
+
+/** Shared stages kept for seeding, least recent first, within SHARED_BUDGET bytes. */
+const SHARED_BUDGET = 256 * 1024 ** 2;
 
 export type WorkerFactory = () => Worker;
 
@@ -54,12 +59,69 @@ export class RenderPool {
 
   constructor(size = defaultPoolSize(), factory: WorkerFactory = defaultWorkerFactory) {
     this.slots = Array.from({ length: size }, () => {
-      const slot: Slot = { worker: factory(), job: null, media: new Set(), analyses: new Set() };
+      const slot: Slot = { worker: factory(), job: null, media: new Set(), analyses: new Set(), has: new Set() };
       slot.worker.onmessage = (e: MessageEvent<FromWorker>) => this.finish(slot, e.data);
       slot.worker.onerror = (e) => this.fail(slot, new Error(e.message || 'Render worker crashed.'));
       slot.worker.postMessage({ t: 'config', cacheBytes: Math.floor(CACHE_BUDGET / size) } satisfies ToWorker);
       return slot;
     });
+  }
+
+  private shared = new Map<string, Seed>();
+  private sharedBytes = 0;
+  /** Workers waiting for a stage another frame is producing (frame `tag`), answered on share or when no earlier frame remains. */
+  private waiters: { slot: Slot; id: number; key: string; tag: number | undefined }[] = [];
+
+  /** A worker lacks a stage: hand it over now, or once an earlier frame shares it; null when none can. */
+  private need(slot: Slot, id: number, key: string) {
+    const have = this.shared.get(key);
+    if (have) return this.answer(slot, id, have);
+    this.waiters.push({ slot, id, key, tag: slot.job?.tag });
+    this.settleWaiters();
+  }
+
+  private answer(slot: Slot, id: number, seed: Seed | null) {
+    if (seed) {
+      const data = seed.data.slice(0);
+      slot.has.add(seed.key);
+      slot.worker.postMessage({ t: 'stage', id, seed: { ...seed, data } } satisfies ToWorker, [data]);
+    } else slot.worker.postMessage({ t: 'stage', id, seed: null } satisfies ToWorker);
+  }
+
+  /** Answer waiters whose stage arrived, and those no earlier frame (queued or rendering) can still produce. */
+  private settleWaiters() {
+    if (!this.waiters.length) return;
+    const earlier = (tag: number | undefined) =>
+      tag !== undefined &&
+      (this.queue.some((q) => q.tag !== undefined && q.tag < tag) || this.slots.some((s) => s.job && s.job.tag !== undefined && s.job.tag < tag));
+    this.waiters = this.waiters.filter((w) => {
+      const have = this.shared.get(w.key);
+      if (have) this.answer(w.slot, w.id, have);
+      else if (!earlier(w.tag)) this.answer(w.slot, w.id, null);
+      else return true;
+      return false;
+    });
+  }
+
+  /** Keep stages a worker shared (newest last), dropping the oldest past the budget. */
+  private remember(slot: Slot, seeds: Seed[]) {
+    for (const s of seeds) {
+      const old = this.shared.get(s.key);
+      if (old) {
+        this.sharedBytes -= old.data.byteLength;
+        this.shared.delete(s.key);
+      }
+      this.shared.set(s.key, s);
+      this.sharedBytes += s.data.byteLength;
+      slot.has.add(s.key);
+    }
+    this.settleWaiters();
+    while (this.sharedBytes > SHARED_BUDGET && this.shared.size) {
+      const [k, v] = this.shared.entries().next().value!;
+      this.shared.delete(k);
+      this.sharedBytes -= v.data.byteLength;
+      for (const sl of this.slots) sl.has.delete(k);
+    }
   }
 
   get size() {
@@ -108,6 +170,7 @@ export class RenderPool {
     if (!drop.length) return 0;
     this.queue = this.queue.filter((q) => !drop.includes(q));
     for (const j of drop) j.reject(new StaleRender());
+    this.settleWaiters();
     return drop.length;
   }
 
@@ -155,8 +218,11 @@ export class RenderPool {
   }
 
   private finish(slot: Slot, m: FromWorker) {
+    if (m.t === 'share') return this.remember(slot, [m.seed]);
+    if (m.t === 'need') return this.need(slot, m.id, m.key);
     const job = slot.job;
     slot.job = null;
+    this.settleWaiters();
     if (job && job.id === m.id) {
       if (m.t === 'done')
         job.resolve({ width: m.width, height: m.height, data: m.data, notes: m.notes, times: m.times, ms: m.ms, cache: m.cache });

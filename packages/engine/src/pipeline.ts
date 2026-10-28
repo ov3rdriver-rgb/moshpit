@@ -75,6 +75,8 @@ export interface ChainCache {
   cache: StageCache;
   key: string;
   temporalSig?: string;
+  /** Receives the stages temporal effects read back later (see SourceProvider.share). */
+  share?(key: string, img: Frame, kind: 'mix' | 'step', note?: string): void;
 }
 
 /** Where temporal effects get earlier frames: the input of chain step `index`, `n` frames back. */
@@ -94,15 +96,21 @@ function chainKeys(cache: ChainCache, chain: EffectInstance[], frame: number) {
   return keys;
 }
 
-/** A still's chain output as already cached (every step a hit), or null. Nothing is rendered. */
-export function cachedStill(still: Still, sourceFrames: Frame[], longSide: number, frame: number, cache: ChainCache): Frame | null {
+/** The stage key of a still's chain output (the mix when the chain is empty), and which kind of stage it is. */
+export function stillKey(still: Still, sourceFrames: Frame[], longSide: number, frame: number, cache: ChainCache): { key: string; kind: 'mix' | 'step' } {
   const [W, H] = frameSize(longSide, still.aspect, sourceFrames[0]);
   const base = resolveParams(BASE_PARAMS, still.clip.base);
   const mixKey = stageKey(cache.key, W, H, still.seed, base);
   const chain = still.clip.chain;
-  if (!chain.length) return cache.cache.get<{ sources: Source[]; img: Frame }>(mixKey)?.img ?? null;
+  if (!chain.length) return { key: mixKey, kind: 'mix' };
   const keys = chainKeys({ ...cache, key: mixKey }, chain, frame);
-  return cache.cache.get<{ img: Frame }>(keys[keys.length - 1])?.img ?? null;
+  return { key: keys[keys.length - 1], kind: 'step' };
+}
+
+/** A still's chain output as already cached (every step a hit), or null. Nothing is rendered. */
+export function cachedStill(still: Still, sourceFrames: Frame[], longSide: number, frame: number, cache: ChainCache): Frame | null {
+  const { key } = stillKey(still, sourceFrames, longSide, frame, cache);
+  return cache.cache.get<{ img: Frame }>(key)?.img ?? null;
 }
 
 /**
@@ -162,6 +170,12 @@ export async function runChain(
       note: (m: string) => { notes[fx.id] = m; },
     };
     const params = resolveParams(def.params, fx.params);
+    // A temporal step's input is read back by later frames: share it (the mix when it's the first step).
+    if (def.temporal && cache?.share) {
+      settle();
+      if (i === 0) cache.share(cache.key, img, 'mix');
+      else cache.share(keys[i - 1], img, 'step', notes[chain[i - 1].id]);
+    }
     const t0 = trace.times ? now() : 0;
     const timed = () => {
       if (trace.times) trace.times[fx.id] = (trace.times[fx.id] ?? 0) + now() - t0;
@@ -194,6 +208,8 @@ export async function runChain(
     settle();
     img = await def.run(cloneFrame(img), params, ctx);
     if (cache) cache.cache.set(keys[i], { img, note: notes[fx.id] }, img.data.length);
+    // A carrying effect's own output is what the next frame continues from.
+    if (def.carries && cache?.share) cache.share(keys[i], img, 'step', notes[fx.id]);
     timed();
   }
   settle();

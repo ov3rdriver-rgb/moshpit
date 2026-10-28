@@ -18,6 +18,17 @@ const FRAME_CACHE = 12;
 /** The canvas host, plus the GPU when WebGL2 is available (per-pixel effects then run as shaders) and vision. */
 // Vision models (face mesh, segmentation) load from the app's model files on first use.
 const raster = { ...offscreenRaster, gpu: createWebglGpu() ?? undefined, vision: createMediapipeVision('moshpit-media://models') };
+/** Stages asked of the pool ('need'), by request id, resolved by its 'stage' answer. */
+const needs = new Map<number, (f: Frame | null) => void>();
+let needId = 0;
+function needStage(key: string): Promise<Frame | null> {
+  const id = ++needId;
+  return new Promise((res) => {
+    needs.set(id, res);
+    scope.postMessage({ t: 'need', id, key });
+  });
+}
+
 /** Render stages kept between jobs (sized by the pool's 'config' message). */
 const stages = new StageCache(256 * 1024 ** 2);
 
@@ -54,6 +65,16 @@ async function render(req: RenderRequest) {
     features: makeSampler(req.timeline.comps, req.timeline.media, (h) => analyses.get(h), req.live),
     cache: stages,
     cacheTag: String(req.sourceCap),
+    ...(req.shareHistory
+      ? {
+          // Shared the moment it exists: a later frame may be waiting on it, mid-render, on another worker.
+          share: (key, img, kind, note) => {
+            const data = img.data.slice().buffer;
+            scope.postMessage({ t: 'share', seed: { key, kind, width: img.width, height: img.height, data, note } }, [data]);
+          },
+          fetchStage: (key) => needStage(key),
+        }
+      : {}),
   }, req.longSide);
   const bg = req.timeline.comps.find((c) => c.id === req.comp)?.background ?? 'transparent';
   const tf = performance.now();
@@ -76,6 +97,12 @@ scope.onmessage = async (e) => {
   const m = e.data;
   if (m.t === 'media') {
     media.set(m.hash, m.bytes);
+    return;
+  }
+  if (m.t === 'stage') {
+    const res = needs.get(m.id);
+    needs.delete(m.id);
+    res?.(m.seed ? { width: m.seed.width, height: m.seed.height, data: new Uint8ClampedArray(m.seed.data) } : null);
     return;
   }
   if (m.t === 'config') {

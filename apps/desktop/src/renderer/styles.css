@@ -909,3 +909,8 @@ body {
 .sizebox input{width:62px}
 .sizebox .lock{padding:2px 6px;font-size:12px}
 .sizebox .lock.on{color:var(--cy);border-color:var(--cy)}
+.fx header .idx.grip{cursor:grab;touch-action:none;user-select:none}
+.fx header .idx.grip:active{cursor:grabbing}
+.fx.dragging{opacity:.45}
+.fx.drop-before{box-shadow:0 -2px 0 var(--cy),0 -3px 0 var(--cy)}
+.stack.drop-end>.fx:last-of-type{box-shadow:0 2px 0 var(--cy),0 3px 0 var(--cy)}

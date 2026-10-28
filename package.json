@@ -17,6 +17,7 @@
     "profile": "pnpm -C apps/desktop profile",
     "profile:export": "pnpm -C apps/desktop profile:export",
     "profile:project": "pnpm -C apps/desktop profile:project",
+    "hotspots": "pnpm -C apps/desktop hotspots",
     "bench:video": "pnpm --filter @moshpit/desktop bench:video",
     "ffmpeg": "node tools/ffmpeg/fetch.mjs",
     "models": "node tools/models/fetch.mjs",

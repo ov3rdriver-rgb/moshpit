@@ -225,10 +225,41 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
   const notes = useApp((s) => s.notes);
   const times = useApp((s) => s.times);
   const openCard = (id: string | undefined) => id && store.setState((s) => ({ open: { ...s.open, [id]: true } }));
+  // Dragging a card by its number: `over` is the slot the pointer is above (0 … chain.length).
+  const [drag, setDrag] = useState<{ id: string; from: number; over: number } | null>(null);
+  const stackRef = useRef<HTMLDivElement>(null);
+  const slotAt = (y: number) => {
+    const cards = [...(stackRef.current?.querySelectorAll<HTMLElement>('.fx') ?? [])];
+    let over = 0;
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (y > r.top + r.height / 2) over++;
+    }
+    return over;
+  };
+  const grab = (e: React.PointerEvent, id: string, from: number) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    setDrag({ id, from, over: from });
+    const move = (m: PointerEvent) => setDrag({ id, from, over: slotAt(m.clientY) });
+    const up = (m: PointerEvent) => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      const over = slotAt(m.clientY), to = over > from ? over - 1 : over;
+      setDrag(null);
+      if (to !== from) tryRun('effect.move', { effect: id, delta: to - from });
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
   return (
     <section className="panel">
       <div className="ph"><h2>{title}</h2><span className="aux">{aux}</span></div>
-      <div className="stack">
+      <div className={'stack' + (drag && drag.over === chain.length ? ' drop-end' : '')} ref={stackRef}>
         {chain.map((fx, i) => {
           const def = EFFECTS[fx.type];
           const ib = (t: string, label: string, fn: () => void, dis = false) => (
@@ -251,9 +282,9 @@ function Chain({ title, aux, target }: { title: string; aux: string; target: str
           return (
             <Fragment key={fx.id}>
             {split}
-            <div className={'fx' + (fx.on ? '' : ' off')} data-fx={fx.type}>
+            <div className={'fx' + (fx.on ? '' : ' off') + (drag?.id === fx.id ? ' dragging' : '') + (drag && drag.over === i ? ' drop-before' : '')} data-fx={fx.type} data-fxid={fx.id}>
               <header>
-                <span className="idx">{String(i + 1).padStart(2, '0')}</span>
+                <span className="idx grip" title="Drag to move this effect up or down the chain" onPointerDown={(e) => grab(e, fx.id, i)}>{String(i + 1).padStart(2, '0')}</span>
                 <input type="checkbox" checked={fx.on} aria-label={'Enable ' + def.label} title="Turn this effect on or off" onChange={() => tryRun('effect.set', { effect: fx.id, on: !fx.on })} />
                 <button type="button" className="name" title={`${EFFECT_HELP[fx.type] ?? def.label} Click to show or hide its settings.`} aria-expanded={!!open[fx.id]} onClick={() => actions.toggleOpen(fx.id)}>
                   {def.label}

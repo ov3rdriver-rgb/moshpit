@@ -42,6 +42,20 @@ try {
   await rendered(page);
   assert.equal(await page.locator('.th').count(), 3, 'three sample sources');
   assert.equal(await page.locator('.fx').count(), 6, 'default chain');
+  // Drag the second effect's number above the first: the chain reorders (the second card is the visible, closed one).
+  {
+    const order = () => page.evaluate(() => [...document.querySelectorAll('.fx')].map((e) => e.getAttribute('data-fx')));
+    const was = await order();
+    await page.locator('.fx .idx.grip').nth(1).scrollIntoViewIfNeeded();
+    const grip = await page.locator('.fx .idx.grip').nth(1).boundingBox(), first = await page.locator('.fx').first().boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(first.x + 20, first.y + 4, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await order(), [was[1], was[0], ...was.slice(2)], 'dragged to the top');
+    await menu(app, 'undo');
+    assert.deepEqual(await order(), was);
+  }
   if (shots) await page.screenshot({ path: join(shots, 'boot.png') });
 
   // Tests get no first-run offer. Help → Walkthrough: every step's control is on screen, and a step ticks itself off.

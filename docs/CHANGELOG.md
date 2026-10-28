@@ -287,3 +287,8 @@ Profiled the owner's heavy comp (two 10-source collage clips with four LFOs on t
 ## Tracks blend on the GPU (2026-10-28)
 
 A second track blended over the first cost 50 ms a frame at 960 px through the 2-D canvas (two putImageData, a software blend, a getImageData; hue was the worst). Track compositing now runs as one shader pass with the canvas's blend modes and the track's opacity: 10 ms. Matches the canvas within rounding (parity tests for every mode). The owner's two-track comp: ~350 → ~270 ms a frame; trace point `_blend` shows it.
+
+## Hotspots suite, draggable effects (2026-10-28)
+
+- **`pnpm hotspots`**: times every effect on its own, every track blend and each temporal effect playing in order (1080p clip, 540p preview), flags what can't hold 30 fps on one worker (over 25 ms a frame), and fails on a regression of more than 25 % + 3 ms against `apps/desktop/e2e/hotspots.json` (`--baseline` re-records it). First baseline on the RTX 3060 laptop: one hot spot at default settings, Cut-out (39 ms); Echo 18, Tracker 16, Datamosh bleed 15, Flow sort 14, Pixel sort 13; every blend 3–4 ms; every temporal effect plays at 30 fps.
+- **Effects drag up and down the chain** by their number (a line shows where they'll land); the arrows stay.

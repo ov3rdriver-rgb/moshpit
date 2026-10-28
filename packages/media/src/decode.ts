@@ -31,8 +31,9 @@ function args(path: string, o: DecodeOptions) {
 export class FrameReader implements AsyncIterable<Uint8Array> {
   private proc;
   private frameBytes: number;
-  private pending: Buffer[] = [];
-  private pendingBytes = 0;
+  /** The frame being filled from stdout chunks, and how much of it is there: one copy per frame. */
+  private cur: Uint8Array | null = null;
+  private filled = 0;
   private ready: Uint8Array[] = [];
   private waiters: ((r: IteratorResult<Uint8Array>) => void)[] = [];
   private failers: ((e: Error) => void)[] = [];
@@ -50,15 +51,19 @@ export class FrameReader implements AsyncIterable<Uint8Array> {
   }
 
   private onData(b: Buffer) {
-    this.pending.push(b);
-    this.pendingBytes += b.length;
-    while (this.pendingBytes >= this.frameBytes) {
-      const all = Buffer.concat(this.pending);
-      const frame = new Uint8Array(all.buffer.slice(all.byteOffset, all.byteOffset + this.frameBytes));
-      const rest = all.subarray(this.frameBytes);
-      this.pending = rest.length ? [rest] : [];
-      this.pendingBytes = rest.length;
-      this.push(frame);
+    let at = 0;
+    while (at < b.length) {
+      this.cur ??= new Uint8Array(this.frameBytes);
+      const n = Math.min(b.length - at, this.frameBytes - this.filled);
+      this.cur.set(b.subarray(at, at + n), this.filled);
+      this.filled += n;
+      at += n;
+      if (this.filled === this.frameBytes) {
+        const frame = this.cur;
+        this.cur = null;
+        this.filled = 0;
+        this.push(frame);
+      }
     }
     if (this.ready.length >= this.ahead) this.proc.stdout.pause();
   }

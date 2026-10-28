@@ -1,0 +1,27 @@
+// Profile a 1080p H.264 export of the default chain: where each frame's time goes (`pnpm profile:export` after `pnpm build`).
+﻿import { execFileSync } from 'node:child_process';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron } from 'playwright';
+const root = process.cwd();
+const ff = join(root, 'resources/ffmpeg/win32-x64/ffmpeg.exe');
+const dir = await mkdtemp(join(tmpdir(), 'moshpit-xprof-'));
+const clip = join(dir, 'clip.mp4');
+execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=5', '-c:v', 'mpeg4', '-q:v', '4', clip]);
+const app = await electron.launch({ args: [root], env: { ...process.env, MOSHPIT_E2E_DIR: dir, MOSHPIT_E2E_OPEN: clip } });
+const menu = (c) => app.evaluate(({ BrowserWindow }, cmd) => BrowserWindow.getAllWindows()[0].webContents.send('menu', cmd), c);
+const page = await app.firstWindow();
+await page.waitForFunction(() => /^Rendered/.test(document.querySelector('#status')?.textContent ?? ''));
+await menu('addImages');
+await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
+await page.selectOption('#size', '1920x1080');
+await page.waitForFunction(() => !document.querySelector('.transport .tag'), null, { timeout: 120000 });
+await page.selectOption('#format', 'h264');
+await page.click('#export');
+await page.waitForFunction(() => { const j = window.__moshpitState().jobs; return j.length && j.every((x) => x.state !== 'queued' && x.state !== 'running'); }, null, { timeout: 300000 });
+const s = await page.evaluate(() => window.__moshpitExport());
+const per = (k) => (s[k] / Math.max(1, s.frames)).toFixed(0);
+console.log(`export ${s.frames} frames in ${(s.wallMs / 1000).toFixed(1)} s = ${(s.frames / (s.wallMs / 1000)).toFixed(1)} fps; per frame: build ${per('buildMs')} ms, queue+render ${per('renderMs')} ms (worker ${per('workMs')} ms), waited ${per('waitMs')} ms, write IPC ${per('writeMs')} ms`);
+console.log('job:', JSON.stringify((await page.evaluate(() => window.__moshpitState().jobs[0])).state));
+await app.close();

@@ -169,21 +169,41 @@ async function run(t: Task) {
     await window.moshpit.exportStart(id, opts);
     // Render ahead across the workers, and write strictly in order.
     const inflight = new Map<number, Promise<ArrayBuffer>>();
+    const st = exportStats;
+    Object.assign(st, { frames: 0, buildMs: 0, renderMs: 0, workMs: 0, waitMs: 0, writeMs: 0, wallMs: 0 });
+    const w0 = performance.now();
     const want = (f: number) => {
-      if (f < t.range.out && !inflight.has(f))
+      if (f < t.range.out && !inflight.has(f)) {
+        const t0 = performance.now();
+        let t1 = 0;
         inflight.set(
           f,
           buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n), carries && f !== t.range.in ? 1 : undefined)
-            .then((r) => pool.render(r, 'batch', undefined, carries ? 0 : depth ? Math.floor(f / chunk) : undefined))
-            .then((o) => o.data),
+            .then((r) => {
+              t1 = performance.now();
+              st.buildMs += t1 - t0;
+              return pool.render(r, 'batch', undefined, carries ? 0 : depth ? Math.floor(f / chunk) : undefined);
+            })
+            .then((o) => {
+              st.renderMs += performance.now() - t1;
+              st.workMs += o.ms;
+              return o.data;
+            }),
         );
+      }
     };
     for (let f = t.range.in; f < t.range.out; f++) {
       if (t.cancelled) throw new Error('cancelled');
       for (let a = f; a < f + ahead; a++) want(a);
+      const tw = performance.now();
       const data = await inflight.get(f)!;
       inflight.delete(f);
+      st.waitMs += performance.now() - tw;
+      const tx = performance.now();
       await window.moshpit.exportFrame(id, new Uint8Array(data));
+      st.writeMs += performance.now() - tx;
+      st.frames++;
+      st.wallMs = performance.now() - w0;
       const done = f - t.range.in + 1;
       if (done % 4 === 0 || done === job.frames) update(id, { done });
     }
@@ -202,3 +222,7 @@ async function run(t: Task) {
     feeds.close();
   }
 }
+
+/** Where an export's time goes (debug hook): per-frame sums over the last export. */
+export const exportStats = { frames: 0, buildMs: 0, renderMs: 0, workMs: 0, waitMs: 0, writeMs: 0, wallMs: 0 };
+(globalThis as unknown as { __moshpitExport?: () => unknown }).__moshpitExport = () => ({ ...exportStats });

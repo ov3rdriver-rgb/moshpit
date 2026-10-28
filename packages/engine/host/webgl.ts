@@ -93,7 +93,7 @@ function make(gl: WebGL2RenderingContext): Gpu {
       gl.readPixels(0, 0, img.width, img.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
       return { width: img.width, height: img.height, data };
     },
-    run(g: GpuImage, shader: { id: string; frag: string }, uniforms: Record<string, number | number[]>, data: GpuData[] = []) {
+    run(g: GpuImage, shader: { id: string; frag: string }, uniforms: Record<string, number | number[]>, data: GpuData[] = [], inputs: GpuImage[] = []) {
       const input = g as Img, out = image(input.width, input.height), p = program(shader.id, shader.frag);
       gl.useProgram(p.prog);
       const loc = (name: string) => {
@@ -112,6 +112,11 @@ function make(gl: WebGL2RenderingContext): Gpu {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.uniform1i(loc(`data${i}`), 1 + i);
+      });
+      inputs.forEach((im, i) => {
+        gl.activeTexture(gl.TEXTURE1 + data.length + i);
+        gl.bindTexture(gl.TEXTURE_2D, (im as Img).tex);
+        gl.uniform1i(loc(`src${i + 1}`), 1 + data.length + i);
       });
       for (const [name, v] of Object.entries(uniforms)) {
         const l = loc(name);

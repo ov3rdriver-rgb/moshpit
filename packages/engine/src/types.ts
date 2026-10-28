@@ -71,7 +71,8 @@ export interface GpuData {
 export interface Gpu {
   upload(f: Frame): GpuImage;
   download(img: GpuImage): Frame;
-  run(input: GpuImage, shader: { id: string; frag: string }, uniforms: Record<string, number | number[]>, data?: GpuData[]): GpuImage;
+  /** `inputs`: more images, bound as `src1`, `src2`… (a blend's backdrop, for one). */
+  run(input: GpuImage, shader: { id: string; frag: string }, uniforms: Record<string, number | number[]>, data?: GpuData[], inputs?: GpuImage[]): GpuImage;
   release(img: GpuImage): void;
 }
 

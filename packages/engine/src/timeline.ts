@@ -8,6 +8,7 @@ import { stageKey, type StageCache } from './cache';
 import { resolveParams } from './params';
 import type { EffectInstance, Still } from './model';
 import { cachedStill, fitSources, frameSize, now, renderStill, runChain, stillKey, trace, type ChainHistory, type ChainPrevious, type RenderResult } from './pipeline';
+import { gpuComposite } from './blend';
 import { EFFECTS } from './registry';
 import type { Frame, Raster } from './types';
 import { makeFrame } from './util';
@@ -337,6 +338,7 @@ const MEDIA_BASE = resolveParams(BASE_PARAMS, { mode: 'single', a: 0 });
 function composite(acc: Frame | null, layer: Frame, track: Track, W: number, H: number, raster: Raster): Frame {
   // An opaque normal layer on nothing is the result as-is: canvas compositing would round semi-transparent pixels.
   if (!acc && track.opacity >= 1 && track.blend === 'normal') return layer;
+  if (acc && raster.gpu) return gpuComposite(raster.gpu, acc, layer, track.blend, track.opacity);
   const c = raster.canvas(W, H), x = raster.ctx(c);
   if (acc) x.drawImage(raster.fromFrame(acc), 0, 0);
   x.globalAlpha = Math.max(0, Math.min(1, track.opacity));
@@ -520,7 +522,9 @@ export async function renderComp(
     const clip = clipAt(track, frame);
     if (!clip || depth > 8) continue;
     const img = await clipImage(clip.id, frame, undefined, acc);
+    const tc = trace.times ? now() : 0;
     if (img) acc = composite(acc, img, track, W, H, raster);
+    if (trace.times) trace.times['_blend'] = (trace.times['_blend'] ?? 0) + now() - tc;
   }
 
   let out = acc ?? makeFrame(W, H);

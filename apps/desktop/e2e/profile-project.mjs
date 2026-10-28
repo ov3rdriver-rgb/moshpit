@@ -20,5 +20,5 @@ const fps = ((b.f - a.f - (b.d - a.d)) / ((b.t - a.t) / 1000)).toFixed(1);
 const chain = await page.evaluate(() => window.__moshpitState().project.comps[0].tracks.flatMap((t) => t.clips[0].chain.filter((f) => f.on).map((f) => [f.id, f.type])));
 const t = chain.map(([id, type]) => `${type}=${Math.round(b.times[id] ?? 0)}`).join(' ');
 const notes = Object.entries(b.notes).filter(([, v]) => /face/.test(v)).map(([, v]) => v).join(' | ');
-console.log(`your project: ${fps} fps, ${b.d - a.d} dropped in 4 s, worker ${((b.ms - a.ms) / Math.max(1, b.n - a.n)).toFixed(0)} ms/frame; per effect (both clips): ${t}; mix=${Math.round(b.times._mix ?? 0)} total=${Math.round(b.times._total ?? 0)}; notes: ${notes}`);
+console.log(`your project: ${fps} fps, ${b.d - a.d} dropped in 4 s, worker ${((b.ms - a.ms) / Math.max(1, b.n - a.n)).toFixed(0)} ms/frame; per effect (both clips): ${t}; mix=${Math.round(b.times._mix ?? 0)} blend=${Math.round(b.times._blend ?? 0)} flatten=${Math.round(b.times._flatten ?? 0)} total=${Math.round(b.times._total ?? 0)}; notes: ${notes}`);
 await app.close();

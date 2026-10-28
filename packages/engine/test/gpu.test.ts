@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import { createWebglGpu } from '../host/webgl';
-import { makeInstance, runChain, type Frame } from '../src';
+import { gpuComposite, makeInstance, runChain, type Frame } from '../src';
 
 function img(W: number, H: number): Frame {
   const data = new Uint8ClampedArray(W * H * 4);
@@ -51,6 +51,25 @@ describe.skipIf(!gpu)('GPU effects match the CPU', () => {
     const g = await runChain(img(256, 160), chain, 1, 0, [], { ...offscreenRaster, gpu: gpu! }, {});
     expect(diff(cpu, g)).toBeLessThan(0.5);
   });
+});
+
+describe.skipIf(!gpu)('GPU track compositing matches the canvas', () => {
+  const back = img(256, 160);
+  const layer: Frame = { width: 256, height: 160, data: new Uint8ClampedArray(256 * 160 * 4) };
+  for (let i = 0; i < layer.data.length; i += 4) layer.data.set([(i * 13) & 255, 255 - ((i >> 2) & 255), (i >> 4) & 255, i % 7 === 0 ? 90 : 255], i);
+  const canvasBlend = (blend: string, opacity: number) => {
+    const c = offscreenRaster.canvas(256, 160), x = offscreenRaster.ctx(c);
+    x.drawImage(offscreenRaster.fromFrame(back), 0, 0);
+    x.globalAlpha = opacity;
+    x.globalCompositeOperation = (blend === 'normal' ? 'source-over' : blend) as GlobalCompositeOperation;
+    x.drawImage(offscreenRaster.fromFrame(layer), 0, 0);
+    return offscreenRaster.toFrame(c);
+  };
+  for (const [blend, opacity, tol] of [['normal', 1, 1], ['normal', 0.4, 2], ['screen', 1, 2], ['multiply', 0.7, 2], ['difference', 1, 2], ['exclusion', 1, 2], ['overlay', 1, 2.5], ['hard-light', 1, 2.5], ['lighter', 1, 2], ['hue', 1, 3], ['color-dodge', 1, 3]] as [string, number, number][])
+    test(`${blend} at ${opacity}`, () => {
+      const g = gpuComposite(gpu!, back, layer, blend as never, opacity);
+      expect(diff(canvasBlend(blend, opacity), g)).toBeLessThan(tol);
+    });
 });
 
 test('WebGL2 is available to the engine tests', () => {

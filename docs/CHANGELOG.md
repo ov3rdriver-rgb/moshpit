@@ -283,3 +283,7 @@ Profiled the owner's heavy comp (two 10-source collage clips with four LFOs on t
 - **Four workers by default, and a workers setting** (transport bar). On this 6P + 8E hybrid laptop, 6 workers made every frame take twice as long (the extra ones ran on efficiency cores): 9.5 fps with 6, 12.2 with 4. `MOSHPIT_WORKERS` overrides it too.
 - **Face glitch uses the face detector** (BlazeFace, a new 224 KB model, pinned) when it only needs boxes ('auto'); 'face mesh' keeps the landmarker. Both models get a small nearest-sampled copy of the frame instead of the full one (the conversion of a 960 px frame cost more than the network): 27 → 14 ms per effect.
 - The comp now plays at 11–12 fps. What's left per frame, both clips: collage mix 71 ms, two pixel sorts 94, four face glitches 61, two trackers 40. A GPU pixel sort is the next big step (BACKLOG).
+
+## Tracks blend on the GPU (2026-10-28)
+
+A second track blended over the first cost 50 ms a frame at 960 px through the 2-D canvas (two putImageData, a software blend, a getImageData; hue was the worst). Track compositing now runs as one shader pass with the canvas's blend modes and the track's opacity: 10 ms. Matches the canvas within rounding (parity tests for every mode). The owner's two-track comp: ~350 → ~270 ms a frame; trace point `_blend` shows it.

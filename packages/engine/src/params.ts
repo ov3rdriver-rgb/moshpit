@@ -62,7 +62,11 @@ export interface EffectDef<P extends ParamSchema = ParamSchema> {
    */
   gpu?: {
     frag: string;
-    setup(p: Resolved<P>, ctx: EffectContext, width: number, height: number): { uniforms: Record<string, number | number[]>; data?: GpuData[] };
+    setup(p: Resolved<P>, ctx: EffectContext, width: number, height: number, input?: Frame): { uniforms: Record<string, number | number[]>; data?: GpuData[] };
+    /** The setup reads the input's pixels (`input`): after other GPU steps, that costs a readback. */
+    needsInput?: boolean;
+    /** Run the shader this many times over its own output (default 1), with the same uniforms and data. */
+    passes?(p: Resolved<P>): number;
   };
   /** The frame passed in is owned by the effect and may be mutated. */
   run(frame: Frame, params: Resolved<P>, ctx: EffectContext): Frame | Promise<Frame>;

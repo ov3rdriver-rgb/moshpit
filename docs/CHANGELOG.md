@@ -255,3 +255,11 @@ Fixes for the first round of hands-on feedback: slow video playback, an app that
 - Measured (1080p comp, 540p preview, RTX 3060 laptop, Transform + Feedback memory 8): 3 fps with 97 dropped → **30 fps, 0 dropped**, 15 ms a frame in the worker. `pnpm bench:video` runs the same case; its numbers vary with whatever else the machine is doing.
 - Engine: `ctx.previous(n)` (a temporal effect's own output n frames back, from the cache only), `cachedStill`, `carriesState`, the `carries` flag on effects, `framesNeeded(..., historyCap)`; trace points `_mix`, `_sig`, `_flatten`, `_total`.
 - Bench after (same machine, quiet): Feedback 29.9 fps and Datamosh bleed 30.2 fps, 0 dropped, 17–21 ms a frame; every playback case at budget. Tester build 0.2.0-beta.3.
+
+## Faster heavy effects (2026-10-28)
+
+The default chain at 1080p, per frame in one worker (`pnpm profile`): **355 → 184 ms**.
+- **Datamosh on the GPU** (88 → 6 ms): the block field (motion, hits) is computed on the CPU in the same RNG order, one texel per macroblock; the frame loop is a multi-pass shader. Matches the CPU version to within rounding (new parity tests).
+- **Pixel sort** (135 → 57 ms): a counting sort on the key with small in-place bucket sorts replaces the float-keyed sort; the order is identical (goldens unchanged). What's left is memory access down columns.
+- **JPEG corrupt** (62 → 55 ms): the codec round trip runs at 1024 px at most and scales up, so its blocks follow `k` like every other size.
+- Engine: GPU effects may take several passes (`gpu.passes`), read their input (`gpu.needsInput`, with a readback only after other GPU steps) and use 2-D data textures.

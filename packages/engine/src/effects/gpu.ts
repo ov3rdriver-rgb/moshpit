@@ -1,10 +1,10 @@
 // GPU (WebGL2) versions of the per-pixel effects, attached to their CPU definitions. The CPU `run` stays the
 // reference (and the prototype-parity path); these may differ slightly (random grain, averaging, filtering).
-import type { EffectContext, GpuData } from '../types';
-import { crush, mirror, noise, rgb, slices } from './pixel';
+import type { EffectContext, Frame, GpuData } from '../types';
+import { crush, datamosh, mirror, moshField, noise, rgb, slices } from './pixel';
 import { transform, wave } from './motion';
 
-type Setup = (p: Record<string, unknown>, ctx: EffectContext, W: number, H: number) => { uniforms: Record<string, number | number[]>; data?: GpuData[] };
+type Setup = (p: Record<string, unknown>, ctx: EffectContext, W: number, H: number, input?: Frame) => { uniforms: Record<string, number | number[]>; data?: GpuData[] };
 const attach = (def: object, frag: string, setup: Setup) => Object.assign(def, { gpu: { frag, setup } });
 
 attach(rgb, `
@@ -146,3 +146,21 @@ void main() {
 }`, (p, _ctx, W, H) => ({
   uniforms: { ox: Number(p.x) * W, oy: Number(p.y) * H, zoom: Number(p.zoom), rot: (Number(p.rot) * Math.PI) / 180, clear: p.edge === 'clear' ? 1 : 0 },
 }));
+
+// Datamosh: the block field (motion in whole pixels, hit or not) comes from the CPU, one texel per block; each
+// pass moves the hit blocks' pixels along it, over the last pass, `frames` times.
+attach(datamosh, `
+uniform sampler2D data0;
+uniform float block;
+void main() {
+  ivec2 p = px();
+  vec4 d = texelFetch(data0, p / int(block), 0);
+  if (d.z < 0.5 || (d.x == 0.0 && d.y == 0.0)) { o = texelFetch(src, p, 0); return; }
+  o = at(p.x - int(d.x), p.y - int(d.y));
+}`, (p, ctx, W, H, input) => {
+  const { B, bw, bh, vx, vy, act } = moshField(input ?? { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) }, p as never, ctx.k, ctx.rng, ctx.sources);
+  const data = new Float32Array(bw * bh * 4);
+  for (let i = 0; i < bw * bh; i++) data.set([vx[i], vy[i], act[i], 0], i * 4);
+  return { uniforms: { block: B }, data: [{ width: bw, height: bh, data }] };
+});
+Object.assign(datamosh.gpu!, { needsInput: true, passes: (p: { frames: number }) => p.frames });

@@ -108,7 +108,7 @@ function make(gl: WebGL2RenderingContext): Gpu {
         dataTex[i] ??= gl.createTexture()!;
         gl.activeTexture(gl.TEXTURE1 + i);
         gl.bindTexture(gl.TEXTURE_2D, dataTex[i]);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, d.width, 1, 0, gl.RGBA, gl.FLOAT, d.data);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, d.width, d.height ?? 1, 0, gl.RGBA, gl.FLOAT, d.data);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.uniform1i(loc(`data${i}`), 1 + i);

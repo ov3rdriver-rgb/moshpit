@@ -1,6 +1,6 @@
 // Pure pixel-maths effects, ported from prototype/moshpit.html.
 import { bool, defineEffect, enumP, num, source } from '../params';
-import type { Rng } from '../types';
+import type { Frame, Rng, Source } from '../types';
 import { clamp, makeFrame, reflect, u32, wrap } from '../util';
 
 /* --- pixel sort --- */
@@ -22,11 +22,23 @@ function keyOf(v: number, key: SortKey) {
   if (key === 'blue') return b;
   return (r * 77 + g * 150 + b * 29) >> 8;
 }
+/** Scratch for sortRuns: a key histogram and a run's values, so no run allocates. */
+export interface SortScratch {
+  counts: Int32Array;
+  starts: Int32Array;
+  tmp: Uint32Array;
+}
+export const sortScratch = (L: number): SortScratch => ({ counts: new Int32Array(257), starts: new Int32Array(257), tmp: new Uint32Array(L) });
+
+/**
+ * Sort each run of pixels whose key is within [lo, hi]: by key, ties by pixel value (ascending; `rev` flips the
+ * run). A counting sort on the 8-bit key places the run, then each key's few values sort natively.
+ */
 export function sortRuns(
   u: Uint32Array, idx: Int32Array, keys: Uint8Array, L: number, lo: number, hi: number,
-  maxRun: number, rng: Rng, rev: boolean, buf: Float64Array,
+  maxRun: number, rng: Rng, rev: boolean, scratch: SortScratch,
 ) {
-  const P = 4294967296;
+  const { counts, starts, tmp } = scratch;
   let i = 0;
   while (i < L) {
     if (keys[i] < lo || keys[i] > hi) { i++; continue; }
@@ -35,9 +47,26 @@ export function sortRuns(
     while (j < L && j < lim && keys[j] >= lo && keys[j] <= hi) j++;
     const len = j - i;
     if (len > 1) {
-      for (let t = 0; t < len; t++) buf[t] = keys[i + t] * P + u[idx[i + t]];
-      const s = buf.subarray(0, len).sort();
-      for (let t = 0; t < len; t++) u[idx[i + t]] = s[rev ? len - 1 - t : t] % P;
+      counts.fill(0, lo, hi + 2);
+      for (let t = 0; t < len; t++) counts[keys[i + t] + 1]++;
+      starts[lo] = 0;
+      for (let q = lo; q <= hi; q++) starts[q + 1] = starts[q] + counts[q + 1];
+      counts.set(starts.subarray(lo, hi + 2), lo);
+      for (let t = 0; t < len; t++) tmp[counts[keys[i + t]]++] = u[idx[i + t]];
+      for (let q = lo; q <= hi; q++) {
+        const a = starts[q], b = starts[q + 1], n = b - a;
+        if (n < 2) continue;
+        // Small buckets (nearly all of them) sort in place; big ones natively. No allocation per bucket.
+        if (n <= 24) {
+          for (let x = a + 1; x < b; x++) {
+            const v = tmp[x];
+            let y = x - 1;
+            while (y >= a && tmp[y] > v) { tmp[y + 1] = tmp[y]; y--; }
+            tmp[y + 1] = v;
+          }
+        } else tmp.subarray(a, b).sort();
+      }
+      for (let t = 0; t < len; t++) u[idx[i + t]] = tmp[rev ? len - 1 - t : t];
     }
     i = j;
   }
@@ -56,11 +85,17 @@ export const pixelsort = defineEffect({
     const W = img.width, H = img.height, u = u32(img);
     const lo = Math.min(p.lo, p.hi), hi = Math.max(p.lo, p.hi);
     const vert = p.dir === 'vertical', L = vert ? H : W, N = vert ? W : H;
-    const keys = new Uint8Array(L), idx = new Int32Array(L), buf = new Float64Array(L);
+    const keys = new Uint8Array(L), idx = new Int32Array(L), scratch = sortScratch(L);
     const maxRun = p.chunk > 0 ? Math.max(2, Math.round(p.chunk * k)) : Infinity;
+    const bright = p.key === 'brightness', step = vert ? W : 1;
     for (let n = 0; n < N; n++) {
-      for (let i = 0; i < L; i++) { const id = vert ? i * W + n : n * W + i; idx[i] = id; keys[i] = keyOf(u[id], p.key); }
-      sortRuns(u, idx, keys, L, lo, hi, maxRun, rng, p.rev, buf);
+      let id = vert ? n : n * W;
+      for (let i = 0; i < L; i++, id += step) {
+        idx[i] = id;
+        const v = u[id];
+        keys[i] = bright ? ((v & 255) * 77 + ((v >>> 8) & 255) * 150 + ((v >>> 16) & 255) * 29) >> 8 : keyOf(v, p.key);
+      }
+      sortRuns(u, idx, keys, L, lo, hi, maxRun, rng, p.rev, scratch);
     }
     return img;
   },
@@ -79,8 +114,34 @@ export const datamosh = defineEffect({
   },
   run(img, p, { rng, k, sources }) {
     const W = img.width, H = img.height;
-    const B = Math.max(4, Math.round(p.block * k)), bw = Math.ceil(W / B), bh = Math.ceil(H / B), nb = bw * bh;
-    const md = p.motion < 0 || !sources.length ? img.data : sources[wrap(p.motion, sources.length)].frame.data;
+    const { B, bw, bh, vx, vy, act } = moshField(img, p, k, rng, sources);
+    let cur: Uint32Array = u32(img), nxt: Uint32Array = new Uint32Array(cur.length);
+    for (let f = 0; f < p.frames; f++) {
+      nxt.set(cur);
+      for (let by = 0; by < bh; by++)
+        for (let bx = 0; bx < bw; bx++) {
+          const i = by * bw + bx;
+          if (!act[i]) continue;
+          const dx = vx[i], dy = vy[i];
+          if (!dx && !dy) continue;
+          const x0 = bx * B, y0 = by * B, x1 = Math.min(W, x0 + B), y1 = Math.min(H, y0 + B);
+          for (let y = y0; y < y1; y++) {
+            const sy = wrap(y - dy, H) * W, row = y * W;
+            for (let x = x0; x < x1; x++) nxt[row + x] = cur[sy + wrap(x - dx, W)];
+          }
+        }
+      const t = cur; cur = nxt; nxt = t;
+    }
+    return makeFrame(W, H, new Uint8ClampedArray(cur.buffer, cur.byteOffset, cur.length * 4));
+  },
+});
+
+/** Datamosh's per-block motion (whole pixels) and which blocks are hit; the RNG is read in a fixed order. */
+export function moshField(img: Frame, p: { block: number; amount: number; drift: number; swirl: number; motion: number }, k: number, rng: Rng, sources: Source[]) {
+  const W = img.width, H = img.height;
+  const B = Math.max(4, Math.round(p.block * k)), bw = Math.ceil(W / B), bh = Math.ceil(H / B), nb = bw * bh;
+  const md = p.motion < 0 || !sources.length ? img.data : sources[wrap(p.motion, sources.length)].frame.data;
+  {
     const lum = (x: number, y: number) => {
       x = clamp(x | 0, 0, W - 1); y = clamp(y | 0, 0, H - 1);
       const o = (y * W + x) * 4;
@@ -112,26 +173,9 @@ export const datamosh = defineEffect({
         vy[i] = Math.round(((1 - sw) * gy[i] / mg + sw * noise(nY, bx / gs, by / gs)) * drift);
         act[i] = rng() < p.amount ? 1 : 0;
       }
-    let cur: Uint32Array = u32(img), nxt: Uint32Array = new Uint32Array(cur.length);
-    for (let f = 0; f < p.frames; f++) {
-      nxt.set(cur);
-      for (let by = 0; by < bh; by++)
-        for (let bx = 0; bx < bw; bx++) {
-          const i = by * bw + bx;
-          if (!act[i]) continue;
-          const dx = vx[i], dy = vy[i];
-          if (!dx && !dy) continue;
-          const x0 = bx * B, y0 = by * B, x1 = Math.min(W, x0 + B), y1 = Math.min(H, y0 + B);
-          for (let y = y0; y < y1; y++) {
-            const sy = wrap(y - dy, H) * W, row = y * W;
-            for (let x = x0; x < x1; x++) nxt[row + x] = cur[sy + wrap(x - dx, W)];
-          }
-        }
-      const t = cur; cur = nxt; nxt = t;
-    }
-    return makeFrame(W, H, new Uint8ClampedArray(cur.buffer, cur.byteOffset, cur.length * 4));
-  },
-});
+    return { B, bw, bh, vx, vy, act };
+  }
+}
 
 /* --- RGB channel split --- */
 export const rgb = defineEffect({

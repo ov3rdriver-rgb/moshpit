@@ -134,11 +134,14 @@ export async function runChain(
   }
   const gpu = raster.gpu;
   let tex: GpuImage | null = null;
+  /** Whether `img` still holds the pixels of `tex` (no GPU step has run since it was uploaded). */
+  let imgCurrent = true;
   const settle = () => {
     if (!tex) return;
-    img = gpu!.download(tex);
+    if (!imgCurrent) img = gpu!.download(tex);
     gpu!.release(tex);
     tex = null;
+    imgCurrent = true;
   };
   let last = -1;
   chain.forEach((fx, i) => { if (fx.on && EFFECTS[fx.type]) last = i; });
@@ -159,11 +162,21 @@ export async function runChain(
     };
     // GPU effects run back to back on the GPU; the image only comes back for a CPU effect or the end.
     if (gpu && def.gpu && !def.temporal) {
-      if (!tex) tex = gpu.upload(img);
-      const { uniforms, data } = def.gpu.setup(params, ctx, img.width, img.height);
-      const next = gpu.run(tex, { id: fx.type, frag: def.gpu.frag }, uniforms, data);
-      gpu.release(tex);
-      tex = next;
+      if (!tex) {
+        tex = gpu.upload(img);
+        imgCurrent = true;
+      }
+      if (def.gpu.needsInput && !imgCurrent) {
+        img = gpu.download(tex);
+        imgCurrent = true;
+      }
+      const { uniforms, data } = def.gpu.setup(params, ctx, img.width, img.height, def.gpu.needsInput ? img : undefined);
+      for (let pass = 0, n = Math.max(1, Math.round(def.gpu.passes?.(params) ?? 1)); pass < n; pass++) {
+        const next = gpu.run(tex, { id: fx.type, frag: def.gpu.frag }, uniforms, data);
+        gpu.release(tex);
+        tex = next;
+        imgCurrent = false;
+      }
       // Cache the end of a GPU run (intermediate GPU steps aren't read back just to be cached).
       if (cache && i === last) {
         settle();

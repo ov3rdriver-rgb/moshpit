@@ -4,7 +4,7 @@ import { defineEffect, enumP, num } from '../params';
 import type { Frame } from '../types';
 import { COLOR_NAMES, COLORS, lumOf, makeFrame, u32 } from '../util';
 import { motionField } from './motion';
-import { sortRuns } from './pixel';
+import { sortRuns, sortScratch } from './pixel';
 
 /** A per-window number in 0–1 (a hash of the window, so every frame of it agrees). */
 function windowRoll(w: number, salt: number) {
@@ -72,7 +72,7 @@ export const flowsort = defineEffect({
     if (!prev) return img;
     const W = img.width, H = img.height, B = Math.max(4, Math.round(p.block * k)), s = Math.max(1, Math.round(B / 4));
     const field = motionField(prev, img, B, Math.max(2, Math.round(B / 2)), s), u = u32(img);
-    const idx = new Int32Array(Math.max(W, H)), keys = new Uint8Array(idx.length), buf = new Float64Array(idx.length);
+    const idx = new Int32Array(Math.max(W, H)), keys = new Uint8Array(idx.length), buf = sortScratch(idx.length);
     let bi = 0;
     for (let by = 0; by < H; by += B)
       for (let bx = 0; bx < W; bx += B, bi++) {

@@ -56,9 +56,10 @@ export interface GpuImage {
   readonly height: number;
 }
 
-/** Extra data a shader reads: a 1-row float texture (`data0`, `data1`…), texelFetch'd by index. */
+/** Extra data a shader reads: a float texture (`data0`, `data1`…) of `width` × `height` (default 1 row) RGBA texels, texelFetch'd by index. */
 export interface GpuData {
   width: number;
+  height?: number;
   data: Float32Array;
 }
 

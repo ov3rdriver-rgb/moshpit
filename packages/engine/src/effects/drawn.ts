@@ -3,7 +3,7 @@ import { bool, color, defineEffect, enumP, num, source, text } from '../params';
 import { mulberry32 } from '../rng';
 import type { FaceMesh, Frame, Raster } from '../types';
 import { clamp, COLOR_NAMES, COLORS, components, hex2rgb, hsv, isSkin, lumOf, rgb2hex, u32, wrap } from '../util';
-import { sortRuns } from './pixel';
+import { sortRuns, sortScratch } from './pixel';
 
 const BLENDS = ['difference', 'screen', 'lighter', 'exclusion', 'hue', 'overlay', 'color-dodge'] as const;
 
@@ -235,7 +235,7 @@ export const face = defineEffect({
             }
           }
         } else if (p.action === 'sort') {
-          const L = b.y1 - b.y0, idx = new Int32Array(L), keys = new Uint8Array(L), buf = new Float64Array(L);
+          const L = b.y1 - b.y0, idx = new Int32Array(L), keys = new Uint8Array(L), buf = sortScratch(L);
           for (let x = b.x0; x < b.x1; x++) {
             for (let i = 0; i < L; i++) { idx[i] = (b.y0 + i) * W + x; keys[i] = lumOf(u[idx[i]]); }
             sortRuns(u, idx, keys, L, 0, 255, Math.max(2, strength * 3), rng, false, buf);
@@ -571,8 +571,16 @@ export const tracker = defineEffect({
 
 /* --- JPEG byte corruption --- */
 async function jpegInner(img: Frame, raster: Raster, rng: () => number, p: { quality: number; hits: number; passes: number }) {
-  const W = img.width, H = img.height;
+  // Encode at 1024 px on the long side at most (the size everything is authored at): the 8 px blocks then
+  // scale with k like every other size, and a 4K frame pays for a quarter of its pixels.
+  const full = Math.max(img.width, img.height), down = full > JPEG_WORK ? JPEG_WORK / full : 1;
+  const W = Math.max(1, Math.round(img.width * down)), H = Math.max(1, Math.round(img.height * down));
   let c = raster.fromFrame(img);
+  if (down < 1) {
+    const small = raster.canvas(W, H);
+    raster.ctx(small).drawImage(c, 0, 0, W, H);
+    c = small;
+  }
   for (let pass = 0; pass < p.passes; pass++) {
     const src = await raster.encodeJpeg(c, p.quality);
     if (!src) break;
@@ -600,8 +608,14 @@ async function jpegInner(img: Frame, raster: Raster, rng: () => number, p: { qua
       }
     }
   }
+  if (down < 1) {
+    const big = raster.canvas(img.width, img.height);
+    raster.ctx(big).drawImage(c, 0, 0, img.width, img.height);
+    c = big;
+  }
   return raster.toFrame(c);
 }
+const JPEG_WORK = 1024;
 export const jpeg = defineEffect({
   type: 'jpeg', label: 'JPEG corrupt', backend: 'cpu',
   params: {

@@ -29,12 +29,21 @@ describe.skipIf(!gpu)('GPU effects match the CPU', () => {
     ['noise', {}, 12],
     ['wave', { amount: 40, size: 60, phase: 0.3 }, 0.5],
     ['transform', { x: 0.2, y: -0.1, zoom: 1.3, rot: 20 }, 6],
+    ['datamosh', {}, 0.01],
+    ['datamosh', { block: 8, amount: 0.9, drift: 20, frames: 12, swirl: 0.7 }, 0.01],
   ];
   for (const [type, params, tol] of cases)
     test(`${type} ${JSON.stringify(params)}`, async () => {
       const fx = makeInstance(type, params), cpu = await run(fx), g = await run(fx, { ...offscreenRaster, gpu: gpu! });
       expect(diff(cpu, g)).toBeLessThan(tol);
     });
+
+  test('a GPU step that reads its input (datamosh after a GPU step) matches the CPU chain', async () => {
+    const chain = ['rgb', 'datamosh', 'mirror'].map((t) => makeInstance(t));
+    const cpu = await runChain(img(256, 160), chain, 1, 0, [], offscreenRaster, {});
+    const g = await runChain(img(256, 160), chain, 1, 0, [], { ...offscreenRaster, gpu: gpu! }, {});
+    expect(diff(cpu, g)).toBeLessThan(0.05);
+  });
 
   test('a run of GPU effects stays on the GPU and matches the CPU chain', async () => {
     const chain = ['rgb', 'mirror', 'wave'].map((t) => makeInstance(t));

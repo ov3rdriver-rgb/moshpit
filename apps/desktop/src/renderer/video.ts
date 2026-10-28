@@ -12,9 +12,9 @@ const request = (n: Pick<VideoNeed, 'media' | 'fps' | 'width' | 'height'>, start
 export const proxyOk = (n: Pick<VideoNeed, 'media' | 'width' | 'height'>) =>
   Math.max(n.width, n.height) <= Math.max(n.media.width, n.media.height) / 2;
 
-/** Decode one frame (scrubbing, stills, exports of a single frame). */
+/** Decode one frame (scrubbing, stills, exports of a single frame). Previews take a keyframe when the proxy isn't ready. */
 export async function decodeNeed(n: VideoNeed, useProxy: boolean): Promise<Uint8Array> {
-  return window.moshpit.videoFrame(request(n, n.index, useProxy));
+  return window.moshpit.videoFrame({ ...request(n, n.index, useProxy), fast: useProxy });
 }
 
 let streamIds = 0;

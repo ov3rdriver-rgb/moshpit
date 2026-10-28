@@ -7,7 +7,7 @@ import { audioData, prepareAudio } from './audio';
 import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerAudio, registerMedia, registerVideo } from './media';
 import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
-import { actions, currentClip, currentComp, isDirty, store, visibleTracks, type StatusKind } from './store';
+import { actions, currentClip, currentComp, isDirty, store, visibleTracks, type AppState, type StatusKind } from './store';
 import { decodeNeed, proxyOk } from './video';
 import { liveFeatures, liveFrame, mirror, relinkCameras } from './perform';
 
@@ -520,6 +520,9 @@ export async function saveProject(saveAs = false) {
   try {
     await window.moshpit.writeProject(path, JSON.stringify(toFile(project, (abs) => relative(dir, abs)), null, 2), embedded);
     store.setState({ project, saved: project, projectPath: path });
+    autosaved = project;
+    void window.moshpit.autosaveClear(autosaveKey(s));
+    void window.moshpit.autosaveClear('untitled');
     setStatus('Saved ' + basename(path));
     return true;
   } catch (e) {
@@ -605,6 +608,47 @@ export async function loadProject(path: string, text: string): Promise<{ missing
 
 // ---------- dev: keep the project across hot reloads ----------
 
+// ---------- autosave ----------
+
+const AUTOSAVE_MS = 30_000;
+const autosaveKey = (s: AppState) => s.projectPath ?? 'untitled';
+let autosaved: Project | null = null;
+
+/** Write a snapshot of unsaved work (absolute media paths, as the dev session does): the project, where you were, when. */
+export async function autosave(force = false) {
+  const s = store.getState();
+  if (!force && (!isDirty(s) || s.project === autosaved)) return false;
+  if (!isDirty(s)) return false;
+  autosaved = s.project;
+  const snap = { text: JSON.stringify(toFile(s.project, (abs) => abs)), path: s.projectPath, time: Date.now(), compId: s.compId, frame: s.frame };
+  await window.moshpit.autosaveWrite(autosaveKey(s), JSON.stringify(snap));
+  return true;
+}
+
+/** At launch: offer each snapshot left by a session that didn't save (newest first); what isn't wanted is dropped. */
+async function recoverAutosaves() {
+  if (window.moshpit.quiet && !window.moshpit.recover) return false;
+  const list = (await window.moshpit.autosaveList().catch(() => [])).map((f) => ({ file: f.file, snap: JSON.parse(f.text) as { text: string; path: string | null; time: number; compId: string; frame: number } }));
+  list.sort((a, b) => b.snap.time - a.snap.time);
+  let recovered = false;
+  for (const { snap } of list) {
+    const name = snap.path ? basename(snap.path) : 'an untitled project', when = new Date(snap.time).toLocaleString();
+    if (!recovered && window.confirm(`Moshpit closed with unsaved changes to ${name} (${when}). Recover them?`)) {
+      const r = await loadProject(snap.path ?? 'recovered.mosh', snap.text);
+      if (r) {
+        const p = store.getState().project;
+        store.setState({ projectPath: snap.path, saved: { ...p }, compId: p.comps.some((c) => c.id === snap.compId) ? snap.compId : p.mainComp, frame: snap.frame });
+        setStatus(`Recovered unsaved work from ${when}: save it to keep it`);
+        recovered = true;
+      }
+    }
+  }
+  await window.moshpit.autosaveClear(null);
+  autosaved = store.getState().project;
+  return recovered;
+}
+(globalThis as unknown as { __moshpitAutosave?: () => Promise<boolean> }).__moshpitAutosave = () => autosave(true);
+
 const DEV_KEY = 'moshpit.dev.session';
 
 /** `pnpm dev` only: before a reload, keep the project (and where you were) in session storage. */
@@ -655,6 +699,8 @@ export async function boot() {
   // A project opened at launch may have arrived while the samples were generating.
   const s = store.getState();
   if (s.projectPath || s.project.media.length) return;
+  window.setInterval(() => void autosave(), AUTOSAVE_MS);
+  if (await recoverAutosaves()) return;
   if (await restoreDevSession()) return;
   actions.load(newProject(samples), null);
 

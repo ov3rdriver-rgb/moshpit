@@ -48,7 +48,12 @@ export function ClipMenu() {
         ? item('Unlink sound', 'Picture and sound edit on their own (Ctrl/Cmd+L)', () => toggleLink(clip.id))
         : linkPartner(clip.id) && item('Link sound', 'Picture and sound move, trim, split and delete together (Ctrl/Cmd+L)', () => toggleLink(clip.id))}
       {groupOf(store.getState().project, clip.id) && item('Open group', 'Edit the tracks inside this group (double-click)', () => openGroup(clip.id))}
-      {groupOf(store.getState().project, clip.id) && item('Ungroup', 'Put the grouped tracks back here (this clip\'s chain is dropped)', () => tryRun('track.ungroup', { clip: clip.id }))}
+      {groupOf(store.getState().project, clip.id) &&
+        item('Ungroup', 'Put the grouped tracks back here (this clip\'s chain is dropped)', () => {
+          const n = clip.chain.length;
+          if (n && !window.confirm(`Ungroup and drop the ${n} effect${n === 1 ? '' : 's'} on the group?`)) return;
+          tryRun('track.ungroup', { clip: clip.id });
+        })}
       {item('Delete', 'Remove, leaving a gap (Delete)', () => deleteSelectedClip(false))}
       {item('Ripple delete', 'Remove and close the gap (Shift+Delete)', () => deleteSelectedClip(true))}
       {clip.kind === 'media'

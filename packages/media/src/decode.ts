@@ -9,6 +9,8 @@ export interface DecodeOptions {
   start: number;
   /** Number of frames to read; omit to read to the end. */
   count?: number;
+  /** Seek to the nearest earlier keyframe instead of the exact frame: instant on long-GOP files, approximate. */
+  fast?: boolean;
 }
 
 const vf = (o: DecodeOptions) => `fps=${o.fps},scale=${o.width}:${o.height}:flags=bicubic`;
@@ -17,7 +19,7 @@ function args(path: string, o: DecodeOptions) {
   return [
     '-v', 'error', '-nostdin',
     // Seeking before -i is frame-accurate when transcoding, and fast.
-    ...(o.start > 0 ? ['-ss', (o.start / o.fps).toFixed(6)] : []),
+    ...(o.start > 0 ? [...(o.fast ? ['-noaccurate_seek'] : []), '-ss', (o.start / o.fps).toFixed(6)] : []),
     '-i', path, '-an', '-vf', vf(o),
     ...(o.count !== undefined ? ['-frames:v', String(o.count)] : []),
     '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',

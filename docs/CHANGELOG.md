@@ -309,3 +309,10 @@ The owner's comp (ten-source collage with LFOs, Pixel sort, tracker, then Slit-s
 ## Group tracks, Ableton style (2026-10-28)
 
 A group is now a row with its tracks shown beneath it, indented and editable in place (clips move, trim, split and take effects there like anywhere else); ▾ on the group row folds them away (they still render). The group's clip spans the whole comp and doesn't move: the group *is* the track, and its chain runs on top of its tracks. Groups nest (select tracks inside a group, Ctrl+G). Underneath nothing changed: a group is still a nested comp, kept the twin of the comp holding it (rate, length, size follow `comp.set`), so files stay compatible and rendering is as before. Right-click → Open group still shows the group as a comp of its own; ↑ comes back.
+
+## Autosave, instant scrub, safer ungroup (2026-10-28)
+
+- **Autosave and recovery.** While a project has unsaved changes, a snapshot is written every 30 s to the app's profile (one per project; media by absolute path). If Moshpit closes without saving, the next launch offers to recover it; saving, or choosing to discard on close, clears the snapshot. Untitled projects are covered too.
+- **Scrubbing fresh footage is instant.** Before a video's proxy exists, a scrub shows the nearest earlier keyframe of the original (`-noaccurate_seek`) instead of decoding a whole GOP for the exact frame (1–2 s on 4K). Once the proxy is made, scrubs are exact; playback and exports always were.
+- **Ungroup asks first** when the group has effects on it, since they're dropped.
+- Still open: the Mac build has never run (no CI remote yet).

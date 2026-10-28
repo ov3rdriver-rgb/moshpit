@@ -31,6 +31,8 @@ export interface StreamRequest {
   /** First frame at `fps`, counted from the start of the file. */
   start: number;
   count?: number;
+  /** A scrub: when the proxy isn't ready, take the nearest earlier keyframe of the original (instant) rather than the exact frame. */
+  fast?: boolean;
 }
 
 export type StreamMsg =
@@ -113,6 +115,10 @@ export interface MoshpitApi {
   savePreset(suggestedName: string, text: string): Promise<string | null>;
   openPreset(): Promise<{ name: string; text: string } | null>;
   setTitle(title: string, dirty: boolean): void;
+  /** Autosave: a snapshot per project key (its path, or untitled), listed at launch for recovery. */
+  autosaveWrite(key: string, text: string): Promise<void>;
+  autosaveClear(key: string | null): Promise<void>;
+  autosaveList(): Promise<{ file: string; text: string }[]>;
   onMenu(fn: (cmd: MenuCommand) => void): () => void;
   /** Main asks to open a project (file association, second instance, recent files). */
   onOpenPath(fn: (path: string) => void): () => void;
@@ -135,6 +141,8 @@ export interface MoshpitApi {
   /** Spout/Syphon output (main/spout.ts): whether it's available and running, frames sent, senders visible. */
   /** Tests and command-line runs: no first-run offers. */
   quiet: boolean;
+  /** Tests: offer autosave recovery even though quiet (MOSHPIT_E2E_RECOVER). */
+  recover: boolean;
   /** Render workers to use (MOSHPIT_WORKERS), 0 for the default. */
   workers: number;
   spoutStatus(): Promise<{ available: boolean; running: boolean; frames: number; dropped: number; error: string; senders: string[] }>;

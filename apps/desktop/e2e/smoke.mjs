@@ -12,11 +12,11 @@ const shots = process.env.MOSHPIT_SHOTS;
 
 // MOSHPIT_EXE runs the test against a packaged build instead of out/.
 const exe = process.env.MOSHPIT_EXE;
-const launch = (args = []) =>
+const launch = (args = [], extraEnv = {}) =>
   electron.launch({
     ...(exe ? { executablePath: exe } : {}),
     args: exe ? args : [root, ...args],
-    env: { ...process.env, MOSHPIT_E2E_DIR: dir },
+    env: { ...process.env, MOSHPIT_E2E_DIR: dir, ...extraEnv },
   });
 const rendered = (page) =>
   page.waitForFunction(
@@ -192,5 +192,27 @@ try {
 }
 
 assert.ok((await stat(join(dir, 'Untitled.mosh'))).size > 0);
+
+// Autosave: an unsaved edit, a snapshot, the app closed without saving; the next launch offers the work back.
+app = await launch([join(dir, 'Untitled.mosh')]);
+try {
+  const page = await app.firstWindow();
+  await page.waitForFunction(() => document.querySelectorAll('.th').length === 4, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitRun('comp.set', { comp: window.__moshpitState().project.mainComp, seed: 777 }));
+  assert.equal(await page.evaluate(() => window.__moshpitAutosave()), true, 'snapshot written');
+} finally {
+  await app.close();
+}
+app = await launch([], { MOSHPIT_E2E_RECOVER: '1' });
+try {
+  const page = await app.firstWindow();
+  page.on('dialog', (d) => d.accept());
+  await page.waitForFunction(() => /Recovered unsaved work/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 });
+  assert.equal(await page.evaluate(() => window.__moshpitState().project.comps[0].seed), 777, 'the unsaved edit is back');
+  assert.ok(await page.evaluate(() => window.__moshpitState().projectPath?.endsWith('Untitled.mosh')), 'and it knows its file');
+  assert.equal(await page.evaluate(() => window.__moshpitAutosave()), true, 'it counts as unsaved');
+} finally {
+  await app.close();
+}
 await rm(dir, { recursive: true, force: true });
 console.log(`smoke test passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);

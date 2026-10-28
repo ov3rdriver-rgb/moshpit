@@ -2,7 +2,7 @@
 
 Thanks for testing! Moshpit is a glitch-art tool for posters, album art, music visuals and live sets. It moshes pictures and video together through a stack of effects, and it can lock everything to music.
 
-This is an early build (0.2.0-beta.12). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
+This is an early build (0.2.0-beta.13). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
 
 ## Install (Windows 10/11, 64-bit)
 
@@ -62,6 +62,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 
 - Windows only for now; a Mac build is coming.
 - No auto-update. New builds arrive as a new installer; install it over the old one.
+- Unsaved work is snapshotted every 30 seconds; if the app closes without saving, the next launch offers it back. Still save often.
 - Playback speed depends on the effects and the preview size. Each effect in the chain shows how many milliseconds it took in the last frame; anything over about 25 ms on its own can't keep up with 30 fps, so turn it off while you edit or drop the **preview** size (transport bar) to 540p or 360p. The preview size never changes the export, which is rendered at the full size you set.
 - Feedback and Datamosh bleed build on the previous frame, so they play smoothly in order but look different when you scrub to a frame cold (shorter trails) than when you play through to it; exports play through, so they match playback. Effects that read earlier frames (Slit-scan, Stutter, Feedback, bleed) are cheapest early in the chain: everything before them is what the history costs. The pixel-heavy CPU ones (Pixel sort, Mosaic, Cut-out, JPEG) are the slow ones now.
 - Scrubbing a freshly imported long video is slow until its half-size proxy is made ("making proxy…" in the transport bar). After that it's instant.

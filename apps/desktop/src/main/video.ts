@@ -123,9 +123,12 @@ export function registerVideoIpc() {
   ipcMain.handle('video:proxy', (e, path: string, hash: string, duration: number) =>
     ensureProxy(path, hash, duration, e.sender).then(() => true),
   );
-  ipcMain.handle('video:frame', (_e, req: StreamRequest) =>
-    limitDecodes(() => decodeFrame(sourceFor(req), { width: req.width, height: req.height, fps: req.fps, start: req.start })),
-  );
+  ipcMain.handle('video:frame', (_e, req: StreamRequest) => {
+    // Scrubbing an original before its proxy exists: the exact frame of a long-GOP file can take seconds (a whole
+    // GOP decodes); the nearest earlier keyframe comes back at once and the proxy makes it exact later.
+    const src = sourceFor(req), fast = !!req.fast && req.useProxy && src === req.path;
+    return limitDecodes(() => decodeFrame(src, { width: req.width, height: req.height, fps: req.fps, start: req.start, fast }));
+  });
   ipcMain.on('video:stream', (e, req: StreamRequest) => serveStream(e.ports[0], req));
 
   ipcMain.handle('resample:path', async (_e, name: string) => {

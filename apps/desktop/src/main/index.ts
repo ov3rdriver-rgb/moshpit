@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { EmbeddedMedia, MenuCommand, PickedFile } from '../shared/api';
 import { AUDIO_EXT, handleMediaScheme, probeAudioFile, registerAudioIpc, registerMediaScheme } from './audio';
@@ -111,7 +111,9 @@ function createWindow() {
       sandbox: true,
       // Command-line runs work in a hidden window: tell its page, and don't throttle it.
       ...(CLI ? { additionalArguments: ['--moshpit-cli'], backgroundThrottling: false } : E2E_DIR ? { additionalArguments: ['--moshpit-quiet'] } : {}),
-      ...(process.env.MOSHPIT_WORKERS ? { additionalArguments: [`--moshpit-workers=${process.env.MOSHPIT_WORKERS}`, ...(CLI ? ['--moshpit-cli'] : E2E_DIR ? ['--moshpit-quiet'] : [])] } : {}),
+      ...(process.env.MOSHPIT_WORKERS || process.env.MOSHPIT_E2E_RECOVER
+        ? { additionalArguments: [...(process.env.MOSHPIT_WORKERS ? [`--moshpit-workers=${process.env.MOSHPIT_WORKERS}`] : []), ...(process.env.MOSHPIT_E2E_RECOVER ? ['--moshpit-recover'] : []), ...(CLI ? ['--moshpit-cli'] : E2E_DIR ? ['--moshpit-quiet'] : [])] }
+        : {}),
     },
   });
   if (!CLI) win.once('ready-to-show', () => win?.show());
@@ -136,6 +138,8 @@ function createWindow() {
       detail: 'Close it and lose them?',
     });
     if (r === 1) e.preventDefault();
+    // Discarded on purpose: nothing to recover next time.
+    else if (existsSync(join(app.getPath('userData'), 'autosave'))) void rm(join(app.getPath('userData'), 'autosave'), { recursive: true, force: true });
   });
   win.on('closed', () => {
     win = null;
@@ -202,6 +206,25 @@ ipcMain.handle('read-text', (_e, p: string) => readFile(p, 'utf8'));
 ipcMain.handle('pick-project-path', (_e, name: string) =>
   saveDialog(name, [{ name: 'Moshpit project', extensions: ['mosh'] }]),
 );
+// Autosave: one file per project (by its path, or "untitled") in the profile, listed at launch for recovery.
+const autosaveDir = () => join(app.getPath('userData'), 'autosave');
+const autosaveFile = (key: string) => join(autosaveDir(), key.replace(/[^\w.-]+/g, '_').slice(-120) + '.json');
+ipcMain.handle('autosave-write', async (_e, key: string, text: string) => {
+  await mkdir(autosaveDir(), { recursive: true });
+  await writeFile(autosaveFile(key), text, 'utf8');
+});
+ipcMain.handle('autosave-clear', async (_e, key: string | null) => {
+  if (!existsSync(autosaveDir())) return;
+  const names = key === null ? await readdir(autosaveDir()) : [basename(autosaveFile(key))];
+  for (const n of names) await rm(join(autosaveDir(), n), { force: true });
+});
+ipcMain.handle('autosave-list', async () => {
+  if (!existsSync(autosaveDir())) return [];
+  const out: { file: string; text: string }[] = [];
+  for (const n of await readdir(autosaveDir())) if (n.endsWith('.json')) out.push({ file: join(autosaveDir(), n), text: await readFile(join(autosaveDir(), n), 'utf8') });
+  return out;
+});
+
 ipcMain.handle('write-project', async (_e, p: string, text: string, embedded: EmbeddedMedia[]) => {
   const dir = dirname(p);
   for (const m of embedded) {

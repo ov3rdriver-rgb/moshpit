@@ -89,6 +89,8 @@ export const SEG_CLASSES = ['background', 'hair', 'body skin', 'face skin', 'clo
 /** Vision models a host can run (MediaPipe in workers). Absent: effects fall back to their classic finders. */
 export interface Vision {
   faces(f: Frame): Promise<FaceMesh[]>;
+  /** Face boxes alone, from the (much cheaper) detector, when the host has it: for glitches that don't need the mesh. */
+  faceBoxes?(f: Frame): Promise<{ x: number; y: number; w: number; h: number }[]>;
   /** The mesh's edges (pairs of point indices), the same for every face. */
   meshEdges: [number, number][];
   /** One byte per pixel: the index into SEG_CLASSES (at the frame's size). */

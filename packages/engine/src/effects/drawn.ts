@@ -174,8 +174,18 @@ export const face = defineEffect({
     // MediaPipe's face mesh where the host has it ('auto', as the prototype used a native detector where present);
     // 'face mesh' also limits the glitch to the face outline. Otherwise the skin-tone finder.
     // A model that can't load (no app resources) falls back to the skin-tone finder.
-    const meshes = p.method !== 'skin tone' && raster.vision ? await raster.vision.faces(img).catch(() => null) : null;
-    const { how, boxes } = meshes ? { how: 'face mesh', boxes: meshes.map((m) => m.box) } : detectFaces(img);
+    // 'face mesh' needs the landmarker (the glitch stays inside the outline); 'auto' only needs boxes, which the
+    // detector finds in a few milliseconds instead of the mesh's tens. No model at all: the skin-tone finder.
+    const meshes = p.method === 'face mesh' && raster.vision ? await raster.vision.faces(img).catch(() => null) : null;
+    const found = !meshes && p.method === 'auto' && raster.vision?.faceBoxes ? await raster.vision.faceBoxes(img).catch(() => null) : null;
+    const fallbackMesh = !meshes && !found && p.method === 'auto' && raster.vision && !raster.vision.faceBoxes ? await raster.vision.faces(img).catch(() => null) : null;
+    const { how, boxes } = meshes
+      ? { how: 'face mesh', boxes: meshes.map((m) => m.box) }
+      : found
+        ? { how: 'face detector', boxes: found }
+        : fallbackMesh
+          ? { how: 'face mesh', boxes: fallbackMesh.map((m) => m.box) }
+          : detectFaces(img);
     note(`${boxes.length} face${boxes.length === 1 ? '' : 's'} · ${how}${p.method === 'face mesh' && !meshes ? ' (no face mesh here)' : ''}`);
     if (!boxes.length) return img;
     const before = p.method === 'face mesh' && meshes ? img.data.slice() : null;

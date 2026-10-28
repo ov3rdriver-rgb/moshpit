@@ -16,6 +16,7 @@
     "e2e": "pnpm --filter @moshpit/desktop e2e",
     "profile": "pnpm -C apps/desktop profile",
     "profile:export": "pnpm -C apps/desktop profile:export",
+    "profile:project": "pnpm -C apps/desktop profile:project",
     "bench:video": "pnpm --filter @moshpit/desktop bench:video",
     "ffmpeg": "node tools/ffmpeg/fetch.mjs",
     "models": "node tools/models/fetch.mjs",

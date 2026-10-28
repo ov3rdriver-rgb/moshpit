@@ -22,7 +22,7 @@ export const MAX_EXPORT = 8192;
 const WORK_CAP = 2048;
 const VARIATION_SIZE = 400;
 
-export const pool = new RenderPool();
+export const pool = new RenderPool(store.getState().workers || undefined);
 attachPool(pool);
 
 export const setStatus = (text: string, kind: StatusKind = '') => store.setState({ status: { text, kind } });

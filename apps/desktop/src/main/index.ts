@@ -111,6 +111,7 @@ function createWindow() {
       sandbox: true,
       // Command-line runs work in a hidden window: tell its page, and don't throttle it.
       ...(CLI ? { additionalArguments: ['--moshpit-cli'], backgroundThrottling: false } : E2E_DIR ? { additionalArguments: ['--moshpit-quiet'] } : {}),
+      ...(process.env.MOSHPIT_WORKERS ? { additionalArguments: [`--moshpit-workers=${process.env.MOSHPIT_WORKERS}`, ...(CLI ? ['--moshpit-cli'] : E2E_DIR ? ['--moshpit-quiet'] : [])] } : {}),
     },
   });
   if (!CLI) win.once('ready-to-show', () => win?.show());

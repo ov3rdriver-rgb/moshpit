@@ -47,8 +47,12 @@ export const defaultWorkerFactory: WorkerFactory = () =>
 /** The stage cache's memory budget across all workers (ARCHITECTURE.md: 2 GB by default). */
 export const CACHE_BUDGET = 2 * 1024 ** 3;
 
-/** Cores − 1, capped so decoded source caches don't multiply memory too far. */
-export const defaultPoolSize = () => Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
+/**
+ * Cores − 1, capped at 4. Measured on a 6P + 8E hybrid laptop: 4 workers rendered a heavy comp at 12 fps, 6 at
+ * 9.5 (the extra workers landed on efficiency cores and every frame took twice as long). MOSHPIT_WORKERS or the
+ * transport bar's setting override it.
+ */
+export const defaultPoolSize = () => (globalThis as { moshpit?: { workers?: number } }).moshpit?.workers || Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
 
 export class RenderPool {
   private slots: Slot[];
@@ -57,14 +61,35 @@ export class RenderPool {
   private analyses = new Map<string, FeatureData>();
   private nextId = 1;
 
+  private factory: WorkerFactory;
+
   constructor(size = defaultPoolSize(), factory: WorkerFactory = defaultWorkerFactory) {
-    this.slots = Array.from({ length: size }, () => {
-      const slot: Slot = { worker: factory(), job: null, media: new Set(), analyses: new Set(), has: new Set() };
+    this.factory = factory;
+    this.slots = this.makeSlots(size);
+  }
+
+  private makeSlots(size: number) {
+    return Array.from({ length: size }, () => {
+      const slot: Slot = { worker: this.factory(), job: null, media: new Set(), analyses: new Set(), has: new Set() };
       slot.worker.onmessage = (e: MessageEvent<FromWorker>) => this.finish(slot, e.data);
       slot.worker.onerror = (e) => this.fail(slot, new Error(e.message || 'Render worker crashed.'));
       slot.worker.postMessage({ t: 'config', cacheBytes: Math.floor(CACHE_BUDGET / size) } satisfies ToWorker);
       return slot;
     });
+  }
+
+  /** Change the number of workers: running jobs fail as stale, caches start empty, media is re-sent as needed. */
+  resize(size: number) {
+    size = Math.max(1, Math.min(16, Math.round(size)));
+    if (size === this.slots.length) return;
+    for (const s of this.slots) {
+      s.job?.reject(new StaleRender());
+      s.worker.terminate();
+    }
+    for (const w of this.waiters) this.answer(w.slot, w.id, null);
+    this.waiters = [];
+    this.slots = this.makeSlots(size);
+    this.pump();
   }
 
   private shared = new Map<string, Seed>();

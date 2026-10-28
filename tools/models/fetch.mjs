@@ -11,6 +11,8 @@ const out = join(root, 'apps/desktop/resources/models');
 const MODELS = {
   'face_landmarker.task': 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
   'selfie_multiclass_256x256.tflite': 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite',
+  // The short-range face detector (BlazeFace): boxes in a few ms, for face glitches that don't need the mesh.
+  'blaze_face_short_range.tflite': 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
 };
 const pinsFile = join(dirname(fileURLToPath(import.meta.url)), 'pins.json');
 const pins = existsSync(pinsFile) ? JSON.parse(await readFile(pinsFile, 'utf8')) : {};

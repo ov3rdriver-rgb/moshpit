@@ -1,0 +1,24 @@
+// Profile any project: open it, play 4 s, print fps, drops and the per-effect milliseconds (`pnpm profile:project -- <file.mosh>` after `pnpm build`).
+﻿import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron } from 'playwright';
+const [root, proj] = [process.cwd(), process.argv[2]];
+const dir = await mkdtemp(join(tmpdir(), 'moshpit-user-'));
+const app = await electron.launch({ args: [root, proj], env: { ...process.env, MOSHPIT_E2E_DIR: dir, MOSHPIT_CONTROL_FILE: join(dir, 'control.json') } });
+const page = await app.firstWindow();
+page.on('pageerror', (e) => console.log('[pageerror]', String(e).slice(0, 300)));
+await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 10, null, { timeout: 60000 });
+await page.waitForFunction(() => /^Rendered in/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 120000 });
+console.log('scrub frame:', await page.evaluate(() => document.querySelector('#status')?.textContent));
+const read = () => page.evaluate(() => { const st = window.__moshpitPlayer(), s = window.__moshpitState(); return { f: s.frame, d: s.dropped, t: performance.now(), ms: st.workMs, n: st.rendered, times: s.times, notes: s.notes }; });
+await page.keyboard.press('Home'); await page.waitForTimeout(300);
+await page.click('#play'); await page.waitForTimeout(2000);
+const a = await read(); await page.waitForTimeout(4000); const b = await read();
+await page.keyboard.press(' ');
+const fps = ((b.f - a.f - (b.d - a.d)) / ((b.t - a.t) / 1000)).toFixed(1);
+const chain = await page.evaluate(() => window.__moshpitState().project.comps[0].tracks.flatMap((t) => t.clips[0].chain.filter((f) => f.on).map((f) => [f.id, f.type])));
+const t = chain.map(([id, type]) => `${type}=${Math.round(b.times[id] ?? 0)}`).join(' ');
+const notes = Object.entries(b.notes).filter(([, v]) => /face/.test(v)).map(([, v]) => v).join(' | ');
+console.log(`your project: ${fps} fps, ${b.d - a.d} dropped in 4 s, worker ${((b.ms - a.ms) / Math.max(1, b.n - a.n)).toFixed(0)} ms/frame; per effect (both clips): ${t}; mix=${Math.round(b.times._mix ?? 0)} total=${Math.round(b.times._total ?? 0)}; notes: ${notes}`);
+await app.close();

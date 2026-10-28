@@ -276,3 +276,10 @@ Slit-scan (depth 16) after the default chain played at **0.4 fps**: each frame f
 - **History lookups need keys, not pixels.** A history frame's stage key comes from the video frame's index, so in-order requests fetch one frame back for every temporal chain, not the window (6 ms a request).
 - **Workers share history through the pool.** The inputs of temporal steps (and carrying effects' outputs) are shared the moment they exist; a worker that lacks one waits for it instead of re-rendering it (the pool answers once it arrives, or at once when no earlier frame can still produce it). Temporal frames go round-robin in order, so the effects before the temporal step run on all workers and the temporal step pulls its inputs as they land. Feedback and Datamosh bleed use the same path: 30 fps on five workers instead of one.
 - Chunk pinning is gone (it was the warm-up problem).
+
+## From a real session (2026-10-28)
+
+Profiled the owner's heavy comp (two 10-source collage clips with four LFOs on the mix, two Face glitches, Pixel sort and a tracker each, hue-blended): 8 fps. `pnpm profile:project <file.mosh>` now does this for any project.
+- **Four workers by default, and a workers setting** (transport bar). On this 6P + 8E hybrid laptop, 6 workers made every frame take twice as long (the extra ones ran on efficiency cores): 9.5 fps with 6, 12.2 with 4. `MOSHPIT_WORKERS` overrides it too.
+- **Face glitch uses the face detector** (BlazeFace, a new 224 KB model, pinned) when it only needs boxes ('auto'); 'face mesh' keeps the landmarker. Both models get a small nearest-sampled copy of the frame instead of the full one (the conversion of a 960 px frame cost more than the network): 27 → 14 ms per effect.
+- The comp now plays at 11–12 fps. What's left per frame, both clips: collage mix 71 ms, two pixel sorts 94, four face glitches 61, two trackers 40. A GPU pixel sort is the next big step (BACKLOG).

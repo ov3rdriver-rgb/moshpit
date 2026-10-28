@@ -1,6 +1,6 @@
 {
   "name": "@moshpit/desktop",
-  "version": "0.2.0-beta.10",
+  "version": "0.2.0-beta.11",
   "private": true,
   "type": "module",
   "description": "Moshpit desktop glitch-art tool",

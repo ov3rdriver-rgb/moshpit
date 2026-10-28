@@ -75,6 +75,10 @@ export interface AppState {
   selected: string[];
   /** The track new tracks go above and pastes land on. */
   trackId: string | null;
+  /** Selected tracks (Shift/Ctrl-click on headers): Ctrl+G groups them. */
+  trackSel: string[];
+  /** Comps opened into from a group clip, outermost first: the way back up, with where you were. */
+  compStack: { comp: string; frame: number; loop: { in: number; out: number } | null }[];
   /** A copied clip, pasted with Ctrl/Cmd+V. */
   clipboard: Clip | null;
   /** Timeline track height in pixels. */
@@ -142,6 +146,8 @@ const fresh = (project: Project) => ({
   compId: project.mainComp, clipId: firstClip(project, project.mainComp)?.id ?? null,
   selected: firstClip(project, project.mainComp) ? [firstClip(project, project.mainComp)!.id] : [],
   trackId: null as string | null,
+  trackSel: [] as string[],
+  compStack: [] as { comp: string; frame: number; loop: { in: number; out: number } | null }[],
   frame: 0, playing: false, loop: null, picking: null,
 });
 
@@ -253,7 +259,7 @@ export function projectActions(store: AppStore) {
     },
     selectComp(compId: string) {
       const c = firstClip(get().project, compId);
-      set({ compId, clipId: c?.id ?? null, selected: c ? [c.id] : [], trackId: null, frame: 0, loop: null, playing: false });
+      set({ compId, clipId: c?.id ?? null, selected: c ? [c.id] : [], trackId: null, trackSel: [], frame: 0, loop: null, playing: false });
     },
     /** Select one clip, or with `add` toggle it in a multi-selection. */
     selectClip(clipId: string | null, add = false) {

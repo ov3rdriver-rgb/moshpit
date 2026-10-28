@@ -6,7 +6,8 @@ import { tryRun } from '../controller';
 import { linkPartner, toggleEnabled, toggleLink } from '../edits';
 import { canCodecMosh, codecMoshClip, spliceTarget } from '../moshes';
 import { actions, currentComp, store, useApp } from '../store';
-import { breakApartSelected, combineSelected, copySelected, deleteSelectedClip, duplicateSelected } from './Timeline';
+import { breakApartSelected, combineSelected, copySelected, deleteSelectedClip, duplicateSelected, openGroup } from './Timeline';
+import { groupOf } from '@moshpit/project';
 
 export function ClipMenu() {
   const menu = useApp((s) => s.clipMenu);
@@ -46,6 +47,8 @@ export function ClipMenu() {
       {clip.link
         ? item('Unlink sound', 'Picture and sound edit on their own (Ctrl/Cmd+L)', () => toggleLink(clip.id))
         : linkPartner(clip.id) && item('Link sound', 'Picture and sound move, trim, split and delete together (Ctrl/Cmd+L)', () => toggleLink(clip.id))}
+      {groupOf(store.getState().project, clip.id) && item('Open group', 'Edit the tracks inside this group (double-click)', () => openGroup(clip.id))}
+      {groupOf(store.getState().project, clip.id) && item('Ungroup', 'Put the grouped tracks back here (this clip\'s chain is dropped)', () => tryRun('track.ungroup', { clip: clip.id }))}
       {item('Delete', 'Remove, leaving a gap (Delete)', () => deleteSelectedClip(false))}
       {item('Ripple delete', 'Remove and close the gap (Shift+Delete)', () => deleteSelectedClip(true))}
       {clip.kind === 'media'

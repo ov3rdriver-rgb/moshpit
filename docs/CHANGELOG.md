@@ -299,3 +299,9 @@ The owner's comp (ten-source collage with LFOs, Pixel sort, tracker, then Slit-s
 - **Two jobs a frame.** Any worker renders a clip's chain up to its first temporal effect (a *pre-render*) and shares that stage through the pool; worker 0 renders the frame in full, in order, taking that input from the pool (waiting for it if it's still being made) and keeping the window in its own cache. Pre-renders go to workers 1–n. Exports do the same. The window before a play's first frame is pre-rendered across the workers too.
 - **Temporal comps render every frame they ask for.** Frames go out strictly in sequence and are never discarded for being late: if the workers fall behind the clock the picture lags, it never skips (a skip would cost a rebuild). Non-temporal comps keep dropping late frames as before.
 - History frames are fetched from the pool before being re-rendered, and the per-frame trace counts those fetches (`_inputHit/_inputMiss`, `_fetchHit/_fetchMiss`).
+
+## Track groups (2026-10-28)
+
+- **Select tracks** by clicking a header (Shift extends, Ctrl/Cmd toggles; Shift/Ctrl-click the name too). **Ctrl/Cmd+G** with tracks selected groups them: they move into a new comp ("Group 1"), and one track with a clip of that comp takes their place; effects on that clip run on top of the group. With clips selected, Ctrl+G still combines them into a mosh clip. A **Group** button appears in the timeline bar when tracks are selected.
+- **Double-click a group clip** (or right-click → Open group) to edit inside it; the **↑ back** button in the timeline bar returns to where you were (frame and loop kept). Right-click → **Ungroup** puts the tracks back in place (shifted if the clip moved) and drops the group's chain.
+- Commands `track.group` and `track.ungroup`; `groupOf` says whether a clip is a group (a clip of a comp nothing else uses). Nothing new in the file format: groups are nested comps.

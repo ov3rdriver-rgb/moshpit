@@ -30,7 +30,7 @@ import {
   targetClip,
   tryRun,
 } from './controller';
-import { addMarker, combineSelected, copySelected, deleteSelectedClip, duplicateSelected, pasteClip, splitAtPlayhead } from './components/Timeline';
+import { addMarker, combineSelected, copySelected, deleteSelectedClip, duplicateSelected, groupSelectedTracks, pasteClip, splitAtPlayhead } from './components/Timeline';
 import { EXPORT_FORMATS, queueExport } from './exporter';
 import { seek, setLoop, shuttle, step, togglePlay } from './player';
 import { actions, currentComp, store, useApp, type ExportFormatId } from './store';
@@ -348,7 +348,7 @@ export function App() {
       if (isTextField(e.target)) return;
       if (e.ctrlKey || e.metaKey) {
         const k = e.key.toLowerCase();
-        const cmd = k === 'k' ? splitAtPlayhead : k === 'g' ? combineSelected : k === 'd' ? duplicateSelected : null;
+        const cmd = k === 'k' ? splitAtPlayhead : k === 'g' ? () => groupSelectedTracks() || combineSelected() : k === 'd' ? duplicateSelected : null;
         if (cmd) {
           e.preventDefault();
           cmd();

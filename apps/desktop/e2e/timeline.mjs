@@ -216,6 +216,31 @@ try {
   const n = execFileSync(join(ffdir, 'ffprobe' + exe), ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(dir, mp4)]).toString().trim();
   assert.equal(Number(n), 15);
 
+  // Groups: select two track headers (click, Shift-click), Ctrl+G groups them behind one clip in a new comp;
+  // effects go on that clip; double-click opens the group, the back button returns; Ungroup restores the tracks.
+  {
+    const comps = () => state(page, (s) => s.project.comps.length);
+    const before = await comps(), tracksBefore = await state(page, (s) => s.project.comps[0].tracks.length);
+    assert.ok(tracksBefore >= 2, 'two tracks to group');
+    const heads = page.locator('.trow:not(.audio):not(.auto):not(.ruler-row) .thead');
+    await heads.nth(0).locator('.tname').click({ modifiers: ['Control'], position: { x: 3, y: 6 } });
+    await heads.nth(1).locator('.tname').click({ modifiers: ['Shift'], position: { x: 3, y: 6 } });
+    assert.equal(await state(page, (s) => s.trackSel.length), 2, 'two tracks selected');
+    await page.keyboard.press('Control+G');
+    assert.equal(await comps(), before + 1, 'a new comp for the group');
+    const group = await state(page, (s) => s.project.comps[0].tracks.find((t) => t.clips.some((c) => c.id === s.clipId)));
+    assert.ok(group && group.clips[0].sources[0].comp, 'the group clip is selected');
+    assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBefore - 1);
+    await page.evaluate((c) => window.__moshpitRun('effect.add', { target: c, type: 'rgb' }), group.clips[0].id);
+    await page.locator(`[data-clip="${group.clips[0].id}"]`).dblclick();
+    assert.equal(await state(page, (s) => s.compId), group.clips[0].sources[0].comp, 'inside the group');
+    await page.click('.tlbar >> text=↑');
+    assert.equal(await state(page, (s) => s.compId), await state(page, (s) => s.project.mainComp), 'back out');
+    await page.evaluate((c) => window.__moshpitRun('track.ungroup', { clip: c }), group.clips[0].id);
+    assert.equal(await comps(), before);
+    assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBefore);
+  }
+
   // Editing: copy/paste, duplicate, combine, break apart, ripple delete, and a mosh clip over the tracks below.
   const bottomClips = (await clipsOf(page))[1];
   const [b1, b2] = bottomClips.map((c) => c.id);

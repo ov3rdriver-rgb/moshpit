@@ -914,3 +914,5 @@ body {
 .fx.dragging{opacity:.45}
 .fx.drop-before{box-shadow:0 -2px 0 var(--cy),0 -3px 0 var(--cy)}
 .stack.drop-end>.fx:last-of-type{box-shadow:0 2px 0 var(--cy),0 3px 0 var(--cy)}
+.trow.sel .thead{background:#13202a;box-shadow:inset 3px 0 0 var(--cy)}
+.thead{cursor:default}

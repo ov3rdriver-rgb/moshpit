@@ -1,6 +1,6 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
 import { sourcesOf, TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
-import { barBeat, gridLines, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
+import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
@@ -68,6 +68,7 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
       data-color={clip.color}
       style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
       title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.link ? ' · linked to its sound (Ctrl+L unlinks)' : ''}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
+      onDoubleClick={() => openGroup(clip.id)}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -149,11 +150,23 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
   const current = useApp((s) => s.trackId === track.id);
+  const picked = useApp((s) => s.trackSel.includes(track.id));
   const rowH = useTrackH(track.id);
   const [over, setOver] = useState(false);
   return (
-    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '')} style={{ height: rowH }}>
-      <div className="thead" style={{ width: HEAD }}>
+    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '') + (picked ? ' sel' : '')} style={{ height: rowH }}>
+      <div
+        className="thead" style={{ width: HEAD }}
+        title="Click to select the track; Shift-click extends, Ctrl/Cmd-click adds. Ctrl/Cmd+G groups the selected tracks"
+        onPointerDown={(e) => {
+          // The header's background selects the track; so does Shift/Ctrl-clicking its name (a plain click edits it).
+          const el = e.target as HTMLElement, mod = e.shiftKey || e.ctrlKey || e.metaKey;
+          if (el.closest('select, button, .rowgrip, input[type=range]')) return;
+          if (el.closest('.tname') && !mod) return;
+          if (el.closest('.tname')) e.preventDefault();
+          selectTrack(track.id, e.shiftKey, e.ctrlKey || e.metaKey);
+        }}
+      >
         <input
           className="tname" aria-label="Track name" title="Track name" value={track.name}
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
@@ -506,6 +519,7 @@ function CompBar() {
         <button type="button" className="btn mini" title="New audio track (for a song, stems, or a video's sound)" onClick={addAudioTrack}>+ Audio</button>
         <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
         <button type="button" className="btn mini" title="Combine selected clips into a mosh clip (Ctrl/Cmd+G)" onClick={combineSelected}>Combine</button>
+        <GroupButtons />
         <button type="button" className="btn mini" title="Close the gap at the playhead" onClick={closeGap}>Close gap</button>
         <select aria-label="Track height" title="Track height" value={rowH} onChange={(e) => store.setState({ rowH: +e.target.value })}>
           <option value={32}>small</option>
@@ -549,6 +563,71 @@ export function fitZoom() {
   if (!el) return;
   setZoom((el.clientWidth - HEAD - 48) / Math.max(1, comp.frames));
   requestAnimationFrame(() => { el.scrollLeft = 0; });
+}
+
+/** Select a track header: plain click picks it alone, Shift extends from the current one, Ctrl/Cmd toggles it. */
+function selectTrack(id: string, extend: boolean, toggle: boolean) {
+  const s = store.getState(), tracks = currentComp(s).tracks.map((t) => t.id);
+  let sel: string[];
+  if (toggle) sel = s.trackSel.includes(id) ? s.trackSel.filter((x) => x !== id) : [...s.trackSel, id];
+  else if (extend && s.trackSel.length) {
+    const a = tracks.indexOf(s.trackSel[0]), b = tracks.indexOf(id);
+    sel = tracks.slice(Math.min(a, b), Math.max(a, b) + 1);
+    if (a > b) sel.reverse();
+  } else sel = [id];
+  store.setState({ trackSel: sel, trackId: id, selected: [], clipId: null, audioClipId: null, autoClipId: null });
+}
+
+/** Group the selected tracks into a comp behind one clip (Ctrl/Cmd+G with tracks selected). */
+export function groupSelectedTracks() {
+  const s = store.getState(), comp = currentComp(s);
+  const tracks = comp.tracks.map((t) => t.id).filter((id) => s.trackSel.includes(id));
+  if (!tracks.length) return false;
+  const clip = tryRun<string>('track.group', { comp: comp.id, tracks });
+  if (clip) {
+    store.setState({ trackSel: [], trackId: null, clipId: clip, selected: [clip], tab: 'clip' });
+    setStatus(`Grouped ${tracks.length} track${tracks.length === 1 ? '' : 's'}: effects on this clip run on top of the group; double-click it to edit inside`);
+  }
+  return true;
+}
+
+/** Open a group clip's comp (double-click), remembering where to come back to. */
+export function openGroup(clipId: string) {
+  const s = store.getState(), g = groupOf(s.project, clipId);
+  if (!g) return;
+  store.setState({ compStack: [...s.compStack, { comp: s.compId, frame: s.frame, loop: s.loop }] });
+  actions.selectComp(g.inner);
+  store.setState({ frame: Math.max(0, Math.min(s.frame - g.clip.start + (('in' in g.clip.sources[0] && g.clip.sources[0].in) || 0), currentComp(store.getState()).frames - 1)) });
+}
+
+function GroupButtons() {
+  const picked = useApp((s) => s.trackSel.length);
+  const inside = useApp((s) => s.compStack.length > 0);
+  const compName = useApp((s) => { const back = s.compStack.at(-1); return s.project.comps.find((c) => c.id === back?.comp)?.name ?? ''; });
+  return (
+    <>
+      {picked > 0 && (
+        <button type="button" className="btn mini" title="Group the selected tracks into one clip you can put effects on (Ctrl/Cmd+G)" onClick={groupSelectedTracks}>
+          Group {picked}
+        </button>
+      )}
+      {inside && (
+        <button
+          type="button" className="btn mini" title={`Back to ${compName}`}
+          onClick={() => {
+            const st = store.getState(), back = st.compStack.at(-1);
+            store.setState({ compStack: st.compStack.slice(0, -1) });
+            if (back) {
+              actions.selectComp(back.comp);
+              store.setState({ frame: back.frame, loop: back.loop });
+            }
+          }}
+        >
+          ↑ {compName}
+        </button>
+      )}
+    </>
+  );
 }
 
 export function Timeline() {

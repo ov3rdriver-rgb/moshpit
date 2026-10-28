@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  audibleClips, barBeat, COMMANDS, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, barBeat, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -617,5 +617,49 @@ describe('linked picture and sound', () => {
     p = run(p, ['clip.unlink', { clip: second }], ['clip.move', { clip: second, start: 90 }]).p;
     expect(sound().map((x) => x[0])).toEqual([50]);
     expect(main(p).audio[0].clips[0].link).toBeUndefined();
+  });
+});
+
+describe('track groups', () => {
+  it('group moves tracks into a comp behind one clip; its chain runs on top; ungroup puts them back', () => {
+    let { p } = run(newProject([IMG]), ['media.add', { item: VID }]);
+    const t1 = main(p).tracks[0].id;
+    const r = run(p, ['track.add', { comp: p.mainComp, name: 'Over' }]);
+    p = r.p;
+    const t2 = r.results[0] as string;
+    p = run(p, ['comp.set', { comp: p.mainComp, frames: 100 }], ['clip.addMedia', { track: t2, start: 20, source: { media: 'vid' }, length: 50 }]).p;
+    const g = run(p, ['track.group', { comp: p.mainComp, tracks: [t1, t2] }]);
+    p = g.p;
+    const clipId = g.results[0] as string;
+    expect(p.comps.length).toBe(2);
+    const inner = p.comps[1];
+    expect(inner.name).toBe('Group 1');
+    // In comp order: the added track is on top.
+    expect(inner.tracks.map((t) => t.id)).toEqual([t2, t1]);
+    expect(inner.frames).toBe(100);
+    expect(main(p).tracks.length).toBe(1);
+    const clip = locateClip(p, clipId).clip;
+    // Spans the grouped clips: the still from 0 to 100 and the video from 20 to 70.
+    expect([clip.start, clip.length]).toEqual([0, 100]);
+    expect(clip.sources).toEqual([{ comp: inner.id, in: 0 }]);
+    expect(groupOf(p, clipId)?.inner).toBe(inner.id);
+    // Effects go on the group clip like any other.
+    p = run(p, ['effect.add', { target: clipId, type: 'rgb' }]).p;
+    expect(locateClip(p, clipId).clip.chain[0].type).toBe('rgb');
+    // Moved group, then ungrouped: the tracks come back, shifted with it, and the comp goes.
+    p = run(p, ['clip.move', { clip: clipId, start: 10 }]).p;
+    const u = run(p, ['track.ungroup', { clip: clipId }]);
+    p = u.p;
+    expect(p.comps.length).toBe(1);
+    expect(main(p).tracks.length).toBe(2);
+    expect(main(p).tracks.map((t) => t.name)).toEqual(['Over', 'Track 1']);
+    expect(main(p).tracks[0].clips[0].start).toBe(30);
+    // A comp used twice is not a group.
+    const r2 = run(p, ['comp.add', { name: 'Shared' }]);
+    p = r2.p;
+    const shared = r2.results[0] as string, t = main(p).tracks[0].id;
+    p = run(p, ['clip.add', { track: t, start: 0, length: 10, sources: [{ comp: shared }] }], ['clip.add', { track: t, start: 10, length: 10, sources: [{ comp: shared }] }]).p;
+    expect(groupOf(p, main(p).tracks[0].clips.at(-1)!.id)).toBeNull();
+    expect(() => runCommand(p, 'track.ungroup', { clip: main(p).tracks[0].clips.at(-1)!.id })).toThrow(/Only a group/);
   });
 });

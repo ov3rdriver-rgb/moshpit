@@ -116,13 +116,14 @@ export class RenderPool {
   /** Answer waiters whose stage arrived, and those no earlier frame (queued or rendering) can still produce. */
   private settleWaiters() {
     if (!this.waiters.length) return;
-    const earlier = (tag: number | undefined) =>
-      tag !== undefined &&
-      (this.queue.some((q) => q.tag !== undefined && q.tag < tag) || this.slots.some((s) => s.job && s.job.tag !== undefined && s.job.tag < tag));
+    // Earlier: a queued or running job of an earlier frame, or of the same frame on another worker (a pre-render).
+    const earlier = (w: { slot: Slot; tag: number | undefined }) =>
+      w.tag !== undefined &&
+      (this.queue.some((q) => q.tag !== undefined && q.tag <= w.tag!) || this.slots.some((s) => s !== w.slot && s.job && s.job.tag !== undefined && s.job.tag <= w.tag!));
     this.waiters = this.waiters.filter((w) => {
       const have = this.shared.get(w.key);
       if (have) this.answer(w.slot, w.id, have);
-      else if (!earlier(w.tag)) this.answer(w.slot, w.id, null);
+      else if (!earlier(w)) this.answer(w.slot, w.id, null);
       else return true;
       return false;
     });

@@ -147,7 +147,7 @@ async function run(t: Task) {
   // Exports read the original files at full size, never the proxy. Temporal effects render in order across the
   // workers, reading the frames before through the pool's stage service; the first frame of the range starts cold.
   const depth = historyDepth(comp);
-  const ahead = depth ? pool.size * 2 + 1 : pool.size + 1;
+  const ahead = depth ? pool.size + 1 : pool.size + 1;
   const feeds = new FeedSet(false, 24, depth + 1);
   // The soundtrack: the comp's audio tracks mixed (default), the first video's own sound, or none.
   const audioSrc = comp.tracks
@@ -181,7 +181,10 @@ async function run(t: Task) {
             .then((r) => {
               t1 = performance.now();
               st.buildMs += t1 - t0;
-              return pool.render(r, 'batch', f);
+              if (!depth) return pool.render(r, 'batch', f);
+              // Pre-render the chain up to the temporal step on any worker; render the frame in full on worker 0.
+              if (pool.size > 1) pool.render({ ...r, prerender: true, videos: Object.fromEntries(Object.entries(r.videos).map(([k, v]) => [k, { ...v, data: v.data.slice(0) }])) }, 'batch', f, 1 + (f % (pool.size - 1))).catch(() => undefined);
+              return pool.render(r, 'batch', f, 0);
             })
             .then((o) => {
               st.renderMs += performance.now() - t1;

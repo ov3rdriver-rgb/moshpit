@@ -292,3 +292,10 @@ A second track blended over the first cost 50 ms a frame at 960 px through the 2
 
 - **`pnpm hotspots`**: times every effect on its own, every track blend and each temporal effect playing in order (1080p clip, 540p preview), flags what can't hold 30 fps on one worker (over 25 ms a frame), and fails on a regression of more than 25 % + 3 ms against `apps/desktop/e2e/hotspots.json` (`--baseline` re-records it). First baseline on the RTX 3060 laptop: one hot spot at default settings, Cut-out (39 ms); Echo 18, Tracker 16, Datamosh bleed 15, Flow sort 14, Pixel sort 13; every blend 3–4 ms; every temporal effect plays at 30 fps.
 - **Effects drag up and down the chain** by their number (a line shows where they'll land); the arrows stay.
+
+## Temporal effects over heavy chains: the two-phase pipeline (2026-10-28)
+
+The owner's comp (ten-source collage with LFOs, Pixel sort, tracker, then Slit-scan depth 16) played at **1.2 fps** — 2.8 s a frame. Slit-scan's history isn't rows in a buffer, it's the whole chain before it at each of 15 earlier frames, so a frame that got cancelled made the next one rebuild its history, which made it late too. Now **22–27 fps, 0 dropped**, one or two tracks.
+- **Two jobs a frame.** Any worker renders a clip's chain up to its first temporal effect (a *pre-render*) and shares that stage through the pool; worker 0 renders the frame in full, in order, taking that input from the pool (waiting for it if it's still being made) and keeping the window in its own cache. Pre-renders go to workers 1–n. Exports do the same. The window before a play's first frame is pre-rendered across the workers too.
+- **Temporal comps render every frame they ask for.** Frames go out strictly in sequence and are never discarded for being late: if the workers fall behind the clock the picture lags, it never skips (a skip would cost a rebuild). Non-temporal comps keep dropping late frames as before.
+- History frames are fetched from the pool before being re-rendered, and the per-frame trace counts those fetches (`_inputHit/_inputMiss`, `_fetchHit/_fetchMiss`).

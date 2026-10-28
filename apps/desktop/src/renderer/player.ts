@@ -1,6 +1,6 @@
 // Playback: renders frames ahead across the worker pool and shows each at its time, dropping late ones.
 import { buildRequest, draw, historyDepth, pool, previewFrames, previewLong, scheduleRender, setStatus, tryRun } from './controller';
-import type { RenderOutput } from './render/protocol';
+import type { RenderOutput, RenderRequest } from './render/protocol';
 import { audioTime, scrubAudio, startAudio, stopAudio } from './audio';
 import { StaleRender } from './render/pool';
 import { currentComp, store, type AppState } from './store';
@@ -21,15 +21,26 @@ let due = 0;
 /** Playback rate: 1 is normal; L doubles it, J plays backwards (negative). */
 let speed = 1;
 /**
- * Temporal effects (and carrying ones: Feedback, Datamosh bleed) render in order across the workers. The stages
- * they read back come from whichever worker rendered the frames before (the pool's stage service), so no worker
- * re-renders history; a frame that needs a stage still being rendered waits for it.
+ * Temporal effects (and carrying ones: Feedback, Datamosh bleed) render on one worker, in order, so its own stage
+ * cache holds the frames they read back. Spread over the workers, a deep window (Slit-scan reads 16 frames) meant
+ * copying most of it into each worker through the pool for every frame, which choked the main thread, made frames
+ * late, and every cancelled frame cost the next one a rebuild of its history. The pool's stage service still covers
+ * cold starts and gaps. `depth` is how far back the effects read.
  */
 let temporal = false;
+let depth = 0;
+/** Temporal comps: the next frame to request. Frames go out strictly in sequence, so the history never has a gap. */
+let nextReq = 0;
 /** Playback counters, for the debug hook. */
 /** Playback counters. renderMs is queue + render time per frame; workMs the workers' own render time. */
 export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0, workMs: 0, cacheHits: 0, cacheMisses: 0 };
 (globalThis as unknown as { __moshpitPlayer?: () => unknown }).__moshpitPlayer = () => ({ ...stats, queued: pool.queued, epoch, due, speed });
+
+/** A copy of a request that only pre-renders (its video frames copied, as the originals are handed over). */
+const prerenderOf = (req: RenderRequest): RenderRequest => ({
+  ...req, prerender: true,
+  videos: Object.fromEntries(Object.entries(req.videos).map(([k, v]) => [k, { ...v, data: v.data.slice(0) }])),
+});
 
 /** The playback range: the loop region if set, else the whole comp. */
 export function playRange(s: AppState = store.getState()) {
@@ -52,11 +63,16 @@ function request(frame: number) {
   buildRequest(s.project, comp.id, frame, previewLong(comp), false, speed < 0 ? previewFrames : (n) => f.get(n), temporal && frame !== f0 ? 1 : undefined)
     .then((req) => {
       // A new play, or a frame that fell due while its video was decoding, isn't worth rendering.
-      if (mine !== epoch || frame < due) throw new StaleRender();
+      // (A temporal comp renders every frame it asked for: a gap would cost the next frame a rebuild of its history.)
+      if (mine !== epoch || (!temporal && frame < due)) throw new StaleRender();
       t1 = performance.now();
       stats.decodeMs += t1 - t0;
       // Temporal chains: runs of CHUNK frames go to one worker, so its stage cache holds their history.
-      return pool.render(req, 'play', frame);
+      if (!temporal) return pool.render(req, 'play', frame);
+      // Two jobs: any worker renders the chain up to the temporal step and shares it; worker 0 renders the frame in
+      // full, in order, taking that input from the pool. The pre-render goes first so it's dispatched first.
+      if (pool.size > 1) pool.render(prerenderOf(req), 'play', frame, 1 + (frame % (pool.size - 1))).catch(() => undefined);
+      return pool.render(req, 'play', frame, 0);
     })
     .then(
       (o) => {
@@ -90,21 +106,35 @@ function tick(now: number) {
     t0 = now;
     target = f0;
     shown = back ? r.out : r.in - 1;
+    nextReq = f0;
     renders.clear();
     pool.cancel('play');
     if (speed === 1) void startAudio(currentComp(s), clockSeconds, r.out / fps);
   }
   if (!back) target = Math.max(r.in, target);
   due = back ? -Infinity : target;
-  // Frames already due but not started are too late to show: drop them so the queue never backs up.
-  pool.cancel('play', (tag) => tag !== undefined && (back ? tag > target : tag < target));
+  // Frames already due but not started are too late to show: drop them so the queue never backs up. A temporal
+  // comp gets a window of slack: a gap costs the next frame a rebuild of the missing history, so a late frame is
+  // worth finishing unless it's further behind than the effects look back.
+  if (!temporal || back) pool.cancel('play', (tag) => tag !== undefined && (back ? tag > target : tag < target));
   // Keep the pool busy with the next frames in the playing direction.
-  // Temporal: a deeper look-ahead keeps the pipeline full while frames wait on each other's stages.
-  const ahead = temporal ? pool.size * 2 + 2 : pool.size + 2;
-  for (let i = 0; i < ahead; i++) {
-    const f = target + (back ? -i : i);
-    if (f >= r.in && f < r.out && !renders.has(f)) request(f);
-  }
+  const ahead = pool.size + 2;
+  if (temporal && !back) {
+    // In sequence, a few in flight: if the workers fall behind the clock the picture lags rather than skips.
+    let inflight = 0;
+    for (const slot of renders.values()) if (!slot.done) inflight++;
+    while (nextReq < r.out && inflight < ahead) {
+      if (!renders.has(nextReq)) {
+        request(nextReq);
+        inflight++;
+      }
+      nextReq++;
+    }
+  } else
+    for (let i = 0; i < ahead; i++) {
+      const f = target + (back ? -i : i);
+      if (f >= r.in && f < r.out && !renders.has(f)) request(f);
+    }
   // Show the finished frame nearest to now in the playing direction; anything skipped counts as dropped.
   let best: number | null = null;
   for (const [f, slot] of renders) {
@@ -155,16 +185,23 @@ export function play(rate = 1) {
   }
   const r = playRange(s);
   speed = rate;
-  const depth = historyDepth(currentComp(s));
+  depth = historyDepth(currentComp(s));
   temporal = depth > 0;
   f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
   shown = rate < 0 ? f0 + 1 : f0 - 1;
   due = f0;
+  nextReq = f0;
   renders.clear();
   epoch++;
   pool.cancel('play');
   feeds = new FeedSet(true, 48, depth + 1);
+  // The window before the first frame, pre-rendered across the workers, so the first frame doesn't rebuild it alone.
+  if (temporal) {
+    const f = feeds, proj = s.project, cid = currentComp(s).id, long = previewLong(currentComp(s));
+    for (let g = Math.max(0, f0 - depth); g < f0; g++)
+      buildRequest(proj, cid, g, long, false, (n) => f.get(n), 1).then((r) => pool.render({ ...r, prerender: true }, 'play', g, pool.size > 1 ? 1 + (g % (pool.size - 1)) : 0)).catch(() => undefined);
+  }
   store.setState({ playing: true, dropped: 0, frame: f0 });
   setStatus(rate === 1 ? 'Playing' : `Playing ${rate > 0 ? '' : 'backwards '}${Math.abs(rate)}×`);
   const comp = currentComp(s);

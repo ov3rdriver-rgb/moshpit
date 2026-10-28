@@ -46,6 +46,24 @@ export async function renderStill(
   const fitKey = cache && stageKey(cache.key, 'fit', W, H);
   const mixKey = cache && stageKey(cache.key, W, H, still.seed, base);
   let mixed = mixKey ? cache!.cache.get<{ sources: Source[]; img: Frame }>(mixKey) : undefined;
+  // A temporal step's input may already exist: rendered here, or by another worker (a host's pre-render of this
+  // frame's chain up to the temporal step). Then the mix and the steps before it are skipped.
+  if (!mixed && mixKey) {
+    const chain = still.clip.chain, ti = chain.findIndex((fx) => fx.on && EFFECTS[fx.type]?.temporal);
+    if (ti >= 0) {
+      const keys = chainKeys({ ...cache!, key: mixKey }, chain, frame), inputKey = ti ? keys[ti - 1] : mixKey, kind = ti ? 'step' : 'mix';
+      let hit = cache!.cache.get<{ img: Frame }>(inputKey)?.img;
+      if (!hit && cache!.fetch) {
+        const got = await cache!.fetch(inputKey);
+        if (trace.times) trace.times[got ? '_inputHit' : '_inputMiss'] = (trace.times[got ? '_inputHit' : '_inputMiss'] ?? 0) + 1;
+        if (got) {
+          cache!.cache.set(inputKey, kind === 'mix' ? { sources: [], img: got } : { img: got }, got.data.length);
+          hit = got;
+        }
+      }
+      if (hit) mixed = { sources: cache!.cache.get<{ sources: Source[] }>(fitKey!)?.sources ?? [], img: hit };
+    }
+  }
   if (!mixed) {
     const t0 = trace.times ? now() : 0;
     let fitted = fitKey ? cache!.cache.get<{ sources: Source[] }>(fitKey) : undefined;
@@ -77,6 +95,8 @@ export interface ChainCache {
   temporalSig?: string;
   /** Receives the stages temporal effects read back later (see SourceProvider.share). */
   share?(key: string, img: Frame, kind: 'mix' | 'step', note?: string): void;
+  /** A stage another worker may have (see SourceProvider.fetchStage). */
+  fetch?(key: string): Promise<Frame | null>;
 }
 
 /** Where temporal effects get earlier frames: the input of chain step `index`, `n` frames back. */

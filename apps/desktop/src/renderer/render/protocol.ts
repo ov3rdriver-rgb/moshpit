@@ -27,8 +27,10 @@ export interface RenderRequest {
   png: boolean;
   /** Live audio input features right now (performance mode), for the 'live' audio track. */
   live?: LiveFeatures;
-  /** Temporal comps: the worker reports the stages later frames read (the pool seeds other workers with them). */
+  /** Temporal comps: the worker shares the stages later frames read, through the pool. */
   shareHistory?: boolean;
+  /** Render only up to each clip's first temporal effect and share that (the frame itself is discarded). */
+  prerender?: boolean;
 }
 
 /** A cached stage on its way between workers: a frame under its stage key. */

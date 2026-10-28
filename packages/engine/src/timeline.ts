@@ -370,6 +370,8 @@ export interface SourceProvider {
 export interface RenderOpts {
   finalCut?: number;
   memo?: Map<string, Promise<Frame | null>>;
+  /** Render each clip's chain only up to its first temporal effect and share that stage (the output is discarded). */
+  prerender?: boolean;
 }
 
 /**
@@ -481,6 +483,12 @@ export async function renderComp(
       if (r) frames.push(r);
       ids.push('resample', clip.resampleFrom, sig);
     }
+    // A pre-render stops at the first temporal effect: what it makes is that step's input, shared for the worker
+    // that renders the frame in full.
+    if (opts.prerender && cut === undefined && f === frame) {
+      const ti = clip.chain.findIndex((fx) => fx.on && EFFECTS[fx.type]?.temporal);
+      if (ti >= 0) cut = ti;
+    }
     // Each clip renders as a still at exactly the comp's size; its seed modes count from the clip start.
     // A media clip is its one source fitted to the frame, then its chain.
     const chain = cut === undefined ? clip.chain : clip.chain.slice(0, cut);
@@ -499,8 +507,25 @@ export async function renderComp(
       if (!memo.has(key)) memo.set(key, clipImage(clipId, f - n, i + 1, below, 0, true));
       return memo.get(key)!;
     };
-    const cache = cacheable ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig, share: provider.share?.bind(provider) } : undefined;
+    const cache = cacheable
+      ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig, share: provider.share?.bind(provider), fetch: provider.fetchStage?.bind(provider) }
+      : undefined;
     const sourceFrames = clip.kind === 'media' ? frames.slice(0, 1) : frames;
+    // A history frame (the chain up to a temporal step, at an earlier frame): cached here, or made by another
+    // worker (waiting beats re-rendering it), else rendered.
+    if (cut !== undefined && f !== frame && cache && !cachedOnly) {
+      const hit = cachedStill(still, sourceFrames, Math.max(W, H), local, cache);
+      if (hit) return hit;
+      if (provider.fetchStage) {
+        const { key, kind } = stillKey(still, sourceFrames, Math.max(W, H), local, cache);
+        const got = await provider.fetchStage(key);
+      if (trace.times) trace.times[got ? '_fetchHit' : '_fetchMiss'] = (trace.times[got ? '_fetchHit' : '_fetchMiss'] ?? 0) + 1;
+        if (got) {
+          cache.cache.set(key, kind === 'mix' ? { sources: [], img: got } : { img: got }, got.data.length);
+          return got;
+        }
+      }
+    }
     if (cachedOnly) {
       if (!cache) return null;
       const hit = cachedStill(still, sourceFrames, Math.max(W, H), local, cache);
@@ -508,11 +533,17 @@ export async function renderComp(
       // Not here: another worker may have it. Waiting beats re-rendering the frame's whole chain up to here.
       const { key, kind } = stillKey(still, sourceFrames, Math.max(W, H), local, cache);
       const got = await provider.fetchStage(key);
+      if (trace.times) trace.times[got ? '_fetchHit' : '_fetchMiss'] = (trace.times[got ? '_fetchHit' : '_fetchMiss'] ?? 0) + 1;
       if (got) cache.cache.set(key, kind === 'mix' ? { sources: [], img: got } : { img: got }, got.data.length);
       return got;
     }
     const r = await renderStill(still, sourceFrames, raster, Math.max(W, H), local, history, cache, previous);
     if (f === frame && cut === undefined) Object.assign(notes, r.notes);
+    // A pre-render's result is a temporal step's input: share it (its own cache has it already).
+    if (opts.prerender && f === frame && cut !== undefined && cache && provider.share) {
+      const { key, kind } = stillKey(still, sourceFrames, Math.max(W, H), local, cache);
+      provider.share(key, r.frame, kind);
+    }
     return r.frame;
   };
 

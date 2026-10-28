@@ -1,7 +1,8 @@
 // App state. Every change to the project is a command from @moshpit/project, run through `actions.run`,
 // which records undo history. UI state (selection, playhead, panels) lives beside it and isn't undone.
 import type { AutoTarget, Clip, Comp, EffectInstance, Graph, GraphNode } from '@moshpit/engine';
-import { newProject, runCommand, type Project, type SnapMode } from '@moshpit/project';
+import { groupOf, newProject, runCommand, type Project, type SnapMode } from '@moshpit/project';
+import type { Track } from '@moshpit/engine';
 import { createStore, useStore } from 'zustand';
 
 export type ResampleMode = 'add' | 'replace' | 'first';
@@ -77,6 +78,8 @@ export interface AppState {
   trackId: string | null;
   /** Selected tracks (Shift/Ctrl-click on headers): Ctrl+G groups them. */
   trackSel: string[];
+  /** Group rows folded shut (their tracks hidden), by the group track's id. */
+  collapsedGroups: Record<string, boolean>;
   /** Comps opened into from a group clip, outermost first: the way back up, with where you were. */
   compStack: { comp: string; frame: number; loop: { in: number; out: number } | null }[];
   /** A copied clip, pasted with Ctrl/Cmd+V. */
@@ -148,6 +151,7 @@ const fresh = (project: Project) => ({
   trackId: null as string | null,
   trackSel: [] as string[],
   compStack: [] as { comp: string; frame: number; loop: { in: number; out: number } | null }[],
+  collapsedGroups: {} as Record<string, boolean>,
   frame: 0, playing: false, loop: null, picking: null,
 });
 
@@ -282,10 +286,30 @@ export const currentComp = (s: AppState): Comp =>
   s.project.comps.find((c) => c.id === s.compId) ?? s.project.comps.find((c) => c.id === s.project.mainComp)!;
 
 /** The selected clip, if it still exists in the current comp. */
+/**
+ * The timeline's rows: the current comp's tracks, and under each group row the group's tracks (indented), unless
+ * the group is collapsed. Everything on these tracks is editable in place.
+ */
+export function visibleTracks(s: AppState): { track: Track; comp: Comp; depth: number; group: Comp | null }[] {
+  const out: { track: Track; comp: Comp; depth: number; group: Comp | null }[] = [];
+  const walk = (comp: Comp, depth: number, seen: Set<string>) => {
+    for (const t of comp.tracks) {
+      const g = t.clips.length === 1 ? groupOf(s.project, t.clips[0].id) : null;
+      const inner = g ? (s.project.comps.find((c) => c.id === g.inner) ?? null) : null;
+      out.push({ track: t, comp, depth, group: inner });
+      if (inner && !s.collapsedGroups[t.id] && !seen.has(inner.id)) walk(inner, depth + 1, new Set([...seen, inner.id]));
+    }
+  };
+  walk(currentComp(s), 0, new Set([currentComp(s).id]));
+  return out;
+}
+
+/** Clips on the visible tracks (the comp's and its open groups'). */
+export const visibleClips = (s: AppState): Clip[] => visibleTracks(s).flatMap((r) => r.track.clips);
+
 export function currentClip(s: AppState): Clip | null {
   if (!s.clipId) return null;
-  for (const t of currentComp(s).tracks) for (const c of t.clips) if (c.id === s.clipId) return c;
-  return null;
+  return visibleClips(s).find((c) => c.id === s.clipId) ?? null;
 }
 
 /** The chain the rack shows: the selected clip's, or the comp's final chain on the comp tab. */
@@ -297,7 +321,7 @@ export const currentNode = (s: AppState): GraphNode | undefined => currentGraph(
 export const chainFor = (s: AppState, target: string): EffectInstance[] => {
   if (target.startsWith('final:')) return currentComp(s).finalChain;
   if (target.startsWith('node:')) return currentGraph(s)?.nodes.find((n) => n.id === target.slice(5))?.chain ?? EMPTY;
-  return currentComp(s).tracks.flatMap((t) => t.clips).find((k) => k.id === target)?.chain ?? EMPTY;
+  return visibleClips(s).find((k) => k.id === target)?.chain ?? EMPTY;
 };
 const EMPTY: EffectInstance[] = [];
 

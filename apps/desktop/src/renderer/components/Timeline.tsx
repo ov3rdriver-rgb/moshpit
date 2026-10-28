@@ -9,7 +9,8 @@ import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
 import { AutoTracks } from './AutoTracks';
 import { RowGrip, useTrackH } from './Resize';
 import { seek } from '../player';
-import { actions, currentComp, store, useApp } from '../store';
+import { actions, currentComp, store, useApp, visibleTracks } from '../store';
+import { locateTrack } from '@moshpit/project';
 
 const HEAD = 168; // track header width
 const EDGE = 6; // px of a clip edge that trims
@@ -47,7 +48,7 @@ function frameAt(e: { clientX: number }, lane: Element) {
   return (e.clientX - lane.getBoundingClientRect().left) / store.getState().zoom;
 }
 
-function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef: React.RefObject<HTMLDivElement | null> }) {
+function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: Track; rowsRef: React.RefObject<HTMLDivElement | null>; compId: string; group: boolean }) {
   const zoom = useApp((s) => s.zoom);
   const selected = useApp((s) => s.selected.includes(clip.id));
   const primary = useApp((s) => s.clipId === clip.id);
@@ -61,14 +62,14 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
   return (
     <div
       className={
-        'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '') +
+        'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (group ? ' group' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '') +
         (clip.disabled ? ' disabled' : '') + (track.locked ? ' locked' : '') + (clip.link ? ' linked' : '') + ` tool-${tool}`
       }
       data-clip={clip.id}
       data-color={clip.color}
       style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
       title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.link ? ' · linked to its sound (Ctrl+L unlinks)' : ''}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
-      onDoubleClick={() => openGroup(clip.id)}
+      onDoubleClick={() => group && store.setState((s) => ({ collapsedGroups: { ...s.collapsedGroups, [track.id]: !s.collapsedGroups[track.id] } }))}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -95,10 +96,12 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
         store.setState({ audioClipId: null, autoClipId: null });
         if (!store.getState().selected.includes(clip.id) || store.getState().selected.length === 1) actions.selectClip(clip.id);
         else store.setState({ clipId: clip.id, tab: 'clip' });
-        if (track.locked) return;
+        // A group clip is the track: it spans the comp and doesn't move or trim.
+        if (track.locked || group) return;
         const r = e.currentTarget.getBoundingClientRect();
         const kind = dragKind(tool, e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.altKey);
-        const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>('[data-track]') ?? [])].map((el) => {
+        // Drop targets: the tracks of this clip's own comp (a group's tracks are another comp's).
+        const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>(`[data-track][data-comp="${compId}"]`) ?? [])].map((el) => {
           const b = el.getBoundingClientRect();
           return { id: el.dataset.track!, top: b.top, bottom: b.bottom };
         });
@@ -146,15 +149,16 @@ function ClipView({ clip, track, rowsRef }: { clip: Clip; track: Track; rowsRef:
   );
 }
 
-function TrackRow({ track, index, count, rowsRef }: { track: Track; index: number; count: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
+function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { track: Track; index: number; count: number; rowsRef: React.RefObject<HTMLDivElement | null>; depth?: number; compId: string; group: Comp | null }) {
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
   const current = useApp((s) => s.trackId === track.id);
   const picked = useApp((s) => s.trackSel.includes(track.id));
+  const collapsed = useApp((s) => !!s.collapsedGroups[track.id]);
   const rowH = useTrackH(track.id);
   const [over, setOver] = useState(false);
   return (
-    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '') + (picked ? ' sel' : '')} style={{ height: rowH }}>
+    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '') + (picked ? ' sel' : '') + (depth ? ' child' : '') + (group ? ' grp' : '')} style={{ height: rowH, ['--depth' as string]: depth }} data-depth={depth}>
       <div
         className="thead" style={{ width: HEAD }}
         title="Click to select the track; Shift-click extends, Ctrl/Cmd-click adds. Ctrl/Cmd+G groups the selected tracks"
@@ -167,11 +171,21 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
           selectTrack(track.id, e.shiftKey, e.ctrlKey || e.metaKey);
         }}
       >
+        <div className="trow-name">
+        {group && (
+          <button
+            type="button" className="tb fold" aria-label={collapsed ? 'Show the group’s tracks' : 'Hide the group’s tracks'} title={collapsed ? 'Show the tracks in this group' : 'Hide the tracks in this group (they still render)'}
+            onClick={() => store.setState((s) => ({ collapsedGroups: { ...s.collapsedGroups, [track.id]: !collapsed } }))}
+          >
+            {collapsed ? '▸' : '▾'}
+          </button>
+        )}
         <input
-          className="tname" aria-label="Track name" title="Track name" value={track.name}
+          className="tname" aria-label="Track name" title={group ? 'Group track: its effects run on top of the tracks beneath it' : 'Track name'} value={track.name}
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
+        </div>
         <RowGrip id={track.id} />
         <div className="tctl">
           <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute" onClick={() => tryRun('track.set', { track: track.id, mute: !track.mute })}>M</button>
@@ -191,7 +205,7 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
         </div>
       </div>
       <div
-        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '')} data-track={track.id} style={{ width: frames * zoom }}
+        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '')} data-track={track.id} data-comp={compId} style={{ width: frames * zoom }}
         onPointerDown={(e) => {
           // Clicking empty lane: deselect, make this the current track and move the playhead.
           actions.selectClip(null);
@@ -218,7 +232,7 @@ function TrackRow({ track, index, count, rowsRef }: { track: Track; index: numbe
           else if (e.dataTransfer.files.length) addBrowserFiles(e.dataTransfer.files, { to: 'track', track: track.id, start, insert });
         }}
       >
-        {track.clips.map((c) => <ClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} />)}
+        {track.clips.map((c) => <ClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} compId={compId} group={!!group} />)}
       </div>
     </div>
   );
@@ -567,7 +581,7 @@ export function fitZoom() {
 
 /** Select a track header: plain click picks it alone, Shift extends from the current one, Ctrl/Cmd toggles it. */
 function selectTrack(id: string, extend: boolean, toggle: boolean) {
-  const s = store.getState(), tracks = currentComp(s).tracks.map((t) => t.id);
+  const s = store.getState(), tracks = visibleTracks(s).map((r) => r.track.id);
   let sel: string[];
   if (toggle) sel = s.trackSel.includes(id) ? s.trackSel.filter((x) => x !== id) : [...s.trackSel, id];
   else if (extend && s.trackSel.length) {
@@ -580,13 +594,16 @@ function selectTrack(id: string, extend: boolean, toggle: boolean) {
 
 /** Group the selected tracks into a comp behind one clip (Ctrl/Cmd+G with tracks selected). */
 export function groupSelectedTracks() {
-  const s = store.getState(), comp = currentComp(s);
+  const s = store.getState();
+  if (!s.trackSel.length) return false;
+  // Tracks of one comp (the first selected track's): grouping inside a group makes a group in it.
+  const comp = locateTrack(s.project, s.trackSel[0]).comp;
   const tracks = comp.tracks.map((t) => t.id).filter((id) => s.trackSel.includes(id));
   if (!tracks.length) return false;
   const clip = tryRun<string>('track.group', { comp: comp.id, tracks });
   if (clip) {
     store.setState({ trackSel: [], trackId: null, clipId: clip, selected: [clip], tab: 'clip' });
-    setStatus(`Grouped ${tracks.length} track${tracks.length === 1 ? '' : 's'}: effects on this clip run on top of the group; double-click it to edit inside`);
+    setStatus(`Grouped ${tracks.length} track${tracks.length === 1 ? '' : 's'}: effects on the group run on top of them; ▾ on the group folds them away`);
   }
   return true;
 }
@@ -636,6 +653,8 @@ export function Timeline() {
   const frame = useApp((s) => s.frame);
   const zoom = useApp((s) => s.zoom);
   const rowsRef = useRef<HTMLDivElement>(null);
+  // Visible rows: the comp's tracks and their open groups' tracks (computed here: a selector must not return a fresh array).
+  const rows = visibleTracks(useApp((st) => st));
   return (
     <div className="timeline">
       <CompBar />
@@ -650,7 +669,9 @@ export function Timeline() {
       >
         <div className="tlinner" style={{ width: HEAD + comp.frames * zoom + 40 }}>
           <Ruler comp={comp} />
-          {comp.tracks.map((t, i) => <TrackRow key={t.id} track={t} index={i} count={comp.tracks.length} rowsRef={rowsRef} />)}
+          {rows.map(({ track: t, comp: c, depth, group }) => (
+            <TrackRow key={t.id} track={t} index={c.tracks.indexOf(t)} count={c.tracks.length} rowsRef={rowsRef} depth={depth} compId={c.id} group={group} />
+          ))}
           <AutoTracks head={HEAD} rowsRef={rowsRef} />
           <AudioTracks head={HEAD} rowsRef={rowsRef} />
           <div className="playhead" style={{ left: HEAD + (frame + 0.5) * zoom }} />

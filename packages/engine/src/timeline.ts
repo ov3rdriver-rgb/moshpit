@@ -134,6 +134,8 @@ export interface AudioTrack {
 export interface Comp {
   id: string;
   name: string;
+  /** A track group's comp: the tracks shown under the group row. Kept the twin of the comp holding it (size, rate, length). */
+  group?: boolean;
   fps: number;
   frames: number;
   longSide: number;

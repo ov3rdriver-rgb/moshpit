@@ -2,7 +2,7 @@
 
 Thanks for testing! Moshpit is a glitch-art tool for posters, album art, music visuals and live sets. It moshes pictures and video together through a stack of effects, and it can lock everything to music.
 
-This is an early build (0.2.0-beta.11). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
+This is an early build (0.2.0-beta.12). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
 
 ## Install (Windows 10/11, 64-bit)
 

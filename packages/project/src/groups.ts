@@ -1,7 +1,7 @@
 // Track groups: pre-compose. The chosen tracks move into a new nested comp, and one track with a comp clip takes
 // their place; that clip's chain is the group's chain, on top of everything inside. Ungroup puts them back.
-import type { Clip, Track } from '@moshpit/engine';
-import { COMMANDS, type ArgSpec } from './commands';
+import { compSize, type Clip, type Track } from '@moshpit/engine';
+import { AFTER, COMMANDS, type ArgSpec } from './commands';
 import { comp, locateClip, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
 
 const str = (description: string, optional = false): ArgSpec => ({ type: 'string', description, optional });
@@ -27,16 +27,14 @@ COMMANDS['track.group'] = {
     const top = c.tracks.findIndex((t) => ids.includes(t.id));
     // The inner comp is the parent's twin in size, rate and length, so frame numbers mean the same inside.
     const groups = p.comps.filter((x) => /^Group \d+$/.test(x.name)).length;
+    const [W, H] = compSize(p, c);
     const inner = newComp((a.name as string) ?? `Group ${groups + 1}`, {
-      fps: c.fps, frames: c.frames, longSide: c.longSide, aspect: c.aspect, background: 'transparent', seed: c.seed, tracks: picked,
+      group: true, fps: c.fps, frames: c.frames, longSide: c.longSide, aspect: `${W}:${H}`, background: 'transparent', seed: c.seed, tracks: picked,
     });
     p.comps.push(inner);
     c.tracks = c.tracks.filter((t) => !ids.includes(t.id));
-    // The group clip spans the grouped clips (the whole comp when they have none).
-    const clips = picked.flatMap((t) => t.clips);
-    const start = clips.length ? Math.min(...clips.map((k) => k.start)) : 0;
-    const end = clips.length ? Math.max(...clips.map((k) => k.start + k.length)) : c.frames;
-    const clip = newClip(start, Math.max(1, end - start), [{ comp: inner.id, in: start }]);
+    // The group clip spans the whole comp: the group is the track, its tracks show beneath it.
+    const clip = newClip(0, c.frames, [{ comp: inner.id, in: 0 }]);
     const track: Track = newTrack(inner.name, [clip]);
     c.tracks.splice(top, 0, track);
     return clip.id;
@@ -60,3 +58,18 @@ COMMANDS['track.ungroup'] = {
     return c.tracks.slice(index, index + inner.tracks.length).map((t) => t.id);
   },
 };
+
+/** A comp's group comps (those its clips hold). */
+export const groupComps = (p: Project, c: { tracks: Track[] }) =>
+  c.tracks.flatMap((t) => t.clips).flatMap((k) => (groupOf(p, k.id) ? [p.comps.find((x) => x.id === (k.sources[0] as { comp: string }).comp)!] : [])).filter((g) => g?.group);
+
+// Group comps stay twins of the comp that holds them: a change of rate, length, size or background follows.
+AFTER.push((_before, after, name) => {
+  if (name !== 'comp.set') return;
+  for (const c of after.comps)
+    for (const g of groupComps(after, c)) {
+      const [W, H] = compSize(after, c);
+      Object.assign(g, { fps: c.fps, frames: c.frames, longSide: c.longSide, aspect: `${W}:${H}`, background: 'transparent' });
+      for (const t of c.tracks) for (const k of t.clips) if (k.sources[0] && 'comp' in k.sources[0] && k.sources[0].comp === g.id) Object.assign(k, { start: 0, length: c.frames });
+    }
+});

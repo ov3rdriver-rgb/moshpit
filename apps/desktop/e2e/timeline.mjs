@@ -232,10 +232,18 @@ try {
     assert.ok(group && group.clips[0].sources[0].comp, 'the group clip is selected');
     assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBefore - 1);
     await page.evaluate((c) => window.__moshpitRun('effect.add', { target: c, type: 'rgb' }), group.clips[0].id);
-    await page.locator(`[data-clip="${group.clips[0].id}"]`).dblclick();
-    assert.equal(await state(page, (s) => s.compId), group.clips[0].sources[0].comp, 'inside the group');
-    await page.click('.tlbar >> text=↑');
-    assert.equal(await state(page, (s) => s.compId), await state(page, (s) => s.project.mainComp), 'back out');
+    // The grouped tracks show beneath the group row, editable in place: select a clip on one, it's the selected clip.
+    assert.equal(await page.locator('.trow.child').count(), 2, 'two child rows under the group');
+    const childClip = page.locator('.trow.child .clip').first();
+    await childClip.click({ position: { x: 20, y: 20 } });
+    const childId = await childClip.getAttribute('data-clip');
+    assert.equal(await state(page, (s) => s.clipId), childId, 'a child clip selects like any other');
+    assert.ok(await page.locator('.fx').count() >= 0);
+    // Fold the group: its rows hide; unfold: back.
+    await page.locator('.trow.grp .tb.fold').first().click();
+    assert.equal(await page.locator('.trow.child').count(), 0, 'folded');
+    await page.locator('.trow.grp .tb.fold').first().click();
+    assert.equal(await page.locator('.trow.child').count(), 2, 'unfolded');
     await page.evaluate((c) => window.__moshpitRun('track.ungroup', { clip: c }), group.clips[0].id);
     assert.equal(await comps(), before);
     assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBefore);

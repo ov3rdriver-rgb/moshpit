@@ -916,3 +916,10 @@ body {
 .stack.drop-end>.fx:last-of-type{box-shadow:0 2px 0 var(--cy),0 3px 0 var(--cy)}
 .trow.sel .thead{background:#13202a;box-shadow:inset 3px 0 0 var(--cy)}
 .thead{cursor:default}
+.trow.child .thead{padding-left:calc(6px + 14px * var(--depth, 1));background:#0e1216;border-left:2px solid #2a3a47}
+.trow.child .lane{background:rgba(255,255,255,.015)}
+.trow.grp .thead{background:#121a22}
+.tb.fold{width:16px;padding:0;font-size:11px}
+.clip.group{background:#16222c;border-color:#3d5a72;cursor:default}
+.trow-name{display:flex;align-items:center;gap:3px;min-width:0}
+.trow-name .tname{flex:1}

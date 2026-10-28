@@ -7,7 +7,7 @@ import { audioData, prepareAudio } from './audio';
 import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerAudio, registerMedia, registerVideo } from './media';
 import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
-import { actions, currentClip, currentComp, isDirty, store, type StatusKind } from './store';
+import { actions, currentClip, currentComp, isDirty, store, visibleTracks, type StatusKind } from './store';
 import { decodeNeed, proxyOk } from './video';
 import { liveFeatures, liveFrame, mirror, relinkCameras } from './perform';
 
@@ -219,7 +219,7 @@ export function renderVariation(seed: number) {
 export function targetClip(): string | null {
   const s = store.getState(), sel = currentClip(s);
   if (sel) return sel.id;
-  for (const t of currentComp(s).tracks) {
+  for (const { track: t } of visibleTracks(s)) {
     const c = t.clips.find((k) => s.frame >= k.start && s.frame < k.start + k.length);
     if (c) return c.id;
   }

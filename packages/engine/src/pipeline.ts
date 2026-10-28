@@ -40,21 +40,27 @@ export async function renderStill(
 ): Promise<RenderResult> {
   const [W, H] = frameSize(longSide, still.aspect, sourceFrames[0]);
   const k = Math.max(W, H) / 1024, notes: Record<string, string> = {};
-  // The fitted sources and base mix are a stage too: keyed by the sources' identity, size, seed and base params.
+  // The fitted sources are a stage (keyed by the sources' identity and size), and the base mix another on top
+  // (seed and base params): automating the mix re-mixes, but never refits the sources.
   const base = resolveParams(BASE_PARAMS, still.clip.base);
+  const fitKey = cache && stageKey(cache.key, 'fit', W, H);
   const mixKey = cache && stageKey(cache.key, W, H, still.seed, base);
   let mixed = mixKey ? cache!.cache.get<{ sources: Source[]; img: Frame }>(mixKey) : undefined;
   if (!mixed) {
     const t0 = trace.times ? now() : 0;
-    const sources = fitSources(sourceFrames, W, H, raster);
-    // A single source is the mix (a media clip, or Mode: single): its pixels as they are, no canvas pass.
+    let fitted = fitKey ? cache!.cache.get<{ sources: Source[] }>(fitKey) : undefined;
+    if (!fitted) {
+      fitted = { sources: fitSources(sourceFrames, W, H, raster) };
+      if (fitKey) cache!.cache.set(fitKey, fitted, fitted.sources.reduce((n, s) => n + s.frame.data.length * 2, 1));
+    }
+    const sources = fitted.sources;
     const img = !sources.length
       ? makeFrame(W, H)
       : base.mode === 'single'
         ? sources[((Math.round(Number(base.a)) % sources.length) + sources.length) % sources.length].frame
         : baseMix(sources, W, H, baseMixRng(still.seed), base, k, raster);
     mixed = { sources, img };
-    if (mixKey) cache!.cache.set(mixKey, mixed, img.data.length * (1 + sources.length * 2));
+    if (mixKey) cache!.cache.set(mixKey, mixed, img.data.length);
     if (trace.times) trace.times['_mix'] = (trace.times['_mix'] ?? 0) + now() - t0;
   }
   const chainCache = mixKey ? { ...cache!, key: mixKey } : undefined;

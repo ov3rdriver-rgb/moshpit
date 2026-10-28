@@ -9,7 +9,7 @@ const SECTIONS: [string, string[]][] = [
     'R reseeds, S resamples the frame back into the sources, Variations shows six seeds. Export from the top bar.',
   ]],
   ['Make a still move', [
-    'Every slider has a ∿ button: an LFO that sweeps it (sine, saw, step, noise…) per clip, beat, bar or second.',
+    'Every slider has a ∿ button: an LFO that sweeps it (sine, saw, step, noise…) in tempo (1/16 to 8 bars), per clip or per second.',
     'Transform and Wave move the picture; Feedback, Datamosh bleed, Stutter and Slit-scan smear that motion over time.',
     'Try the recipes Moving datamosh, Kaleido tunnel or Slit-scan drift. Play is Space; a still becomes 4 s long when you play it.',
   ]],

@@ -47,16 +47,20 @@ export function ParamMenu() {
   );
 }
 
-const CYCLES: { label: string; beats: number | null }[] = [
-  { label: 'whole clip', beats: null }, { label: '1/4 beat', beats: 0.25 }, { label: '1/2 beat', beats: 0.5 }, { label: '1 beat', beats: 1 },
-  { label: '2 beats', beats: 2 }, { label: '1 bar', beats: 4 }, { label: '2 bars', beats: 8 }, { label: '4 bars', beats: 16 },
+/** Preset cycle lengths as in music software: note divisions (1/4 is one beat) and bars (per the time signature), or the whole clip. */
+const cycles = (beatsPerBar: number): { label: string; beats: number | null }[] => [
+  { label: '1/16', beats: 0.25 }, { label: '1/8', beats: 0.5 }, { label: '1/4', beats: 1 }, { label: '1/2', beats: 2 },
+  { label: '1 bar', beats: beatsPerBar }, { label: '2 bars', beats: 2 * beatsPerBar }, { label: '4 bars', beats: 4 * beatsPerBar }, { label: '8 bars', beats: 8 * beatsPerBar },
+  { label: 'whole clip', beats: null },
 ];
 
 /** A curve clip's presets, loop switch and (for linked clips) make unique. Point editing happens on the timeline. */
 function CurveTools({ clip }: { clip: AutoClip }) {
   const linked = useApp((s) => (clip.pattern ? s.project.comps.reduce((n, c) => n + c.automation.reduce((m, t) => m + t.clips.filter((k) => k.pattern === clip.pattern).length, 0), 0) : 0));
   const [preset, setPreset] = useState<Preset>('sine');
-  const [cycle, setCycle] = useState<number | null>(4);
+  const beatsPerBar = useApp((s) => s.project.tempo.beatsPerBar);
+  const CYCLES = cycles(beatsPerBar);
+  const [cycle, setCycle] = useState<number | null>(beatsPerBar);
   const [steps, setSteps] = useState(4);
   return (
     <div className="params curvetools">

@@ -923,3 +923,20 @@ body {
 .clip.group{background:#16222c;border-color:#3d5a72;cursor:default}
 .trow-name{display:flex;align-items:center;gap:3px;min-width:0}
 .trow-name .tname{flex:1}
+/* Seconds along the bottom of the ruler (bars and beats stay on top). */
+.tick.sec{top:13px;bottom:0;border-color:rgba(255,255,255,.14)}
+.tick.sec span{top:auto;bottom:0;left:2px;font-size:8px;opacity:.85}
+/* Audio clip fade handles, at the top corners. */
+.aclip .fh{position:absolute;top:0;width:9px;height:9px;background:#fff;border:1px solid #2d6b45;border-radius:0 0 3px 3px;opacity:.55;cursor:ew-resize;z-index:2;touch-action:none}
+.aclip .fh:hover,.aclip.sel .fh{opacity:1}
+/* Fit handles over the monitor. */
+.gizmo{position:absolute;pointer-events:none;z-index:4}
+.gizmo .gbox{position:absolute;box-sizing:border-box;border:1px solid var(--cy);box-shadow:0 0 0 1px rgba(0,0,0,.6);pointer-events:auto;cursor:move;touch-action:none;transform-origin:50% 50%}
+.gizmo .gh{position:absolute;width:11px;height:11px;background:var(--cy);border:1px solid #000;box-sizing:border-box;touch-action:none}
+.gizmo .gh.nw{left:-6px;top:-6px;cursor:nwse-resize}.gizmo .gh.ne{right:-6px;top:-6px;cursor:nesw-resize}
+.gizmo .gh.sw{left:-6px;bottom:-6px;cursor:nesw-resize}.gizmo .gh.se{right:-6px;bottom:-6px;cursor:nwse-resize}
+.gizmo .gstem{position:absolute;left:50%;top:-22px;height:22px;border-left:1px solid var(--cy)}
+.gizmo .gh.rot{left:calc(50% - 6px);top:-30px;border-radius:50%;cursor:grab}
+.fit .ph .btn{margin-left:auto}
+.srcactions.gens{margin:6px 0 8px;align-items:center}
+textarea.txt{resize:vertical;font:inherit;padding:4px 6px;color:var(--fg);line-height:1.3}

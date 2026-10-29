@@ -9,16 +9,17 @@ import { animate, LfoPanel } from './LfoPanel';
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
 
-/** Where a param list writes: an effect instance, or a clip's base mix. */
-export type ParamTarget = { effect: string } | { base: string };
+/** Where a param list writes: an effect instance, a clip's base mix (and fit), or a generator media item. */
+export type ParamTarget = { effect: string } | { base: string } | { media: string };
 
 function setValue(t: ParamTarget, key: string, value: unknown) {
   if ('effect' in t) tryRun('param.set', { effect: t.effect, key, value }, `param:${t.effect}:${key}`);
+  else if ('media' in t) tryRun('media.set', { media: t.media, generator: { params: { [key]: value } } }, `gen:${t.media}:${key}`);
   else tryRun('base.set', { clip: t.base, key, value }, `base:${t.base}:${key}`);
 }
 
 function ParamControlInner({ target, k, def, value, help }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
-  const scope = 'effect' in target ? target.effect : `base-${target.base}`;
+  const scope = 'effect' in target ? target.effect : 'media' in target ? `gen-${target.media}` : `base-${target.base}`;
   const id = `${scope}-${k}`;
   const set = (v: unknown) => setValue(target, k, v);
   const sourceCount = useApp((s) => currentClip(s)?.sources.length ?? 0);
@@ -96,7 +97,11 @@ function ParamControlInner({ target, k, def, value, help }: { target: ParamTarge
       return (
         <div className="prm wide">
           {label}
-          <input type="text" className="txt" id={id} title={tip} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
+          {def.multiline ? (
+            <textarea className="txt" id={id} title={tip + ' (Enter for a new line)'} rows={Math.min(6, Math.max(2, String(value).split('\n').length))} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
+          ) : (
+            <input type="text" className="txt" id={id} title={tip} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
+          )}
         </div>
       );
     case 'bool':
@@ -118,29 +123,31 @@ const automatable = (d: ParamDef) => d.kind === 'number' || d.kind === 'enum' ||
  */
 function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
   const { target, k, def } = props;
-  const auto: AutoTarget = 'effect' in target ? { effect: target.effect, param: k } : { base: target.base, param: k };
-  const curves = useApp((s) => clipsFor(currentComp(s), auto).length > 0);
+  // Generator settings aren't automatable (yet): a plain control.
+  const auto: AutoTarget | null = 'effect' in target ? { effect: target.effect, param: k } : 'base' in target ? { base: target.base, param: k } : null;
+  const curves = useApp((s) => !!auto && clipsFor(currentComp(s), auto).length > 0);
   const lfo = useApp((s) => {
     const comp = currentComp(s);
+    if ('media' in target) return undefined;
     if ('base' in target) return compBases(comp).find((b) => b.id === target.base)?.baseAnim?.[k];
     return compEffects(comp).find((f) => f.id === target.effect)?.anim?.[k];
   });
   const [open, setOpen] = useState(false);
   const automated = curves || !!lfo;
-  const live = useApp((s) => (automated ? liveValue(s.project, currentComp(s), s.frame, auto) : undefined));
-  const canAnimate = automatable(def) && def.animatable;
+  const live = useApp((s) => (automated && auto ? liveValue(s.project, currentComp(s), s.frame, auto) : undefined));
+  const canAnimate = !!auto && automatable(def) && def.animatable;
   const fmt = (v: unknown) => (typeof v === 'number' ? (def.kind === 'number' && def.step < 1 ? v.toFixed(2) : String(v)) : String(v));
   return (
     <div
       className={'pwrap' + (automated ? ' automated' : '') + (canAnimate ? ' animatable' : '')}
       onContextMenu={(e) => {
-        if (!automatable(def)) return;
+        if (!auto || !automatable(def)) return;
         e.preventDefault();
         store.setState({ menu: { x: e.clientX, y: e.clientY, target: auto } });
       }}
     >
       <ParamControlInner {...props} />
-      {canAnimate && (
+      {canAnimate && !('media' in target) && (
         <button
           type="button" className={'wavebtn' + (lfo ? ' on' : '') + (open ? ' open' : '')} aria-pressed={!!lfo}
           title={lfo ? `Animated (${lfo.shape}): click to show or hide the animator` : 'Animate: sweep this setting over time with an LFO'}
@@ -152,7 +159,7 @@ function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; va
           ∿
         </button>
       )}
-      {lfo && open && <LfoPanel target={target} param={k} lfo={lfo} />}
+      {lfo && open && !('media' in target) && <LfoPanel target={target} param={k} lfo={lfo} />}
       {automated && (
         <span className="autobadge" title="Automated: this is its value at the playhead (right-click for automation)">
           ◆ {fmt(live)}

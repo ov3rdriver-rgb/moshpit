@@ -1,8 +1,8 @@
 // The command layer: every edit to a project is a named command with a typed argument schema.
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
-  applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
-  clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type Lfo, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
+  applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, FIT_KEYS, generatorHash, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
+  clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type GeneratorSpec, type Lfo, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
 import { chainOf, comp, locateClip, locateEffect, locateNode, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
 
@@ -722,8 +722,31 @@ def({
       return;
     }
     const { clip } = locateClip(p, a.clip as string);
-    if (clip.kind === 'media') throw new Error('Media clips have no base mix. Make it a mosh clip first.');
+    // Every clip has a fit (where its source lands); only mosh clips have a mix.
+    if (clip.kind === 'media' && !(FIT_KEYS as readonly string[]).includes(a.key as string)) throw new Error('Media clips have no base mix. Make it a mosh clip first.');
     clip.base = resolveParams(BASE_PARAMS, { ...clip.base, [a.key as string]: a.value });
+  },
+});
+def({
+  name: 'media.set',
+  description: 'Edit a media item: its name, or (for a generator) its settings and size. A generator\'s hash follows its settings.',
+  args: {
+    media: str('Media id'), name: str('New name', true),
+    generator: json('Generator settings to merge', '{ type?: string; params?: Record<string, unknown> }', true),
+    width: int('New width (generators)', true, 1), height: int('New height (generators)', true, 1),
+  },
+  apply(p, a) {
+    const m = p.media.find((x) => x.id === a.media);
+    if (!m) throw new Error(`No media ${a.media}.`);
+    if (a.name !== undefined) m.name = a.name as string;
+    if (a.generator !== undefined || a.width !== undefined || a.height !== undefined) {
+      if (!m.generator) throw new Error('Only generators (solid, gradient, text) have settings.');
+      const g = (a.generator ?? {}) as Partial<GeneratorSpec>;
+      m.generator = { type: g.type ?? m.generator.type, params: { ...m.generator.params, ...(g.params ?? {}) } };
+      if (a.width !== undefined) m.width = a.width as number;
+      if (a.height !== undefined) m.height = a.height as number;
+      m.hash = generatorHash(m.generator, m.width, m.height);
+    }
   },
 });
 def({

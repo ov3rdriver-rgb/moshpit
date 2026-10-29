@@ -1,4 +1,4 @@
-import { baseMix, BASE_PARAMS } from './basemix';
+import { baseMix, BASE_PARAMS, fitIsCover, type FitParams } from './basemix';
 import { seedIndexFor, type EffectInstance, type Still } from './model';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
@@ -14,14 +14,34 @@ export function frameSize(longSide: number, aspect: string, first?: Frame): [num
   return ar >= 1 ? [longSide, Math.max(8, Math.round(longSide / ar))] : [Math.max(8, Math.round(longSide * ar)), longSide];
 }
 
-/** Centre-crop "cover" fit of each source to W×H. */
-export function fitSources(frames: Frame[], W: number, H: number, raster: Raster): Source[] {
+const COVER: FitParams = { fit: 'cover', px: 0, py: 0, scale: 1, turn: 0 };
+
+/**
+ * The placed rectangle of a sw×sh source in a W×H frame under a fit: centre, size and rotation (radians).
+ * cover fills the frame (cropping), contain shows all of it (letterboxing), stretch ignores the aspect.
+ */
+export function fitRect(sw: number, sh: number, W: number, H: number, f: FitParams) {
+  const sc = f.fit === 'cover' ? Math.max(W / sw, H / sh) : f.fit === 'contain' ? Math.min(W / sw, H / sh) : 0;
+  const w = (sc ? sw * sc : W) * f.scale, h = (sc ? sh * sc : H) * f.scale;
+  return { cx: W / 2 + f.px * W, cy: H / 2 + f.py * H, w, h, rot: (f.turn * Math.PI) / 180 };
+}
+
+/** Fit each source to W×H: a centre-crop "cover" by default, or placed by the clip's fit params. */
+export function fitSources(frames: Frame[], W: number, H: number, raster: Raster, fit: FitParams = COVER): Source[] {
+  const plain = fitIsCover(fit);
   return frames.map((f) => {
     // Already the frame's size (video decoded to fit, a nested comp): no scaling pass, and the pixels stay exact.
-    if (f.width === W && f.height === H) return { canvas: raster.fromFrame(f), frame: f };
-    const sc = Math.max(W / f.width, H / f.height), cw = W / sc, ch = H / sc;
-    const c = raster.canvas(W, H);
-    raster.ctx(c).drawImage(raster.fromFrame(f), (f.width - cw) / 2, (f.height - ch) / 2, cw, ch, 0, 0, W, H);
+    if (plain && f.width === W && f.height === H) return { canvas: raster.fromFrame(f), frame: f };
+    const c = raster.canvas(W, H), x = raster.ctx(c);
+    if (plain) {
+      const sc = Math.max(W / f.width, H / f.height), cw = W / sc, ch = H / sc;
+      x.drawImage(raster.fromFrame(f), (f.width - cw) / 2, (f.height - ch) / 2, cw, ch, 0, 0, W, H);
+    } else {
+      const r = fitRect(f.width, f.height, W, H, fit);
+      x.translate(r.cx, r.cy);
+      x.rotate(r.rot);
+      x.drawImage(raster.fromFrame(f), -r.w / 2, -r.h / 2, r.w, r.h);
+    }
     return { canvas: c, frame: raster.toFrame(c) };
   });
 }
@@ -43,7 +63,7 @@ export async function renderStill(
   // The fitted sources are a stage (keyed by the sources' identity and size), and the base mix another on top
   // (seed and base params): automating the mix re-mixes, but never refits the sources.
   const base = resolveParams(BASE_PARAMS, still.clip.base);
-  const fitKey = cache && stageKey(cache.key, 'fit', W, H);
+  const fitKey = cache && stageKey(cache.key, 'fit', W, H, base.fit, base.px, base.py, base.scale, base.turn);
   const mixKey = cache && stageKey(cache.key, W, H, still.seed, base);
   let mixed = mixKey ? cache!.cache.get<{ sources: Source[]; img: Frame }>(mixKey) : undefined;
   // A temporal step's input may already exist: rendered here, or by another worker (a host's pre-render of this
@@ -68,7 +88,7 @@ export async function renderStill(
     const t0 = trace.times ? now() : 0;
     let fitted = fitKey ? cache!.cache.get<{ sources: Source[] }>(fitKey) : undefined;
     if (!fitted) {
-      fitted = { sources: fitSources(sourceFrames, W, H, raster) };
+      fitted = { sources: fitSources(sourceFrames, W, H, raster, base) };
       if (fitKey) cache!.cache.set(fitKey, fitted, fitted.sources.reduce((n, s) => n + s.frame.data.length * 2, 1));
     }
     const sources = fitted.sources;

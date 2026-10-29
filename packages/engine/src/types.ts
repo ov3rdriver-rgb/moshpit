@@ -14,7 +14,7 @@ export type Rng = () => number;
 export interface Ctx2D {
   globalCompositeOperation: string;
   globalAlpha: number;
-  fillStyle: string;
+  fillStyle: string | Gradient2D;
   strokeStyle: string;
   lineWidth: number;
   lineCap: string;
@@ -41,6 +41,13 @@ export interface Ctx2D {
   stroke(): void;
   measureText(t: string): { width: number };
   fillText(t: string, x: number, y: number): void;
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): Gradient2D;
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): Gradient2D;
+}
+
+/** A canvas gradient (assignable to fillStyle). */
+export interface Gradient2D {
+  addColorStop(offset: number, color: string): void;
 }
 
 /** Opaque host image (canvas or decoded bitmap). */

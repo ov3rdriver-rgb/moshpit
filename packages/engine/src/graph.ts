@@ -229,7 +229,7 @@ async function compute(env: GraphEnv, id: string, f: number, cut?: number): Prom
       const hit = key ? env.cache!.get<Frame>(key) : undefined;
       if (hit) return { frame: hit, key };
       const srcs = own
-        ? fitSources(own.sources.map((s) => s.frame), W, H, raster)
+        ? fitSources(own.sources.map((s) => s.frame), W, H, raster, base)
         : ins.filter((i): i is NonNullable<Result> => !!i).map((i) => toSource(i.frame, raster));
       const frame = srcs.length ? baseMix(srcs, W, H, baseMixRng(env.seed), base, k, raster) : makeFrame(W, H);
       if (key) env.cache!.set(key, frame, frame.data.length);
@@ -242,7 +242,7 @@ async function compute(env: GraphEnv, id: string, f: number, cut?: number): Prom
       const chain = cut === undefined ? full : full.slice(0, cut);
       const img = ins[0]?.frame ?? makeFrame(W, H);
       // Source ports: what's wired, else (linked) the owner's own sources, fitted.
-      const fallback = own ? fitSources(own.sources.map((s) => s.frame), W, H, raster) : [];
+      const fallback = own ? fitSources(own.sources.map((s) => s.frame), W, H, raster, resolveParams(BASE_PARAMS, own.base)) : [];
       const n = Math.max(ins.length - 1, fallback.length);
       const sources = Array.from({ length: n }, (_, i) => (ins[i + 1] ? toSource(ins[i + 1]!.frame, raster) : (fallback[i] ?? toSource(makeFrame(W, H), raster))));
       const ownKeys = own ? own.sources.map((s) => s.key) : [];

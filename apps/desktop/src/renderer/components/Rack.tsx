@@ -3,14 +3,14 @@ import { TriggersPanel } from './Triggers';
 import { ControlsPanel } from './Controls';
 import { PerformPanel } from './Perform';
 import { showNodes } from './Nodes';
-import { BASE_PARAMS, compDependsOn, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
+import { BASE_PARAMS, compDependsOn, FIT_KEYS, GENERATORS, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, resolveParams, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { Fragment, useRef, useState } from 'react';
 import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
 import { AutoClipPanel, ModList } from './AutoPanel';
 import { MediaBin } from './MediaBin';
 import { breakApartSelected } from './Timeline';
-import { isAvailable, mediaUrl } from '../media';
+import { isAvailable, thumbUrl } from '../media';
 import { actions, chainFor, currentClip, currentComp, currentGraph, currentNode, store, useApp, type ResampleMode } from '../store';
 import { ParamList } from './Params';
 
@@ -88,7 +88,7 @@ function Sources() {
                   <span>▶ {m.video.duration.toFixed(1)}s</span>
                 </div>
               ) : (
-                <img src={mediaUrl(m!.hash)} alt={name} />
+                <img src={thumbUrl(m!)} alt={name} />
               )}
               <span className="n">{i + 1}</span>
               {mosh && (
@@ -122,7 +122,7 @@ function Sources() {
         );
       })}
       <div className="srcactions">
-        {!mosh && (
+        {!mosh && !sources.some((x) => 'media' in x && media.find((m) => m.id === x.media)?.generator) && (
           <button type="button" className="btn mini" title="Turn into a mosh clip: several sources and a base mix" onClick={() => tryRun('clip.convert', { clip: clip.id })}>
             Make mosh clip
           </button>
@@ -153,6 +153,57 @@ function Sources() {
         )}
       </div>
       {samples && <div className="tag">Showing generated sample images. Your first upload replaces them.</div>}
+    </section>
+  );
+}
+
+/** The settings of a generator (solid, gradient, text) the clip uses, one panel per generator source. */
+function Generators() {
+  const clip = useApp(currentClip);
+  const media = useApp((s) => s.project.media);
+  if (!clip) return null;
+  const gens = clip.sources.flatMap((src) => ('media' in src ? media.filter((m) => m.id === src.media && m.generator) : []));
+  return (
+    <>
+      {gens.map((m) => {
+        const def = GENERATORS[m.generator!.type];
+        if (!def) return null;
+        const values = resolveParams(def.params, m.generator!.params) as Record<string, unknown>;
+        return (
+          <section className="panel gen" key={m.id} data-gen={m.generator!.type}>
+            <div className="ph"><h2>{def.label}</h2><span className="aux">{m.width}×{m.height}</span></div>
+            <div className="params">
+              <ParamList target={{ media: m.id }} schema={def.params} values={values} helpFor={`gen:${def.type}`} />
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+/** Where the clip's sources land in the frame: every clip has one (media clips too), apart from the mix. */
+function Fit() {
+  const clip = useApp(currentClip);
+  const gizmo = useApp((s) => s.gizmo);
+  if (!clip || !clip.sources.some((s) => !('below' in s))) return null;
+  const schema = Object.fromEntries(FIT_KEYS.map((k) => [k, BASE_PARAMS[k]])) as unknown as ParamSchema;
+  return (
+    <section className="panel fit">
+      <div className="ph">
+        <h2>Fit</h2>
+        <span className="aux">where the source sits</span>
+        <button
+          type="button" id="gizmo" className={'btn mini' + (gizmo ? ' on' : '')} aria-pressed={gizmo}
+          title="Show handles in the monitor: drag the picture to move it, its corners to scale, the top handle to rotate; double-click resets"
+          onClick={() => store.setState({ gizmo: !gizmo })}
+        >
+          {gizmo ? 'Handles on' : 'Handles'}
+        </button>
+      </div>
+      <div className="params">
+        <ParamList target={{ base: clip.id }} schema={schema} values={clip.base as Record<string, unknown>} helpFor="base" />
+      </div>
     </section>
   );
 }
@@ -200,6 +251,9 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
   );
 }
 
+/** The base-mix schema without the fit keys (those get their own panel). */
+const MIX_SCHEMA = Object.fromEntries(Object.entries(BASE_PARAMS).filter(([k]) => !(FIT_KEYS as readonly string[]).includes(k))) as unknown as ParamSchema;
+
 function BaseMix() {
   const clip = useApp(currentClip);
   if (!clip || clip.kind !== 'mosh') return null;
@@ -207,7 +261,7 @@ function BaseMix() {
     <section className="panel">
       <div className="ph"><h2>Base mix</h2><span className="aux">how sources combine</span></div>
       <div className="params">
-        <ParamList target={{ base: clip.id }} schema={BASE_PARAMS as unknown as ParamSchema} values={clip.base as Record<string, unknown>} helpFor="base" />
+        <ParamList target={{ base: clip.id }} schema={MIX_SCHEMA} values={clip.base as Record<string, unknown>} helpFor="base" />
       </div>
     </section>
   );
@@ -518,6 +572,8 @@ export function Rack() {
       {tab === 'clip' && (
         <>
           <Sources />
+          <Generators />
+          <Fit />
           <BaseMix />
           {clip && <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} />}
           {clip?.graph && <GraphExtras owner={clip.id} />}

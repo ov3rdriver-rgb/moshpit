@@ -34,7 +34,10 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   page.on('console', (m) => m.type() === 'error' && console.log('renderer error:', m.text().slice(0, 300)));
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
   const comp = await state(page, (s) => s.project.mainComp);
   await run(page, 'comp.set', { comp, frames: 60 });

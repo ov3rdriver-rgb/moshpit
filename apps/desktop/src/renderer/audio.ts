@@ -1,7 +1,7 @@
 // Audio in the renderer: decoded buffers per media item, analysis and peaks, and a Web Audio mix of a comp's
 // audio tracks that plays in sync with the playhead (and drives the playback clock while it plays).
 import type { Comp, MediaItem } from '@moshpit/engine';
-import { audibleClips } from '@moshpit/project';
+import { audibleClips, fadesOf } from '@moshpit/project';
 import type { AudioData } from '../shared/api';
 import { store } from './store';
 
@@ -103,9 +103,17 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
     if (offset >= b.duration) return;
     const src = c.createBufferSource(), g = c.createGain();
     src.buffer = b;
-    g.gain.value = gain;
+    // Fades: linear ramps in clip time, starting from wherever in a fade playback begins.
+    const { fadeIn, fadeOut } = fadesOf(clip, fps), t0 = base! + from, end = clip.start / fps + clip.length / fps;
+    const env = (t: number) => Math.min(fadeIn ? (t - s0) / fadeIn : 1, fadeOut ? (end - t) / fadeOut : 1, 1);
+    g.gain.setValueAtTime(gain * Math.max(0, env(from)), t0);
+    if (fadeIn && s0 + fadeIn > from) g.gain.linearRampToValueAtTime(gain * env(s0 + fadeIn), base! + s0 + fadeIn);
+    if (fadeOut && end - fadeOut >= from) {
+      g.gain.setValueAtTime(gain * env(end - fadeOut), base! + end - fadeOut);
+      g.gain.linearRampToValueAtTime(0, base! + end);
+    } else if (fadeOut) g.gain.linearRampToValueAtTime(0, base! + end);
     src.connect(g).connect(c.destination);
-    src.start(base! + from, offset, Math.min(s1 - from, b.duration - offset));
+    src.start(t0, offset, Math.min(s1 - from, b.duration - offset));
     sources.push(src);
   });
   return true;

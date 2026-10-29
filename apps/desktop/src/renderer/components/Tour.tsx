@@ -1,9 +1,10 @@
 // Help → Walkthrough: an optional step-by-step tour that points at the real controls. Each step can tick itself off
 // when you've done it; you can skip ahead or leave at any time. New users are offered it once (Offer).
 import { useEffect, useState } from 'react';
+import { placeSamples } from '../controller';
 import { currentComp, store, useApp } from '../store';
 
-type Step = { title: string; text: string; target?: string; done?: () => boolean };
+type Step = { title: string; text: string; target?: string; done?: () => boolean; action?: { label: string; run: () => void } };
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const project = () => store.getState().project;
@@ -12,11 +13,12 @@ let seed0 = 0, fx0 = 0;
 const fxCount = () => project().comps.reduce((n, c) => n + c.tracks.reduce((m, t) => m + t.clips.reduce((k, x) => k + x.chain.length, 0), 0), 0);
 
 const STEPS: Step[] = [
-  { title: 'Welcome to Moshpit', text: 'This takes about three minutes. Each step points at a control: try it, and the step ticks itself off. Skip any step with Next, or leave with ✕. It runs on the sample pictures, so nothing you have is at risk.' },
+  { title: 'Welcome to Moshpit', text: 'This takes about three minutes. Each step points at a control: try it, and the step ticks itself off. Skip any step with Next, or leave with ✕. Nothing you have is at risk: it only edits this project.' },
   {
-    title: 'Bring your own pictures', target: '.rack',
-    text: 'Drag a few images or a video from Explorer anywhere onto the window. On a fresh project they replace the samples in the mosh. (Or skip this and keep the samples.)',
-    done: () => project().media.some((m) => m.origin !== 'sample'),
+    title: 'Bring some pictures', target: '.rack',
+    text: 'Drag a few images or a video from Explorer anywhere onto the window, or make a solid, gradient or text from the Media tab. No pictures handy? The button below drops in three generated ones.',
+    done: () => project().media.length > 0,
+    action: { label: 'Use sample pictures', run: () => void placeSamples() },
   },
   { title: 'Try a recipe', target: '#recipe', text: 'Recipes load a whole look. Pick one from this menu, then try a couple more.' },
   {
@@ -80,6 +82,7 @@ export function Tour() {
         {s.done && <p className={'tour-check' + (done ? ' ok' : '')}>{done ? '✓ Done' : 'Waiting for you… (or press Next)'}</p>}
         {s.target && !el && <p className="hint">That control isn’t on screen right now: it may be on another tab.</p>}
         <div className="srcactions">
+          {s.action && !done && <button type="button" className="btn mini" onClick={s.action.run}>{s.action.label}</button>}
           {step > 0 && <button type="button" className="btn mini" onClick={() => go(step - 1)}>Back</button>}
           <button type="button" className={'btn mini' + (done || !s.done ? ' primary' : '')} onClick={() => go(step + 1)}>{step === STEPS.length - 1 ? 'Finish' : 'Next'}</button>
         </div>
@@ -112,7 +115,7 @@ export function TourOffer() {
   return (
     <div className="tour" role="dialog" aria-label="Walkthrough offer">
       <div className="ph"><h2>New to Moshpit?</h2></div>
-      <p>A 3-minute walkthrough shows the main moves on the sample pictures. You can leave it at any time, and it’s always in Help → Walkthrough.</p>
+      <p>A 3-minute walkthrough shows the main moves (on your pictures, or three generated ones). You can leave it at any time, and it’s always in Help → Walkthrough.</p>
       <div className="srcactions">
         <button type="button" className="btn mini primary" onClick={() => answer(true)}>Take the walkthrough</button>
         <button type="button" className="btn mini" onClick={() => answer(false)}>No thanks</button>

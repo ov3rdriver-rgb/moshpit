@@ -16,7 +16,7 @@ To remove it, go to Windows Settings → Apps → Moshpit → Uninstall.
 
 ## First launch
 
-Moshpit opens on some generated sample pictures already moshed together, and offers a **3-minute walkthrough**. Take it if you like; you can bring it back any time from **Help → Walkthrough**. **Help → Quick Guide** (F1) is a one-page cheat sheet. Point at any control, and the **Info** box in the bottom left says what it does.
+Moshpit opens empty: drop a few pictures or a video anywhere on the window (or make a **Solid**, **Gradient** or **Text** from the Media tab), and it offers a **3-minute walkthrough**. Take it if you like; you can bring it back any time from **Help → Walkthrough**. **Help → Quick Guide** (F1) is a one-page cheat sheet. Point at any control, and the **Info** box in the bottom left says what it does.
 
 ## What to try
 
@@ -25,6 +25,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 **Stills**
 - ✱ Drop a few of your own images on the window. Try the **recipes** (top bar), press **R** to reseed, and click **Variations** to see six takes at once.
 - Add effects from **+ Add effect…** at the bottom of the chain and push the sliders hard.
+- **Fit** (Clip tab) places the picture: contain, scale, rotate, and **Handles** to drag it around in the monitor. Media tab → **New** makes a solid, gradient or text layer.
 - ✱ **Export** a PNG at 4K or 8K. Does it look like the preview?
 
 **Moving pictures**
@@ -35,7 +36,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - Export an MP4.
 
 **Music** (the heart of it)
-- ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo.
+- ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo. Drag a clip's top corners to fade it in or out.
 - ✱ Right-click a slider → **Automate with a curve**. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve.
 - Right-click a slider → **Automate from audio**, so the slider follows the kick or the bass.
 - In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.

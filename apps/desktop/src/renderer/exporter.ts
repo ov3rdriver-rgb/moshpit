@@ -2,7 +2,7 @@
 // Also resamples a range into a new media item (a ProRes 4444 file) the same way.
 import type { Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
-import { audibleClips, type Project } from '@moshpit/project';
+import { audibleClips, fadesOf, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
 import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
 import { registerVideo } from './media';
@@ -23,7 +23,11 @@ function mixdown(p: Project, comp: Comp, range: { in: number; out: number }): Au
     const s0 = clip.start / fps, s1 = (clip.start + clip.length) / fps;
     const from = Math.max(r0, s0), to = Math.min(r1, s1);
     if (!m?.path || to <= from) return [];
-    return [{ path: m.path, start: clip.in + (from - s0), at: from - r0, duration: to - from, gain }];
+    const { fadeIn, fadeOut } = fadesOf(clip, fps);
+    return [{
+      path: m.path, start: clip.in + (from - s0), at: from - r0, duration: to - from, gain,
+      ...(fadeIn || fadeOut ? { fades: { fadeIn, fadeOut, offset: from - s0, length: s1 - s0 } } : {}),
+    }];
   });
 }
 

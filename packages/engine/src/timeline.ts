@@ -21,7 +21,13 @@ export interface VideoMeta {
   hasAudio: boolean;
 }
 
-export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh' | 'live';
+export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh' | 'live' | 'generator';
+
+/** A generated picture (solid, gradient, text): drawn by the host from these settings (generators.ts). */
+export interface GeneratorSpec {
+  type: string;
+  params: Record<string, unknown>;
+}
 
 export interface MediaItem {
   id: string;
@@ -40,6 +46,8 @@ export interface MediaItem {
   resample?: { comp: string; from: number; to: number; seed: number };
   /** A live input (performance mode): a camera or capture card, reopened by its label when the project loads. */
   live?: { kind: 'camera'; label: string };
+  /** A generated picture: no file, drawn at the comp's size from these settings (its hash follows them). */
+  generator?: GeneratorSpec;
   /** How a codec mosh was made (media pieces in seconds, encoder quality), so it can be remade. */
   codecMosh?: { pieces: { media: string; in: number; duration: number }[]; quality: number; cuts?: number[] };
 }
@@ -116,6 +124,9 @@ export interface AudioClip {
   in: number;
   /** Linear gain (1 is unchanged). */
   gain: number;
+  /** Fades, in comp frames from the clip's start and end (linear; absent means none). */
+  fadeIn?: number;
+  fadeOut?: number;
   /** Shared with the media clip whose sound this is: they move, trim, split and delete together. */
   link?: string;
 }

@@ -42,6 +42,11 @@ export interface AudioInput {
   at: number;
   duration: number;
   gain: number;
+  /**
+   * Fades of the clip this piece comes from, in seconds: the piece begins `offset` seconds into a clip
+   * `length` seconds long, which fades in over `fadeIn` and out over `fadeOut`.
+   */
+  fades?: { fadeIn: number; fadeOut: number; offset: number; length: number };
 }
 
 export type ExportFormat = 'png-seq' | 'prores4444' | 'h264' | 'vp9' | 'gif';

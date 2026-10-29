@@ -36,7 +36,10 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   page.on('console', (m) => m.type() === 'error' && console.log('renderer error:', m.text().slice(0, 300)));
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
 
   // Audio files go to the bin (they don't replace the sample pictures).
@@ -93,6 +96,29 @@ try {
   console.log(`played to frame ${ctx.frame} in 1.5 s with audio`);
   assert.ok(ctx.frame > 25, 'playback advanced with audio');
 
+  // Fades: drag the kick's top-right handle left for a fade-out, set a fade-in by command; the waveform follows.
+  {
+    await page.click('.tlbar >> text=Fit'); // the 6 s clip is wider than the window at the default zoom
+    const kick = page.locator('.aclip').first(), fo = kick.locator('.fh.fadeOut');
+    await fo.scrollIntoViewIfNeeded();
+    const h = await fo.boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 - 80, h.y + h.height / 2, { steps: 6 });
+    await page.mouse.up();
+    const clip = () => state(page, (s) => s.project.comps[0].audio[0].clips[0]);
+    assert.ok((await clip()).fadeOut > 5, `fade out ${(await clip()).fadeOut} frames`);
+    await page.evaluate((id) => window.__moshpitRun('audio.setClip', { clip: id, fadeIn: 30 }), (await clip()).id);
+    assert.equal((await clip()).fadeIn, 30);
+    // The envelope shapes the waveform: the first columns are quieter than the middle.
+    const cols = await page.evaluate(() => {
+      const c = document.querySelector('.aclip canvas'), x = c.getContext('2d');
+      const ink = (col) => { const d = x.getImageData(col, 0, 1, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n++; return n; };
+      return [ink(1), ink(Math.floor(c.width / 2))];
+    });
+    assert.ok(cols[0] < cols[1], `faded start ${cols[0]} < middle ${cols[1]}`);
+  }
+
   // Mute the hats; export H.264 with the tracks mixed, and check the soundtrack.
   await page.locator('.trow.audio').nth(1).locator('button[title^="Mute"]').click();
   assert.equal(await state(page, (s) => s.project.comps[0].audio[1].mute), true);
@@ -116,6 +142,10 @@ try {
   console.log(`low end ${low} dB, 7 kHz ${high} dB`);
   assert.ok(low > -12, 'kick present');
   assert.ok(high < low - 25, 'muted hats absent');
+  // The fade-in is in the export: the first half second is quieter than the next.
+  const head = db('atrim=0:0.4'), body = db('atrim=1.5:3');
+  console.log(`faded head ${head} dB, body ${body} dB`);
+  assert.ok(head < body - 3, 'fade-in exported');
 
   await menu(app, 'save');
   await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''));

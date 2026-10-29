@@ -31,7 +31,10 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   page.on('console', (m) => m.type() === 'error' && console.log('renderer error:', m.text().slice(0, 300)));
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   // Vision on the sample portrait (MediaPipe in the render workers, models from the app's resources):
   // the tracker's face mesh, face glitch confined to the face outline, and the AI cut-out.
   const st = (fn) => state(page, fn);

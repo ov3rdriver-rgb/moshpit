@@ -36,7 +36,10 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   // Wait for the generated samples, so the first import replaces them (as on a real first launch).
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
 
   // Import: the video replaces the samples and sets the comp to 90 frames at 30 fps.

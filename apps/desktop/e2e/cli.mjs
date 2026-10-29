@@ -19,7 +19,10 @@ const t0 = Date.now();
 const app = await electron.launch({ ...(packaged ? { executablePath: packaged } : {}), args: packaged ? [] : [root], env: { ...process.env, MOSHPIT_E2E_DIR: dir } });
 try {
   const page = await app.firstWindow();
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await page.evaluate(() => window.__moshpitRun('comp.set', { comp: window.__moshpitState().project.mainComp, frames: 30, longSide: 512 }));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu', 'save'));
   await page.waitForFunction(() => /^Saved/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 });

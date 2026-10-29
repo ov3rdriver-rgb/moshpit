@@ -18,7 +18,10 @@ const t0 = Date.now();
 try {
   const page = await app.firstWindow();
   page.on('console', (m) => m.type() === 'error' && !/XNNPACK/.test(m.text()) && console.log('renderer error:', m.text().slice(0, 300)));
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await page.click('[role="tab"] >> text=Comp');
   await page.waitForSelector('.perform');
 
@@ -56,8 +59,10 @@ try {
   const clip = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].id);
   await page.locator(`[data-clip="${clip}"]`).click({ position: { x: 8, y: 8 } });
   await page.evaluate(() => document.activeElement?.blur());
+  // The status says "Recipe 2: …" until the render that follows replaces it, so judge by the chain instead.
+  const chain0 = JSON.stringify(await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.map((f) => f.type)));
   await page.keyboard.press('2');
-  await page.waitForFunction(() => /^Recipe 2:/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 5000 });
+  await page.waitForFunction((was) => JSON.stringify(window.__moshpitState().project.comps[0].tracks[0].clips[0].chain.map((f) => f.type)) !== was, chain0, { timeout: 5000 });
 
   // Spout/Syphon: frames reach a sender named Moshpit that other apps can see.
   await page.click('[role="tab"] >> text=Comp');

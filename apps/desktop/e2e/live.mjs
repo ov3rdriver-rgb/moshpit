@@ -25,7 +25,10 @@ const menu = (cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAl
 const t0 = Date.now();
 try {
   const page = await app.firstWindow();
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   const fx = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'rgb').id);
   const rx = () => state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'rgb').params.rx);
   const bx = () => state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'rgb').params.bx);

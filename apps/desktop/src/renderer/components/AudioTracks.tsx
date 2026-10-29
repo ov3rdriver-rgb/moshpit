@@ -20,7 +20,13 @@ function snapFrame(frame: number, ignore: string | null) {
   return snap(frame, { mode: s.snap, comp, tempo: s.project.tempo, markers: s.project.markers, playhead: s.frame, edges, tolerance: 8 / s.zoom });
 }
 
-/** The waveform of the part of the audio this clip plays. */
+/** The fade envelope (0–1) at a clip-local frame. */
+function envelope(clip: AudioClip, f: number) {
+  const fi = Math.min(clip.length, clip.fadeIn ?? 0), fo = Math.min(clip.length, clip.fadeOut ?? 0);
+  return Math.max(0, Math.min(1, fi ? f / fi : 1, fo ? (clip.length - f) / fo : 1));
+}
+
+/** The waveform of the part of the audio this clip plays, shaped by its fades (the envelope drawn as a line). */
 function Waveform({ clip, width, height }: { clip: AudioClip; width: number; height: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const media = useApp((s) => s.project.media.find((m) => m.id === clip.media));
@@ -36,18 +42,25 @@ function Waveform({ clip, width, height }: { clip: AudioClip; width: number; hei
     const x = c.getContext('2d')!;
     x.clearRect(0, 0, w, h);
     x.fillStyle = 'rgba(126, 231, 160, 0.85)';
-    const from = clip.in * 100, per = (clip.length / fps) * 100 / w;
+    const from = clip.in * 100, per = (clip.length / fps) * 100 / w, fpp = clip.length / w;
     for (let i = 0; i < w; i++) {
       let m = 0;
       for (let j = Math.floor(from + i * per); j < Math.floor(from + (i + 1) * per) + 1; j++) m = Math.max(m, d.peaks[j] ?? 0);
-      const a = (m / 255) * (h / 2) * clip.gain;
+      const a = (m / 255) * (h / 2) * clip.gain * envelope(clip, i * fpp);
       x.fillRect(i, h / 2 - a, 1, Math.max(1, a * 2));
     }
-  }, [media, ready, clip.in, clip.length, clip.gain, width, height, fps]);
+    if (clip.fadeIn || clip.fadeOut) {
+      x.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+      x.lineWidth = 1;
+      x.beginPath();
+      for (let i = 0; i <= w; i++) x.lineTo(i, 1 + (1 - envelope(clip, i * fpp)) * (h - 2));
+      x.stroke();
+    }
+  }, [media, ready, clip.in, clip.length, clip.gain, clip.fadeIn, clip.fadeOut, width, height, fps]);
   return <canvas ref={ref} className="wave" style={{ width, height }} />;
 }
 
-type Drag = { kind: 'move' | 'start' | 'end' | 'slip'; clip: AudioClip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
+type Drag = { kind: 'move' | 'start' | 'end' | 'slip' | 'fadeIn' | 'fadeOut'; clip: AudioClip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
 
 function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: AudioTrack; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
@@ -55,13 +68,14 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
   const selected = useApp((s) => s.audioClipId === clip.id);
   const name = useApp((s) => s.project.media.find((m) => m.id === clip.media)?.name ?? 'missing');
   const drag = useRef<Drag | null>(null);
+  const fps = useApp((s) => currentComp(s).fps);
   const w = Math.max(2, clip.length * zoom);
   return (
     <div
       className={'aclip' + (selected ? ' sel' : '') + (clip.link ? ' linked' : '')}
       data-aclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${name} · drag to move, edges to trim, Alt-drag to slip${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
+      title={`${name} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
       onPointerDown={(e) => {
         e.stopPropagation();
         store.setState({ audioClipId: clip.id, selected: [], clipId: null });
@@ -86,17 +100,33 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
             actions.runFrom(d.base, 'audio.moveClip', { clip: c.id, start, ...(row && row.id !== track.id ? { track: row.id } : {}) });
           } else if (d.kind === 'start') actions.runFrom(d.base, 'audio.trimClip', { clip: c.id, edge: 'start', frame: Math.max(0, snapFrame(c.start + df, c.id)) });
           else if (d.kind === 'end') actions.runFrom(d.base, 'audio.trimClip', { clip: c.id, edge: 'end', frame: Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id)) });
+          else if (d.kind === 'fadeIn') actions.runFrom(d.base, 'audio.setClip', { clip: c.id, fadeIn: Math.max(0, Math.min(c.length, Math.round((c.fadeIn ?? 0) + df))) });
+          else if (d.kind === 'fadeOut') actions.runFrom(d.base, 'audio.setClip', { clip: c.id, fadeOut: Math.max(0, Math.min(c.length, Math.round((c.fadeOut ?? 0) - df))) });
           else actions.runFrom(d.base, 'audio.setClip', { clip: c.id, in: Math.max(0, c.in - Math.round(df) / fps) });
         } catch (err) {
           setStatus(err instanceof Error ? err.message : String(err), 'err');
         }
       }}
       onPointerUp={() => {
+        if (drag.current?.kind === 'fadeIn' || drag.current?.kind === 'fadeOut') actions.endGesture();
         drag.current = null;
       }}
     >
       <Waveform clip={clip} width={w} height={rowH - 10} />
       <span>{name}</span>
+      {(['fadeIn', 'fadeOut'] as const).map((k) => (
+        <div
+          key={k} className={'fh ' + k} data-fade={k}
+          style={k === 'fadeIn' ? { left: Math.min(w - 8, (clip.fadeIn ?? 0) * zoom) } : { right: Math.min(w - 8, (clip.fadeOut ?? 0) * zoom) }}
+          title={k === 'fadeIn' ? `Fade in: drag right (${((clip.fadeIn ?? 0) / fps).toFixed(2)} s)` : `Fade out: drag left (${((clip.fadeOut ?? 0) / fps).toFixed(2)} s)`}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            store.setState({ audioClipId: clip.id, selected: [], clipId: null });
+            drag.current = { kind: k, clip, base: store.getState().project, x0: e.clientX, rows: [] };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+        />
+      ))}
     </div>
   );
 }

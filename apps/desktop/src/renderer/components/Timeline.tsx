@@ -13,6 +13,8 @@ import { actions, currentComp, store, useApp, visibleTracks } from '../store';
 import { locateTrack } from '@moshpit/project';
 
 const HEAD = 168; // track header width
+/** Second-tick steps on the ruler, finest first. */
+const SEC_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 const EDGE = 6; // px of a clip edge that trims
 
 /** Snap a frame with the current settings, ignoring the dragged clip's own edges. */
@@ -246,10 +248,15 @@ function Ruler({ comp }: { comp: Comp }) {
   const unit = framesPerBeatPx(tempo.bpm, comp.fps, zoom) >= 14 ? 'beat' : 'bar';
   const lines = gridLines(tempo, comp.fps, 0, comp.frames, unit);
   const at = (el: HTMLElement, x: number) => (x - el.getBoundingClientRect().left) / store.getState().zoom;
+  // Seconds along the bottom of the ruler, at a step that keeps labels at least 56 px apart.
+  const pps = comp.fps * zoom, secStep = SEC_STEPS.find((s) => s * pps >= 56) ?? SEC_STEPS[SEC_STEPS.length - 1];
+  const secs: number[] = [];
+  for (let t = 0; t * comp.fps < comp.frames; t += secStep) secs.push(Math.round(t * 1000) / 1000);
+  const secLabel = (t: number) => (t >= 60 ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : `${t}s`);
   return (
     <div className="trow ruler-row">
       <div className="thead" style={{ width: HEAD }}>
-        <span className="aux">{unit === 'beat' ? 'beats' : 'bars'}</span>
+        <span className="aux">{unit === 'beat' ? 'beats' : 'bars'} · seconds</span>
       </div>
       <div
         className="ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={comp.frames - 1} tabIndex={0}
@@ -261,6 +268,11 @@ function Ruler({ comp }: { comp: Comp }) {
         onPointerMove={(e) => { if (e.buttons & 1) seek(at(e.currentTarget, e.clientX)); }}
       >
         {loop && <LoopRegion loop={loop} zoom={zoom} frames={comp.frames} />}
+        {secs.map((t) => (
+          <div key={`s${t}`} className="tick sec" style={{ left: Math.round(t * comp.fps) * zoom }}>
+            <span>{secLabel(t)}</span>
+          </div>
+        ))}
         {lines.map((l) => {
           const bar = l.beat % tempo.beatsPerBar === 0;
           return (

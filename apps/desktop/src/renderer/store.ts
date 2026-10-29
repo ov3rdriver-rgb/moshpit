@@ -70,6 +70,8 @@ export interface AppState {
   nodeId: string | null;
   /** The monitor area: the monitor alone, or the node editor beside it. */
   stageView: 'monitor' | 'nodes';
+  /** Fit handles over the monitor for the selected clip (move, scale, rotate its source). */
+  gizmo: boolean;
   /** Rack tab: the media bin, the selected clip, or the comp (settings and final chain). */
   tab: 'bin' | 'clip' | 'comp';
   /** All selected clips (the rack edits `clipId`, the primary one). */
@@ -172,6 +174,7 @@ export const createAppStore = (project = newProject()) =>
     lastControl: '',
     liveStatus: '',
     stageView: 'monitor',
+    gizmo: false,
     // The prototype opens the second card of its default chain.
     open: Object.fromEntries((firstClip(project, project.mainComp)?.chain ?? []).slice(1, 2).map((f) => [f.id, true])),
     resampleMode: 'add',

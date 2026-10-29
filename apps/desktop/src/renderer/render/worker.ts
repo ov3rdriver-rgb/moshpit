@@ -1,5 +1,5 @@
 // Engine worker: decodes media once, renders stills off the UI thread.
-import { flatten, makeSampler, renderComp, StageCache, trace, type FeatureData, type Frame } from '@moshpit/engine';
+import { drawGenerator, flatten, makeSampler, renderComp, StageCache, trace, type Ctx2D, type FeatureData, type Frame, type MediaItem } from '@moshpit/engine';
 import { offscreenRaster } from '@moshpit/engine/host-offscreen';
 import { createWebglGpu } from '@moshpit/engine/host-webgl';
 import { createMediapipeVision } from '@moshpit/engine/host-vision';
@@ -32,22 +32,31 @@ function needStage(key: string): Promise<Frame | null> {
 /** Render stages kept between jobs (sized by the pool's 'config' message). */
 const stages = new StageCache(256 * 1024 ** 2);
 
-async function decode(hash: string, cap: number): Promise<Frame> {
-  const key = `${hash}@${cap}`,
+async function decode(m: MediaItem, cap: number): Promise<Frame> {
+  const key = `${m.hash}@${cap}`,
     hit = frames.get(key);
   if (hit) {
     frames.delete(key);
     frames.set(key, hit);
     return hit;
   }
-  const bytes = media.get(hash);
-  if (!bytes) throw new Error(`Media ${hash.slice(0, 8)} is not loaded.`);
-  const bm = await createImageBitmap(new Blob([bytes]));
-  const sc = Math.min(1, cap / Math.max(bm.width, bm.height));
-  const c = new OffscreenCanvas(Math.round(bm.width * sc), Math.round(bm.height * sc));
-  const x = c.getContext('2d', { willReadFrequently: true })!;
-  x.drawImage(bm, 0, 0, c.width, c.height);
-  bm.close();
+  let c: OffscreenCanvas, x: OffscreenCanvasRenderingContext2D;
+  if (m.generator) {
+    // A generator is drawn, not decoded: straight at the capped size, so text stays sharp at every preview size.
+    const sc = Math.min(1, cap / Math.max(m.width, m.height));
+    c = new OffscreenCanvas(Math.max(1, Math.round(m.width * sc)), Math.max(1, Math.round(m.height * sc)));
+    x = c.getContext('2d', { willReadFrequently: true })!;
+    drawGenerator(x as unknown as Ctx2D, c.width, c.height, m.generator);
+  } else {
+    const bytes = media.get(m.hash);
+    if (!bytes) throw new Error(`Media ${m.hash.slice(0, 8)} is not loaded.`);
+    const bm = await createImageBitmap(new Blob([bytes]));
+    const sc = Math.min(1, cap / Math.max(bm.width, bm.height));
+    c = new OffscreenCanvas(Math.round(bm.width * sc), Math.round(bm.height * sc));
+    x = c.getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(bm, 0, 0, c.width, c.height);
+    bm.close();
+  }
   const d = x.getImageData(0, 0, c.width, c.height),
     f = { width: d.width, height: d.height, data: d.data };
   frames.set(key, f);
@@ -60,7 +69,7 @@ async function render(req: RenderRequest) {
   const videos = new Map(Object.entries(req.videos).map(([k, v]) => [k, { width: v.width, height: v.height, data: new Uint8ClampedArray(v.data) }]));
   trace.times = {};
   const { frame, notes } = await renderComp(req.timeline, req.comp, req.frame, raster, {
-    image: (m) => decode(m.hash, req.sourceCap),
+    image: (m) => decode(m, req.sourceCap),
     video: (key) => videos.get(key),
     features: makeSampler(req.timeline.comps, req.timeline.media, (h) => analyses.get(h), req.live),
     cache: stages,

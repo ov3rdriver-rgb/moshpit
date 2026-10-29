@@ -33,7 +33,8 @@ function expectSchemaMatches(proto: ProtoParam[], ours: Record<string, ParamDef>
 }
 
 describe('schemas match the prototype', () => {
-  test('base mix', () => expectSchemaMatches(schema.base as ProtoParam[], BASE_PARAMS));
+  // The fit keys (where a source lands in the frame) are an addition: defaults give the prototype's centre-crop.
+  test('base mix', () => expectSchemaMatches(schema.base as ProtoParam[], BASE_PARAMS, { params: ['fit', 'px', 'py', 'scale', 'turn'] }));
   test('every prototype effect is ported', () => {
     expect(PROTOTYPE_EFFECTS.map((e) => e.type)).toEqual(Object.keys(schema.effects));
   });

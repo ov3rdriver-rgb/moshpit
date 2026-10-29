@@ -23,7 +23,10 @@ const rows = [];
 try {
   const page = await app.firstWindow();
   page.on('console', (m) => m.type() === 'error' && !/XNNPACK/.test(m.text()) && console.log('renderer error:', m.text().slice(0, 200)));
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await menu('addImages');
   await page.waitForFunction(() => window.__moshpitState().project.comps[0].frames > 1, null, { timeout: 30000 });
   const st = (fn) => page.evaluate(`(${fn})(window.__moshpitState())`);

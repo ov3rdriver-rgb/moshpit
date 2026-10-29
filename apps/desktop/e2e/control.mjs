@@ -22,7 +22,10 @@ const { StdioClientTransport } = await import(pathToFileURL(sdk.resolve('@modelc
 let mcp;
 try {
   const page = await app.firstWindow();
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   let info;
   for (let i = 0; i < 50 && !info; i++) info = await readFile(controlFile, 'utf8').then(JSON.parse).catch(() => new Promise((r) => setTimeout(r, 100)));
   assert.ok(info?.port && info.token, 'the app wrote its connection file');

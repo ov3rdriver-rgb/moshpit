@@ -38,7 +38,10 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   // Wait for the generated samples, so the first import replaces them (as on a real first launch).
-  await page.waitForFunction(() => window.__moshpitState?.().project.media.length >= 3, null, { timeout: 30000 });
+  // A fresh project opens empty: put the three sample pictures in (as the walkthrough's button does).
+  await page.waitForFunction(() => !!window.__moshpitSamples, null, { timeout: 30000 });
+  await page.evaluate(() => window.__moshpitSamples());
+  await page.waitForFunction(() => window.__moshpitState().project.media.length >= 3, null, { timeout: 30000 });
   await rendered(page);
   assert.equal(await page.locator('.th').count(), 3, 'three sample sources');
   assert.equal(await page.locator('.fx').count(), 6, 'default chain');
@@ -57,6 +60,48 @@ try {
     assert.deepEqual(await order(), was);
   }
   if (shots) await page.screenshot({ path: join(shots, 'boot.png') });
+
+  // The ruler shows seconds under the bars.
+  assert.ok((await page.locator('.ruler .tick.sec span').allTextContents()).includes('0s'), 'seconds on the ruler');
+
+  // Fit: every clip has one; the monitor handles move the source, and contain shows its whole picture.
+  {
+    const clip0 = await page.evaluate(() => window.__moshpitState().project.comps[0].tracks[0].clips[0].id);
+    await page.click('#gizmo');
+    const box = page.locator('.gizmo .gbox');
+    await box.waitFor();
+    const b = await box.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const base = () => page.evaluate((id) => window.__moshpitState().project.comps[0].tracks[0].clips.find((c) => c.id === id).base, clip0);
+    assert.ok((await base()).px > 0.02, `dragged right: px ${(await base()).px}`);
+    await box.dblclick();
+    assert.equal((await base()).px, 0, 'double-click resets');
+    await page.evaluate((id) => window.__moshpitRun('base.set', { clip: id, key: 'fit', value: 'contain' }), clip0);
+    await rendered(page);
+    await page.evaluate((id) => window.__moshpitRun('base.set', { clip: id, key: 'fit', value: 'cover' }), clip0);
+    await page.click('#gizmo');
+  }
+
+  // Generators: a text item goes into the bin and onto the timeline; its settings edit on the Clip tab.
+  {
+    await page.click('[role="tab"] >> text=Media');
+    await page.click('.gens [data-gen="text"]');
+    await page.waitForSelector('.panel.gen[data-gen="text"]');
+    const gens = await page.evaluate(() => window.__moshpitState().project.media.filter((m) => m.generator).map((m) => [m.generator.type, m.width, m.height]));
+    // The comp follows the first image (the 900×1125 portrait), so the generator is portrait too, 1024 on the long side.
+    assert.deepEqual(gens, [['text', 819, 1024]], 'a text generator at the comp size');
+    const hash0 = await page.evaluate(() => window.__moshpitState().project.media.find((m) => m.generator).hash);
+    await page.fill('.panel.gen textarea', 'HELLO\nWORLD');
+    await page.waitForFunction((h) => window.__moshpitState().project.media.find((m) => m.generator).hash !== h, hash0);
+    await rendered(page);
+    await menu(app, 'undo');
+    await menu(app, 'undo');
+    await page.waitForFunction(() => !window.__moshpitState().project.media.some((m) => m.generator));
+    await rendered(page);
+  }
 
   // Tests get no first-run offer. Help → Walkthrough: every step's control is on screen, and a step ticks itself off.
   assert.equal(await page.locator('[aria-label="Walkthrough offer"]').count(), 0);

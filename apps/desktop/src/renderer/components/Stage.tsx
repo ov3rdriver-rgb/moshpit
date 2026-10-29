@@ -4,6 +4,7 @@ import { currentComp, store, useApp } from '../store';
 import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryRun } from '../controller';
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
+import { Gizmo } from './Gizmo';
 import { NodeEditor } from './Nodes';
 import { Splitter } from './Resize';
 import { Timeline } from './Timeline';
@@ -80,6 +81,7 @@ function Monitor() {
             }
           }}
         />
+        <Gizmo />
       </div>
     </div>
   );

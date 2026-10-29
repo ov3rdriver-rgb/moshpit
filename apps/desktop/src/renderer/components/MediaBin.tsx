@@ -1,8 +1,8 @@
 // The media bin: every imported media item and comp, ready to drag onto the timeline.
-import { compDependsOn } from '@moshpit/engine';
+import { compDependsOn, GENERATOR_LIST } from '@moshpit/engine';
 import { useState } from 'react';
-import { addBrowserFiles, addImagesDialog, addSourceToClip, placeMedia, relink, setStatus, targetClip } from '../controller';
-import { isAvailable, mediaUrl } from '../media';
+import { addBrowserFiles, addGenerator, addImagesDialog, addSourceToClip, placeMedia, relink, setStatus, targetClip } from '../controller';
+import { isAvailable, thumbUrl } from '../media';
 import { BIN_MIME } from '../names';
 import { currentComp, store, useApp } from '../store';
 
@@ -40,6 +40,14 @@ export function MediaBin() {
       >
         Drop images, video or audio here, or click to import
       </button>
+      <div className="srcactions gens" aria-label="New generator">
+        <span className="aux">New:</span>
+        {GENERATOR_LIST.map((g) => (
+          <button key={g.type} type="button" className="btn mini" data-gen={g.type} title={`Make a ${g.label.toLowerCase()} at the comp's size: it goes in the bin and onto the timeline at the playhead, and you edit it on the Clip tab`} onClick={() => addGenerator(g.type)}>
+            + {g.label}
+          </button>
+        ))}
+      </div>
       <div className="binlist">
         {project.media.map((m) => {
           const ok = isAvailable(m);
@@ -52,7 +60,7 @@ export function MediaBin() {
               onDoubleClick={() => ok && placeAtPlayhead({ media: m.id })}
             >
               <div className={'bthumb' + (m.audio ? ' audio' : '')} style={m.video && strips[m.hash] ? { backgroundImage: `url(${strips[m.hash]})` } : undefined}>
-                {m.audio ? '♪' : !m.video && ok && <img src={mediaUrl(m.hash)} alt="" draggable={false} />}
+                {m.audio ? '♪' : !m.video && ok && <img src={thumbUrl(m)} alt="" draggable={false} />}
               </div>
               <div className="bmeta">
                 <span className="bname">{m.name}</span>

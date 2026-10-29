@@ -17,8 +17,21 @@ export const BASE_PARAMS = {
   b: source('Source B', 1, false, { when: isMode('luma key') }),
   thr: num('Key level', 0, 255, 120, 1, { when: isMode('luma key') }),
   inv: bool('Invert key', false, { when: isMode('luma key') }),
+  // Fit: how each source lands in the frame before the mix. These apply to the whole, uncropped source, so
+  // zooming out shows its edges (the Transform effect, by contrast, moves the already-fitted frame).
+  fit: enumP('Fit', ['cover', 'contain', 'stretch'], 'cover'),
+  px: num('Position X', -1, 1, 0, 0.005),
+  py: num('Position Y', -1, 1, 0, 0.005),
+  scale: num('Scale', 0.05, 8, 1, 0.01),
+  turn: num('Rotate°', -180, 180, 0, 0.5),
 };
 export type BaseParams = Resolved<typeof BASE_PARAMS>;
+
+/** The base params that place a source in the frame (shown as the clip's Fit panel, not in the base mix). */
+export const FIT_KEYS = ['fit', 'px', 'py', 'scale', 'turn'] as const;
+export type FitParams = Pick<BaseParams, (typeof FIT_KEYS)[number]>;
+/** True when the fit is the plain centre-crop (so an exact-size source needs no scaling pass). */
+export const fitIsCover = (f: FitParams) => f.fit === 'cover' && f.px === 0 && f.py === 0 && f.scale === 1 && f.turn === 0;
 
 /** Combine a clip's sources (already fitted to W×H) into one frame. Collage gaps stay transparent. */
 export function baseMix(srcs: Source[], W: number, H: number, rng: Rng, b: BaseParams, k: number, raster: Raster): Frame {

@@ -154,7 +154,10 @@ def({
   apply(p, a) {
     const { comp: c, track, clip } = locateAudioClip(p, a.clip as string), f = a.frame as number;
     if (f <= clip.start || f >= clip.start + clip.length) throw new Error('The split frame must be inside the clip.');
+    // The fade-in stays with the first part, the fade-out goes with the second.
     const second: AudioClip = { ...clip, id: uid('aclip'), start: f, length: clip.start + clip.length - f, in: clip.in + (f - clip.start) / c.fps };
+    delete second.fadeIn;
+    delete clip.fadeOut;
     clip.length = f - clip.start;
     track.clips.push(second);
     track.clips.sort((x, y) => x.start - y.start);
@@ -172,14 +175,29 @@ def({
 });
 def({
   name: 'audio.setClip',
-  description: 'Set an audio clip\'s gain (linear) or in-point (seconds; slipping the sound under the clip).',
-  args: { clip: str('Audio clip id'), gain: num('Linear gain', true, 0, 4), in: num('Seconds into the audio', true, 0) },
+  description: 'Set an audio clip\'s gain (linear), in-point (seconds; slipping the sound under the clip), or fades (frames from each end; 0 removes one).',
+  args: {
+    clip: str('Audio clip id'), gain: num('Linear gain', true, 0, 4), in: num('Seconds into the audio', true, 0),
+    fadeIn: int('Fade-in length in frames', true, 0), fadeOut: int('Fade-out length in frames', true, 0),
+  },
   apply(p, a) {
     const { clip } = locateAudioClip(p, a.clip as string);
     if (a.gain !== undefined) clip.gain = a.gain as number;
     if (a.in !== undefined) clip.in = a.in as number;
+    for (const k of ['fadeIn', 'fadeOut'] as const)
+      if (a[k] !== undefined) {
+        const v = Math.min(clip.length, Math.round(a[k] as number));
+        if (v > 0) clip[k] = v;
+        else delete clip[k];
+      }
   },
 });
+
+/** An audio clip's fades in seconds, each no longer than the clip (trimming can leave a fade longer than it). */
+export function fadesOf(clip: AudioClip, fps: number) {
+  const f = (n: number | undefined) => Math.min(clip.length, Math.max(0, n ?? 0)) / fps;
+  return { fadeIn: f(clip.fadeIn), fadeOut: f(clip.fadeOut) };
+}
 
 /** Audio clips that sound (unmuted, solo-respecting tracks), with their effective gain. */
 export function audibleClips(c: Project['comps'][number]) {

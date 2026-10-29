@@ -5,7 +5,7 @@ export type NumberParam = Common & { kind: 'number'; min: number; max: number; s
 export type EnumParam<O extends string = string> = Common & { kind: 'enum'; options: readonly O[]; default: O };
 export type BoolParam = Common & { kind: 'bool'; default: boolean };
 export type ColorParam = Common & { kind: 'color'; default: string };
-export type TextParam = Common & { kind: 'text'; default: string };
+export type TextParam = Common & { kind: 'text'; default: string; multiline?: boolean };
 /** Index into the clip's sources; -1 means "this frame" when allowSelf. */
 export type SourceParam = Common & { kind: 'source'; default: number; allowSelf: boolean };
 export type ParamDef = NumberParam | EnumParam | BoolParam | ColorParam | TextParam | SourceParam;
@@ -22,7 +22,7 @@ type ValueOf<D> = D extends NumberParam
         : string;
 export type Resolved<P extends ParamSchema> = { [K in keyof P]: ValueOf<P[K]> };
 
-type Opts = { when?: (p: Record<string, unknown>) => boolean; animatable?: boolean };
+type Opts = { when?: (p: Record<string, unknown>) => boolean; animatable?: boolean; multiline?: boolean };
 const common = (label: string, o: Opts | undefined, anim: boolean) => ({
   label,
   animatable: o?.animatable ?? anim,
@@ -38,7 +38,7 @@ export const enumP = <const O extends string>(label: string, options: readonly O
 });
 export const bool = (label: string, d: boolean, o?: Opts): BoolParam => ({ kind: 'bool', default: d, ...common(label, o, true) });
 export const color = (label: string, d: string, o?: Opts): ColorParam => ({ kind: 'color', default: d, ...common(label, o, true) });
-export const text = (label: string, d: string, o?: Opts): TextParam => ({ kind: 'text', default: d, ...common(label, o, false) });
+export const text = (label: string, d: string, o?: Opts): TextParam => ({ kind: 'text', default: d, ...(o?.multiline ? { multiline: true } : {}), ...common(label, o, false) });
 export const source = (label: string, d: number, allowSelf = false, o?: Opts): SourceParam => ({
   kind: 'source', default: d, allowSelf, ...common(label, o, false),
 });

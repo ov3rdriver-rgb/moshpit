@@ -1,10 +1,11 @@
 // Glue between the store, the render pool and the main process: rendering, media, files, presets.
-import { compSize as engineCompSize, exportPresetV1, framesNeeded, type Comp, type MediaItem, type Still, type VideoNeed, graphHistory, historyNeeded, carriesState } from '@moshpit/engine';
+import { compSize as engineCompSize, defaults, exportPresetV1, framesNeeded, GENERATORS, generatorHash, type Comp, type MediaItem, type Still, type VideoNeed, graphHistory, historyNeeded, carriesState } from '@moshpit/engine';
 import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
 import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
 import { audioData, prepareAudio } from './audio';
-import { attachPool, filesToMedia, isAvailable, makeSamples, mediaBytes, registerAudio, registerMedia, registerVideo } from './media';
+import { attachPool, filesToMedia, isAvailable, mediaBytes, newMediaId, registerAudio, registerMedia, registerVideo } from './media';
+import { makeSamples } from './samples';
 import { RenderPool, StaleRender, type Lane } from './render/pool';
 import type { RawFrame, RenderOutput, RenderRequest } from './render/protocol';
 import { actions, currentClip, currentComp, isDirty, store, visibleTracks, type AppState, type StatusKind } from './store';
@@ -63,7 +64,8 @@ export async function buildRequest(
       videos[n.key] = { width: n.width, height: n.height, data: d.slice().buffer };
     }),
   );
-  const images = p.media.filter((m) => !m.video && !m.audio && isAvailable(m)).map((m) => m.hash);
+  // Pictures the workers must hold bytes for (generators are drawn from their settings instead).
+  const images = p.media.filter((m) => !m.video && !m.audio && !m.generator && isAvailable(m)).map((m) => m.hash);
   // Audio analyses, when any comp has automation or musical seeds that read them.
   const analyses = p.comps.some((c) => c.automation.length || c.audio.length)
     ? p.media.filter((m) => (m.audio || m.video?.hasAudio) && audioData(m.hash)).map((m) => m.hash)
@@ -253,8 +255,8 @@ type Incoming = PickedFile | { kind: 'image'; name: string; bytes: Uint8Array; p
  * All of it is one undo step. Generated samples give way to the first real media, as in the prototype.
  */
 /**
- * Where imported media goes. 'auto': into the bin, except on a fresh project still showing the generated samples,
- * where (as in the prototype) the first real media replaces them in the sample clip.
+ * Where imported media goes. 'auto': into the bin, except on a fresh project (one empty mosh clip, or one still
+ * showing the sample pictures), where the first real media fills that clip, as in the prototype.
  */
 export type AddTarget =
   | { to: 'auto' }
@@ -263,11 +265,52 @@ export type AddTarget =
   | { to: 'clip'; clip: string }
   | { to: 'audio'; track: string; start: number };
 
-/** The sample mosh clip of a fresh project, if the project is still in that state. */
+/** The one mosh clip of a fresh project (empty, or holding only the sample pictures), if the project is still in that state. */
 function sampleClip(p: Project): string | null {
-  if (!p.media.length || p.media.some((m) => m.origin !== 'sample')) return null;
+  if (p.media.some((m) => m.origin !== 'sample')) return null;
   const clips = p.comps.flatMap((c) => c.tracks.flatMap((t) => t.clips));
-  return clips.length === 1 && clips[0].kind === 'mosh' ? clips[0].id : null;
+  return clips.length === 1 && clips[0].kind === 'mosh' && clips[0].sources.every((s) => 'media' in s) ? clips[0].id : null;
+}
+
+/**
+ * Put the prototype's sample pictures into a fresh project's clip (the walkthrough's "no pictures handy" step,
+ * and the e2e tests). Nothing happens once the project has real media.
+ */
+export async function placeSamples() {
+  const clip = sampleClip(store.getState().project);
+  if (!clip) return false;
+  const refs = await makeSamples();
+  const key = `samples:${refs[0].id}`;
+  for (const r of refs) actions.run('media.add', { item: r }, key);
+  for (const r of refs) actions.run('source.add', { clip, source: { media: r.id } }, key);
+  actions.endGesture();
+  store.setState({ clipId: clip, selected: [clip], tab: 'clip' });
+  return true;
+}
+(globalThis as unknown as { __moshpitSamples?: () => Promise<boolean> }).__moshpitSamples = () => ready.then(placeSamples);
+
+/** A new generator (solid, gradient, text) at the comp's size: into the bin, and onto the timeline at the playhead. */
+export function addGenerator(type: string) {
+  const s = store.getState(), comp = currentComp(s), def = GENERATORS[type];
+  if (!def) return;
+  const [width, height] = engineCompSize(s.project, comp);
+  const generator = { type, params: defaults(def.params) as Record<string, unknown> };
+  const n = s.project.media.filter((m) => m.generator?.type === type).length;
+  const item: MediaItem = { id: newMediaId(), name: `${def.label}${n ? ` ${n + 1}` : ''}`, hash: generatorHash(generator, width, height), width, height, origin: 'generator', generator };
+  const key = `gen:${item.id}`;
+  actions.run('media.add', { item }, key);
+  const fresh = sampleClip(s.project);
+  if (fresh) {
+    // A fresh project: the generator fills the empty clip, as a first import would.
+    actions.run('source.add', { clip: fresh, source: { media: item.id } }, key);
+    actions.endGesture();
+    store.setState({ clipId: fresh, selected: [fresh], tab: 'clip' });
+  } else {
+    const track = (s.trackId && comp.tracks.find((t) => t.id === s.trackId)?.id) ?? comp.tracks[0].id;
+    placeMedia([{ media: item.id }], track, s.frame, false, key);
+    actions.endGesture();
+  }
+  setStatus(`Added ${def.label.toLowerCase()}: edit it on the Clip tab`);
 }
 
 /** Import files as media, then place them per `target`. All of it is one undo step. */
@@ -504,8 +547,8 @@ export async function saveProject(saveAs = false) {
   // Samples and resamples have no file of their own (or live in the app's cache): write them next to the project.
   const media = s.project.media.map((m) => {
     if (m.origin === 'file' && m.path) return m;
-    // Live inputs have no file: they reopen by name.
-    if (m.origin === 'live') return m;
+    // Live inputs have no file: they reopen by name. Generators are drawn from their settings.
+    if (m.origin === 'live' || m.generator) return m;
     if (m.path && m.path.replace(/\\/g, '/').includes(`/${mediaDir}/`)) return m;
     if (m.video && m.path) {
       const rel = `${mediaDir}/${basename(m.path)}`;
@@ -537,8 +580,8 @@ async function confirmDiscard() {
 
 export async function newProjectCmd() {
   if (!(await confirmDiscard())) return;
-  actions.load(newProject(await makeSamples()), null);
-  setStatus('New project');
+  actions.load(newProject(), null);
+  setStatus('New project: drop pictures, video or audio anywhere, or make a solid, gradient or text in the bin');
 }
 
 export async function openProjectDialog() {
@@ -684,9 +727,20 @@ async function restoreDevSession() {
 // ---------- boot ----------
 
 let booted = false;
+/** Resolves once boot has settled on a project (tests wait on it before editing). */
+let bootDone!: () => void;
+export const ready = new Promise<void>((r) => (bootDone = r));
 export async function boot() {
   if (booted) return;
   booted = true;
+  try {
+    await bootInner();
+  } finally {
+    bootDone();
+  }
+}
+
+async function bootInner() {
   store.subscribe((s, prev) => {
     if (s.project !== prev.project || s.compId !== prev.compId) scheduleRender(drafting ? 0 : 60);
     // Zooming the monitor in (or back to fit) re-renders at the matching sharpness.
@@ -695,14 +749,14 @@ export async function boot() {
   });
   syncTitle();
   window.moshpit.onProxyProgress((hash, f) => store.setState((st) => ({ proxyProgress: { ...st.proxyProgress, [hash]: f } })));
-  const samples = await makeSamples();
-  // A project opened at launch may have arrived while the samples were generating.
+  // A project opened at launch may already be here.
   const s = store.getState();
   if (s.projectPath || s.project.media.length) return;
   window.setInterval(() => void autosave(), AUTOSAVE_MS);
   if (await recoverAutosaves()) return;
   if (await restoreDevSession()) return;
-  actions.load(newProject(samples), null);
+  actions.load(newProject(), null);
+  setStatus('Drop pictures, video or audio anywhere to start, or make a solid, gradient or text in the bin');
 
   const clip = store.getState().clipId;
   const chain = clip ? locateClip(store.getState().project, clip).clip.chain : [];

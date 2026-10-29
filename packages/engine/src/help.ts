@@ -28,6 +28,23 @@ export const EFFECT_HELP: Record<string, string> = {
 };
 
 export const PARAM_HELP: Record<string, Record<string, string>> = {
+  'gen:solid': { color: 'The colour of the whole frame.', alpha: 'How opaque the colour is (below 1, what\'s under it shows through).' },
+  'gen:gradient': {
+    shape: 'A straight blend at an angle, or a circular one from a point.',
+    from: 'The colour at the start (or the centre).', to: 'The colour at the end (or the edge).',
+    angle: 'Direction of a linear gradient: 0° runs left to right, 90° top to bottom.',
+    cx: 'Centre of a radial gradient, across the frame.', cy: 'Centre of a radial gradient, down the frame.',
+    radius: 'Reach of a radial gradient, as a fraction of the frame\'s long side.',
+    mid: 'Where the halfway colour sits between the two ends.',
+  },
+  'gen:text': {
+    text: 'The words. Enter starts a new line.', font: 'The typeface (system fonts; Impact and Arial Black are the posters).',
+    size: 'Letter height, at 1024 px; scales with the comp size.', weight: 'Regular or bold.',
+    color: 'The colour of the letters.', align: 'Which side of the position the lines hang from.',
+    x: 'Position across the frame.', y: 'Position down the frame.',
+    spacing: 'Line height, as a multiple of the size.', tracking: 'Space between letters, as a fraction of the size.',
+    bg: 'A background colour behind the text.', bgAlpha: 'How opaque the background is (0 keeps the frame transparent).',
+  },
   base: {
     mode: 'How the clip\'s sources combine before the chain runs.',
     count: 'How many strips, blocks or collage pieces.',
@@ -41,6 +58,11 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     b: 'The source revealed where source A is keyed out.',
     thr: 'Brightness where the luma key switches between sources.',
     inv: 'Swap which side of the key level shows source B.',
+    fit: 'How each source lands in the frame: cover fills it (cropping), contain shows all of it, stretch ignores its shape.',
+    px: 'Move the source across, as a fraction of the frame width. Drag it in the monitor with Fit on.',
+    py: 'Move the source up or down, as a fraction of the frame height.',
+    scale: 'Size of the source on top of its fit: below 1 shows its edges.',
+    turn: 'Rotation of the source, in degrees.',
   },
   echo: {
     copies: 'How many copies are layered.',

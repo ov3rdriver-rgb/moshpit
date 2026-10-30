@@ -15,7 +15,7 @@ import { locateTrack } from '@moshpit/project';
 const HEAD = 168; // track header width
 /** Second-tick steps on the ruler, finest first. */
 const SEC_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-const EDGE = 6; // px of a clip edge that trims
+const EDGE = 8; // px of a clip edge that trims (matches .clip::before/::after)
 
 /** Snap a frame with the current settings, ignoring the dragged clip's own edges. */
 function snapFrame(frame: number, ignore: string | null) {
@@ -39,7 +39,10 @@ type Drag = { kind: DragKind; clip: Clip; base: Project; x0: number; rows: { id:
  * Trim (as in Resolve): edges ripple-trim (Alt rolls the edit point), the top half slips, the bottom half slides.
  */
 function dragKind(tool: 'select' | 'trim', x: number, y: number, w: number, h: number, alt: boolean): DragKind {
-  const edge = x < EDGE ? 'Start' : x > w - EDGE ? 'End' : null;
+  // The same zones the ↔ cursor shows (`.clip::before/::after`, EDGE wide inside the 1 px border); a narrow
+  // clip keeps a third of its width for moving.
+  const zone = Math.min(EDGE, Math.floor(w / 3));
+  const edge = x <= zone + 1 ? 'Start' : x >= w - zone - 1 ? 'End' : null;
   if (tool === 'select') return alt ? 'slip' : edge ? (edge === 'Start' ? 'start' : 'end') : 'move';
   if (edge) return `${alt ? 'roll' : 'ripple'}${edge}` as DragKind;
   return y < h / 2 ? 'slip' : 'slide';
@@ -61,6 +64,16 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
   const first = sourcesOf(clip)[0];
   const vid = first && 'media' in first ? project.media.find((m) => m.id === first.media) : undefined;
   const strip = vid?.video ? strips[vid.hash] : undefined;
+  const fps = useApp((s) => currentComp(s).fps);
+  // The filmstrip spans the whole video: scale it to the video's length in timeline pixels and slide it by the
+  // in-point, so the clip shows the part of the video it plays (and trimming or slipping moves the pictures).
+  const stripStyle = strip && vid?.video
+    ? {
+        backgroundImage: `url(${strip})`, backgroundRepeat: 'no-repeat',
+        backgroundSize: `${Math.max(1, vid.video.duration * fps * zoom)}px 100%`,
+        backgroundPosition: `${-((first && 'in' in first ? (first.in ?? 0) : 0) * fps * zoom)}px center`,
+      }
+    : {};
   return (
     <div
       className={
@@ -69,7 +82,7 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       }
       data-clip={clip.id}
       data-color={clip.color}
-      style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...(strip ? { backgroundImage: `url(${strip})` } : {}) }}
+      style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...stripStyle }}
       title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.link ? ' · linked to its sound (Ctrl+L unlinks)' : ''}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
       onDoubleClick={() => group && store.setState((s) => ({ collapsedGroups: { ...s.collapsedGroups, [track.id]: !s.collapsedGroups[track.id] } }))}
       onContextMenu={(e) => {

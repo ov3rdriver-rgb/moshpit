@@ -649,7 +649,7 @@ body {
 .trow.muted .lane{opacity:.4}
 .lane{position:relative;flex:none;background:repeating-linear-gradient(90deg,transparent 0 59px,rgba(255,255,255,.02) 59px 60px)}
 .clip{position:absolute;top:4px;bottom:4px;border:1px solid #2f5b6a;border-radius:4px;background:#173944 repeat-x left center/auto 100%;overflow:hidden;cursor:grab;touch-action:none}
-.clip::before,.clip::after{content:'';position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize}
+.clip::before,.clip::after{content:'';position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}
 .clip::before{left:0}.clip::after{right:0}
 .clip span{position:absolute;left:4px;top:2px;font-family:var(--mono);font-size:10px;background:rgba(0,0,0,.6);padding:0 4px;border-radius:2px;white-space:nowrap;pointer-events:none}
 .clip.sel{border-color:var(--cy);box-shadow:0 0 0 1px var(--cy)}

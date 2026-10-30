@@ -324,3 +324,9 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Scrubbing fresh footage is instant.** Before a video's proxy exists, a scrub shows the nearest earlier keyframe of the original (`-noaccurate_seek`) instead of decoding a whole GOP for the exact frame (1–2 s on 4K). Once the proxy is made, scrubs are exact; playback and exports always were.
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
+
+## Clip thumbnails and edge trims (2026-10-30)
+
+- Clip filmstrips are scaled to the video's length and slid by the in-point, so a clip shows the part of the video it plays (before, every clip showed the start of the video, tiled).
+- The trim zones at a clip's edges are the same 8 px the ↔ cursor shows (inside the border), so a drag that shows the resize cursor always trims; before, a pixel or two of the cursor zone moved the clip instead.
+

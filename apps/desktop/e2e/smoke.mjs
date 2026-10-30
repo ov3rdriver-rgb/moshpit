@@ -85,6 +85,22 @@ try {
     await page.click('#gizmo');
   }
 
+  // Track: the anchor is picked by clicking the monitor (one undo step), and the effect reports what it found.
+  {
+    const clip0 = await page.evaluate(() => window.__moshpitState().project.comps[0].tracks[0].clips[0].id);
+    const tr = await page.evaluate((id) => window.__moshpitRun('effect.add', { target: id, type: 'track', params: { what: 'brightest', action: 'mark' } }), clip0);
+    await page.locator('.fx[data-fx="track"] .name').click();
+    await page.click('.fx[data-fx="track"] .pickpt');
+    const mon = await page.locator('#out').boundingBox();
+    await page.mouse.click(mon.x + mon.width * 0.3, mon.y + mon.height * 0.7);
+    const got = await page.evaluate((id) => { const f = window.__moshpitState().project.comps[0].tracks[0].clips[0].chain.find((x) => x.id === id); return [f.params.x, f.params.y]; }, tr);
+    assert.ok(Math.abs(got[0] - 0.3) < 0.02 && Math.abs(got[1] - 0.7) < 0.02, `picked ${got}`);
+    await rendered(page);
+    assert.match(await page.locator('.fx[data-fx="track"]').textContent(), /brightest at \d+%, \d+%|nothing to follow/);
+    await page.evaluate((id) => window.__moshpitRun('effect.remove', { effect: id }), tr);
+    await rendered(page);
+  }
+
   // Generators: a text item goes into the bin and onto the timeline; its settings edit on the Clip tab.
   {
     await page.click('[role="tab"] >> text=Media');

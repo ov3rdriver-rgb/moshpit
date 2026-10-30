@@ -1,7 +1,8 @@
 import type { EffectContext, Frame, GpuData } from './types';
 
 type Common = { label: string; animatable: boolean; visibleWhen?: (p: Record<string, unknown>) => boolean };
-export type NumberParam = Common & { kind: 'number'; min: number; max: number; step: number; default: number };
+/** `pick`: this number is the x (or y) of a point you can pick by clicking the monitor. */
+export type NumberParam = Common & { kind: 'number'; min: number; max: number; step: number; default: number; pick?: 'x' | 'y' };
 export type EnumParam<O extends string = string> = Common & { kind: 'enum'; options: readonly O[]; default: O };
 export type BoolParam = Common & { kind: 'bool'; default: boolean };
 export type ColorParam = Common & { kind: 'color'; default: string };
@@ -22,7 +23,7 @@ type ValueOf<D> = D extends NumberParam
         : string;
 export type Resolved<P extends ParamSchema> = { [K in keyof P]: ValueOf<P[K]> };
 
-type Opts = { when?: (p: Record<string, unknown>) => boolean; animatable?: boolean; multiline?: boolean };
+type Opts = { when?: (p: Record<string, unknown>) => boolean; animatable?: boolean; multiline?: boolean; pick?: 'x' | 'y' };
 const common = (label: string, o: Opts | undefined, anim: boolean) => ({
   label,
   animatable: o?.animatable ?? anim,
@@ -31,7 +32,7 @@ const common = (label: string, o: Opts | undefined, anim: boolean) => ({
 
 // Builders mirror the prototype's R / S / C / SRC helpers.
 export const num = (label: string, min: number, max: number, d: number, step = 1, o?: Opts): NumberParam => ({
-  kind: 'number', min, max, step, default: d, ...common(label, o, true),
+  kind: 'number', min, max, step, default: d, ...(o?.pick ? { pick: o.pick } : {}), ...common(label, o, true),
 });
 export const enumP = <const O extends string>(label: string, options: readonly O[], d: O, o?: Opts): EnumParam<O> => ({
   kind: 'enum', options, default: d, ...common(label, o, true),

@@ -6,6 +6,7 @@ import { bleed, feedback, transform, wave } from './effects/motion';
 import { flowsort, slitscan, stutter, vectors } from './effects/time';
 import { LOOK_EFFECTS } from './effects/look';
 import { GLITCH_EFFECTS } from './effects/glitch';
+import { track } from './effects/track';
 import './effects/gpu';
 
 /** The prototype's effects, in its menu order (the parity tests check these). */
@@ -16,7 +17,7 @@ export const PROTOTYPE_EFFECTS = [
 /** Every effect: the prototype's, the motion and temporal effects added for animating stills, then the look and glitch sets. */
 export const EFFECT_LIST = [
   ...PROTOTYPE_EFFECTS,
-  ...([transform, wave, feedback, bleed, stutter, slitscan, flowsort, vectors] as unknown as EffectDef<ParamSchema>[]),
+  ...([transform, wave, feedback, bleed, stutter, slitscan, flowsort, vectors, track] as unknown as EffectDef<ParamSchema>[]),
   ...(GLITCH_EFFECTS as unknown as EffectDef<ParamSchema>[]),
   ...(LOOK_EFFECTS as unknown as EffectDef<ParamSchema>[]),
 ];

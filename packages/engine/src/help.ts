@@ -25,6 +25,7 @@ export const EFFECT_HELP: Record<string, string> = {
   flowsort: 'Pixel-sorts only where things move, along the direction of motion.',
   vectors: 'Draws the motion between frames as arrows (the block motion a codec sees).',
   bleed: 'Temporal datamosh: the last output is dragged along the new frame\'s motion instead of showing the new picture.',
+  track: 'Follows a face, a colour or the brightest or darkest thing, then holds it still, centres it, punches in on it or marks it, and can pin another source (a sticker, a text) to it.',
   lens: 'Barrel or pincushion distortion, like a bad lens or a CRT.',
   splitter: 'Cuts the frame into strips and shoves them alternately up and down (or left and right).',
   smear: 'Streaks the picture along a direction: light trails, or a motion blur.',
@@ -44,6 +45,15 @@ export const EFFECT_HELP: Record<string, string> = {
 };
 
 export const PARAM_HELP: Record<string, Record<string, string>> = {
+  track: {
+    what: 'What to follow: the nearest face to the anchor, a colour you pick, or the brightest or darkest patch.',
+    target: 'The colour to follow (Pick from image, then click it in the monitor).', tol: 'How far a hue may stray and still count.',
+    x: 'The anchor: where the thing is held (hold still), and which face to prefer. Pick point, then click the monitor.', y: 'The anchor, down the frame.',
+    action: 'Hold still shifts the frame so the thing stays at the anchor; centre keeps it in the middle; zoom in punches in on it; mark draws a target.',
+    zoom: 'How far to punch in.', edge: 'What shows where the shifted frame leaves the edge.',
+    pinOn: 'Draw one of the clip\'s sources on the tracked point (make the clip a mosh clip and add a text or a sticker as a source).',
+    pin: 'Which source rides along.', pinSize: 'Its width, as a fraction of the frame.', pinX: 'Nudge it across.', pinY: 'Nudge it up or down.',
+  },
   lens: { amount: 'Positive bulges the middle (barrel), negative pinches it (pincushion).', zoom: 'Zoom to hide the edges the distortion pulls in.', edge: 'What shows where the picture is pulled away from the edge.' },
   splitter: { count: 'How many strips.', shift: 'How far alternate strips move, as a fraction of the frame.', spread: 'A gradual shift across the strips on top of the alternation.', dir: 'Whether the strips stand up or lie across.' },
   smear: { length: 'How far the streak reaches.', angle: 'Direction of the streak.', mode: 'Streak keeps the brightest along the way (light trails); blur averages (motion blur).', taps: 'Samples along the streak: more is smoother and slower.' },

@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Track: the easy tracker (2026-10-30)
+
+A **Track** effect that needs one click to set up. **Follow** a face (the nearest to the anchor; BlazeFace when the models are there, the classic skin finder when not), a **colour** (Pick from image), or the **brightest** or **darkest** patch. **Then**: *hold still* (shifts the frame so the thing stays at the anchor: a one-effect stabiliser), *centre*, *zoom in* (punch in on it), *mark* (a target), or *nothing*. **Pin a source to it**: in a mosh clip, any source (a text generator, a sticker PNG) rides on the tracked point at a size and offset you set. The anchor is set with **Pick point** → click the monitor (a new `pick` flag on number params, usable by any effect). Stateless per frame, so it scrubs, exports and renders in parallel with no drift; the card reports where it found the thing. Unit tests in `track.test.ts`; the smoke test covers the picker.
+
 ## Navigation: overview, follow, sections, Ctrl-drag copy (2026-10-30)
 
 Step 3 of the timeline plan, the Ableton navigation set.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Tour, TourOffer } from './Tour';
-import { currentComp, store, useApp } from '../store';
+import { actions, currentComp, store, useApp } from '../store';
 import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryRun } from '../controller';
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
@@ -73,8 +73,18 @@ function Monitor() {
           onClick={(e) => {
             if (!picking) return;
             const r = e.currentTarget.getBoundingClientRect();
-            const hex = pickColour((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+            const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
             store.setState({ picking: null });
+            if (picking.point) {
+              // A point: both params as fractions of the frame, one undo step.
+              const key = `pick:${picking.effect}`;
+              tryRun('param.set', { effect: picking.effect, key: picking.key, value: Math.round(fx * 200) / 200 }, key);
+              tryRun('param.set', { effect: picking.effect, key: picking.point.y, value: Math.round(fy * 200) / 200 }, key);
+              actions.endGesture();
+              setStatus(`Point set: ${Math.round(fx * 100)}%, ${Math.round(fy * 100)}%`);
+              return;
+            }
+            const hex = pickColour(fx, fy);
             if (hex) {
               tryRun('param.set', { effect: picking.effect, key: picking.key, value: hex });
               setStatus('Tracking ' + hex.toUpperCase());

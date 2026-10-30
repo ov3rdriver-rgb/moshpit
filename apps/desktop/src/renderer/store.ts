@@ -101,8 +101,8 @@ export interface AppState {
   status: { text: string; kind: StatusKind };
   notes: Record<string, string>;
   dims: string;
-  /** Colour picking for a param: effect id + key. */
-  picking: { effect: string; key: string } | null;
+  /** Picking from the monitor for a param: a colour (effect id + key), or a point (`point` names the y param). */
+  picking: { effect: string; key: string; point?: { y: string } } | null;
   variations: boolean;
   /** Playhead, in comp frames. */
   frame: number;

@@ -28,6 +28,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - **Fit** (Clip tab) places the picture: contain, scale, rotate, and **Handles** to drag it around in the monitor. Media tab → **New** makes a solid, gradient or text layer.
 - The **fx** button on a track header is the track's insert: effects there run on every clip of the track, like a DAW channel.
 - ✱ **Export** a PNG at 4K or 8K. Does it look like the preview?
+- **Track** (in the effect list): follow a face or a colour, then hold it still, centre it or punch in. Make the clip a mosh clip, add a Text from the Media tab as a second source, and tick **Pin a source to it** to have the text ride on the face.
 
 **Moving pictures**
 - ✱ Click a slider's **∿** button to animate it, then press **Space**. A still becomes a 4-second loop.

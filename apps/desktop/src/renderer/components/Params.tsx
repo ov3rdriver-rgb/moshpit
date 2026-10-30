@@ -18,7 +18,7 @@ function setValue(t: ParamTarget, key: string, value: unknown) {
   else tryRun('base.set', { clip: t.base, key, value }, `base:${t.base}:${key}`);
 }
 
-function ParamControlInner({ target, k, def, value, help }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
+function ParamControlInner({ target, k, def, value, help, pickY }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string; pickY?: string }) {
   const scope = 'effect' in target ? target.effect : 'media' in target ? `gen-${target.media}` : `base-${target.base}`;
   const id = `${scope}-${k}`;
   const set = (v: unknown) => setValue(target, k, v);
@@ -36,6 +36,7 @@ function ParamControlInner({ target, k, def, value, help }: { target: ParamTarge
   switch (def.kind) {
     case 'number': {
       const fmt = (v: number) => (def.step < 1 ? v.toFixed(2) : String(v));
+      const pickingPoint = 'effect' in target && def.pick === 'x' && pickY && picking?.effect === target.effect && picking.key === k;
       return (
         <div className="prm" title={tip}>
           {label}
@@ -47,6 +48,17 @@ function ParamControlInner({ target, k, def, value, help }: { target: ParamTarge
             onChange={(e) => set(+e.target.value)}
           />
           <output htmlFor={id}>{fmt(value as number)}</output>
+          {'effect' in target && def.pick === 'x' && pickY && (
+            <button
+              type="button" className={'btn mini pickpt' + (pickingPoint ? ' on' : '')} title="Click a point in the monitor to set this (Esc cancels)"
+              onClick={() => {
+                store.setState({ picking: pickingPoint ? null : { effect: target.effect, key: k, point: { y: pickY } } });
+                setStatus(pickingPoint ? 'Point pick cancelled' : 'Click the image to pick the point', pickingPoint ? '' : 'busy');
+              }}
+            >
+              Pick point
+            </button>
+          )}
         </div>
       );
     }
@@ -121,7 +133,7 @@ const automatable = (d: ParamDef) => d.kind === 'number' || d.kind === 'enum' ||
  * A param control with automation: right-click for "Automate"; automated params are marked and show their
  * value at the playhead (what the render uses).
  */
-function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string }) {
+function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string; pickY?: string }) {
   const { target, k, def } = props;
   // Generator settings aren't automatable (yet): a plain control.
   const auto: AutoTarget | null = 'effect' in target ? { effect: target.effect, param: k } : 'base' in target ? { base: target.base, param: k } : null;
@@ -173,7 +185,13 @@ export function ParamList({ target, schema, values, helpFor }: { target: ParamTa
   return (
     <>
       {Object.entries(schema).map(([k, def]) =>
-        def.visibleWhen && !def.visibleWhen(values) ? null : <ParamControl key={k} target={target} k={k} def={def} value={values[k]} help={paramHelp(helpFor, k)} />,
+        def.visibleWhen && !def.visibleWhen(values) ? null : (
+          <ParamControl
+            key={k} target={target} k={k} def={def} value={values[k]} help={paramHelp(helpFor, k)}
+            // The x of a pickable point knows its y, so one button sets both.
+            pickY={def.kind === 'number' && def.pick === 'x' ? Object.entries(schema).find(([, d]) => d.kind === 'number' && d.pick === 'y')?.[0] : undefined}
+          />
+        ),
       )}
     </>
   );

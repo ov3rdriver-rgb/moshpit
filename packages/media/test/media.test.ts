@@ -145,6 +145,20 @@ describe('audio', () => {
     expect(pk.length).toBeCloseTo(1200, -1);
   });
 
+  it('names the key of a chord', async () => {
+    const chord = async (name: string, hz: number[]) => {
+      const f = join(dir, `${name}.wav`);
+      await runToEnd(ffmpegBin(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc='${hz.map((h) => `0.2*sin(2*PI*${h}*t)`).join('+')}':s=22050:d=3`, f]);
+      return analyze(await decodeMono(f, 22050), 22050).key!;
+    };
+    // C E G (two octaves) is C major; A C E with the leading note G♯ is A minor.
+    const cmaj = await chord('cmaj', [261.63, 329.63, 392, 523.25, 659.25, 783.99]);
+    expect(cmaj.name).toBe('C major');
+    expect(cmaj.confidence).toBeGreaterThan(0.05);
+    expect((await chord('amin', [220, 261.63, 329.63, 415.3, 440, 523.25, 659.25, 830.61])).name).toBe('A minor');
+    expect(analyze(await decodeMono(click, 22050), 22050).key).toBeTruthy();
+  });
+
   it('makes a FLAC playback copy and mixes stems into an export', async () => {
     const flac = join(dir, 'click.flac');
     await makePlaybackCopy(click, flac);

@@ -133,6 +133,8 @@ export interface AppState {
   binSel: { media: string } | { comp: string } | null;
   /** The right-click menu on a clip, if open. */
   clipMenu: { x: number; y: number; clip: string; frame: number } | null;
+  /** The right-click menu on audio (a bin item with sound, or an audio clip), if open. */
+  audioMenu: { x: number; y: number; media: string; clip?: string } | null;
   /** The right-click menu on a param, if open. */
   menu: { x: number; y: number; target: AutoTarget } | null;
   /** What goes on a video export's soundtrack. */
@@ -197,6 +199,7 @@ export const createAppStore = (project = newProject()) =>
     tool: 'select',
     binSel: null,
     clipMenu: null,
+    audioMenu: null,
     panelH: VIEW.panelH ?? 200,
     trackH: VIEW.trackH ?? {},
     exportAudio: 'tracks',

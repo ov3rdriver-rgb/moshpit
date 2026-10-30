@@ -5,6 +5,7 @@ import { addBrowserFiles, addGenerator, addImagesDialog, addSourceToClip, placeM
 import { isAvailable, thumbUrl } from '../media';
 import { BIN_MIME } from '../names';
 import { currentComp, store, useApp } from '../store';
+import { musicLabel } from './AudioTracks';
 
 /** Put a bin item on the timeline: the selected track (or the top one) at the playhead. */
 function placeAtPlayhead(source: { media: string } | { comp: string }) {
@@ -19,6 +20,9 @@ export function MediaBin() {
   const strips = useApp((s) => s.strips);
   const [over, setOver] = useState(false);
   const sel = useApp((s) => (s.binSel ? ('media' in s.binSel ? s.binSel.media : s.binSel.comp) : null));
+  // "128 BPM · F minor" per analysed audio item (audioReady changes when an analysis lands).
+  const musicList = useApp((s) => Object.keys(s.audioReady).map((h) => `${h}\u0000${musicLabel(h) ?? ''}`).join('\n'));
+  const music = Object.fromEntries(musicList.split('\n').filter(Boolean).map((l) => l.split('\u0000')));
   // Clips using an item: picture clips (as a source) and audio clips.
   const uses = (id: string) =>
     project.comps.reduce(
@@ -56,6 +60,12 @@ export function MediaBin() {
               key={m.id} className={'bitem' + (ok ? '' : ' missing') + (sel === m.id ? ' sel' : '')} data-media={m.id} draggable={ok}
               title={`${m.name} · drag onto a track, or onto the Clip tab to add it as a source of the selected clip; double-click places it at the playhead; click selects it for F9–F12 edits`}
               onClick={() => store.setState({ binSel: { media: m.id } })}
+              onContextMenu={(e) => {
+                // Audio, and videos with sound: BPM and key.
+                if (!m.audio && !m.video?.hasAudio) return;
+                e.preventDefault();
+                store.setState({ binSel: { media: m.id }, audioMenu: { x: e.clientX, y: e.clientY, media: m.id } });
+              }}
               onDragStart={(e) => { e.dataTransfer.setData(BIN_MIME, JSON.stringify({ media: m.id })); e.dataTransfer.effectAllowed = 'copy'; }}
               onDoubleClick={() => ok && placeAtPlayhead({ media: m.id })}
             >
@@ -66,7 +76,7 @@ export function MediaBin() {
                 <span className="bname">{m.name}</span>
                 <span className="aux">
                   {m.audio
-                    ? `audio · ${Math.floor(m.audio.duration / 60)}:${String(Math.floor(m.audio.duration % 60)).padStart(2, '0')}`
+                    ? `audio · ${Math.floor(m.audio.duration / 60)}:${String(Math.floor(m.audio.duration % 60)).padStart(2, '0')}${music[m.hash] ? ` · ${music[m.hash]}` : ''}`
                     : m.video
                       ? `${m.video.duration.toFixed(1)}s · ${Math.round(m.video.fps)} fps${m.video.hasAudio ? ' · sound' : ''}`
                       : `${m.width}×${m.height}`}

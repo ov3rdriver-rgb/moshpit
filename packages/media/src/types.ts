@@ -33,6 +33,8 @@ export interface AudioAnalysis {
   /** Onset times in seconds. */
   onsets: number[];
   tempo: { bpm: number; offset: number; confidence: number };
+  /** Musical key (Krumhansl-Schmuckler over the whole file's chroma): e.g. "F minor"; confidence 0–1. */
+  key?: { name: string; root: number; mode: 'major' | 'minor'; confidence: number };
 }
 
 /** One piece of audio in an export mix: `duration` seconds of `path` from `start`, placed at `at` seconds, at `gain`. */

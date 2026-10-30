@@ -9,6 +9,7 @@ import { RECIPES, compSize } from '@moshpit/engine';
 import { useEffect, useState } from 'react';
 import type { MenuCommand } from '../shared/api';
 import { ParamMenu } from './components/AutoPanel';
+import { AudioMenu } from './components/AudioMenu';
 import { ClipMenu } from './components/ClipMenu';
 import { appendFromBin, editFromBin, jumpEdit, nudge, placeOnTop, replaceFromBin, selectForward, toggleEnabled, toggleLink, zoomToFit } from './edits';
 import { Rack } from './components/Rack';
@@ -461,6 +462,7 @@ export function App() {
         <Stage />
         <ParamMenu />
         <ClipMenu />
+      <AudioMenu />
         <Guide />
       </div>
     </div>

@@ -325,6 +325,12 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## BPM and key on right-click (2026-10-30)
+
+- **Key detection** joins the audio analysis: a chroma over the whole file, matched against Krumhansl-Kessler major and minor profiles (`estimateKey`); `analysis.key` is the name ("F minor"), root, mode and a confidence (how far the best key stands above the runner-up). Old cached analyses are remade on first use.
+- **Right-click audio** (a bin item with sound, or an audio clip) shows the BPM and key with confidences, and **Detect BPM & key → set project tempo** sets the tempo and beat offset (as the Detect button does) and names the key in the status. Bin items with sound show "128 BPM · F minor" once analysed. The bin menu also places the audio on an audio track at the playhead.
+- docs/TIMELINE-PLAN.md: the timeline workshop (Resolve × Ableton × FL Studio → Moshpit).
+
 ## Clip thumbnails and edge trims (2026-10-30)
 
 - Clip filmstrips are scaled to the video's length and slid by the in-point, so a clip shows the part of the video it plays (before, every clip showed the start of the video, tiled).

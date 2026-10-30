@@ -75,7 +75,12 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
       className={'aclip' + (selected ? ' sel' : '') + (clip.link ? ' linked' : '')}
       data-aclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${name} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
+      title={`${name} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade; right-click for BPM and key${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        store.setState({ audioClipId: clip.id, selected: [], clipId: null, audioMenu: { x: e.clientX, y: e.clientY, media: clip.media, clip: clip.id } });
+      }}
       onPointerDown={(e) => {
         e.stopPropagation();
         store.setState({ audioClipId: clip.id, selected: [], clipId: null });
@@ -202,21 +207,37 @@ export function addAudioTrack() {
   return tryRun<string>('audio.addTrack', { comp: currentComp(store.getState()).id });
 }
 
-/** Set BPM and offset from the analysis of the selected audio clip, or the first audible one. */
-export function detectTempo() {
+/** "128 BPM · F minor" for an analysed media item (the key only when it's reasonably sure). */
+export function musicLabel(hash: string): string | null {
+  const d = audioData(hash);
+  if (!d) return null;
+  const key = d.analysis.key;
+  return `${d.analysis.tempo.bpm} BPM${key && key.confidence >= 0.05 ? ` · ${key.name}` : ''}`;
+}
+
+/**
+ * Set BPM and offset from an audio clip's analysis (the selected one, or the first audible one), or from a bin
+ * item with sound (`mediaId`, offset as if it started at 0), and report the key alongside.
+ */
+export function detectTempo(mediaId?: string) {
   const s = store.getState(), comp = currentComp(s);
   const clips = comp.audio.flatMap((t) => (t.mute ? [] : t.clips));
-  const clip = clips.find((c) => c.id === s.audioClipId) ?? clips[0];
-  if (!clip) return setStatus('Add some audio first: tempo is detected from an audio clip.', 'err');
-  const m = s.project.media.find((x) => x.id === clip.media);
+  const clip = mediaId ? clips.find((c) => c.media === mediaId && c.id === s.audioClipId) ?? clips.find((c) => c.media === mediaId) : clips.find((c) => c.id === s.audioClipId) ?? clips[0];
+  if (!clip && !mediaId) return setStatus('Add some audio first: tempo is detected from an audio clip.', 'err');
+  const m = s.project.media.find((x) => x.id === (clip?.media ?? mediaId));
   const d = m && audioData(m.hash);
   if (!d) return setStatus('Still analysing the audio. Try again in a moment.', 'busy');
   const { bpm, offset, confidence } = d.analysis.tempo;
-  // The clip's first beat in comp time, folded into the first beat period.
-  const period = 60 / bpm, first = clip.start / comp.fps + (offset - clip.in);
+  // The clip's first beat in comp time, folded into the first beat period (a bin item counts from 0).
+  const period = 60 / bpm, first = clip ? clip.start / comp.fps + (offset - clip.in) : offset;
   let compOffset = ((first % period) + period) % period;
   // A beat landing just before zero (analysis jitter) belongs at zero, not a whole beat later.
   if (period - compOffset < 0.05) compOffset = 0;
   tryRun('tempo.set', { bpm, offset: Math.round(compOffset * 1000) / 1000 });
-  setStatus(`Tempo ${bpm} BPM from ${m!.name}${confidence < 0.3 ? ' (low confidence: check it by ear, or tap)' : ''}`);
+  const key = d.analysis.key;
+  setStatus(
+    `Tempo ${bpm} BPM${key ? `, key ${key.name}` : ''} from ${m!.name}` +
+      (confidence < 0.3 ? ' (tempo low confidence: check it by ear, or tap)' : '') +
+      (key && key.confidence < 0.05 ? ' (key uncertain)' : ''),
+  );
 }

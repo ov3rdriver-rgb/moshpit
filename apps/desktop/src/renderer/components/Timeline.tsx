@@ -480,7 +480,7 @@ function TempoControls() {
       >
         Tap
       </button>
-      <button type="button" className="btn mini" title="Set BPM and offset from the selected audio clip (or the first one)" onClick={detectTempo}>
+      <button type="button" className="btn mini" title="Set BPM and offset from the selected audio clip (or the first one); right-click audio for its key too" onClick={() => detectTempo()}>
         Detect
       </button>
       <label htmlFor="offset">offset</label>

@@ -73,6 +73,9 @@ export function analyze(pcm: Float32Array, rate: number): AudioAnalysis {
   const bands = BAND_NAMES.map(() => new Float32Array(hops));
   const binOf = (f: number) => Math.min(N / 2, Math.round((f / rate) * N));
   const edges = BAND_EDGES.map(binOf);
+  // Chroma: each bin between 60 Hz and 5 kHz votes for its pitch class, summed over the whole file (for the key).
+  const chroma = new Float32Array(12), pitchClass = new Int8Array(N / 2).fill(-1);
+  for (let k = binOf(60); k < binOf(5000); k++) pitchClass[k] = ((Math.round(12 * Math.log2(((k * rate) / N) / 440)) % 12) + 12 + 9) % 12;
   let prev = new Float32Array(N / 2);
   const re = new Float32Array(N), im = new Float32Array(N);
   for (let h = 0; h < hops; h++) {
@@ -92,6 +95,7 @@ export function analyze(pcm: Float32Array, rate: number): AudioAnalysis {
       mag[k] = Math.log1p(Math.hypot(re[k], im[k]));
       const d = mag[k] - prev[k];
       if (d > 0) fl += d;
+      if (pitchClass[k] >= 0) chroma[pitchClass[k]] += mag[k];
     }
     flux[h] = fl;
     prev = mag;
@@ -125,7 +129,38 @@ export function analyze(pcm: Float32Array, rate: number): AudioAnalysis {
     flux: Array.from(nflux, q),
     onsets: onsets.map((t) => Math.round(t * 1000) / 1000),
     tempo: estimateTempo(nflux, hz),
+    key: estimateKey(chroma),
   };
+}
+
+export const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+// Krumhansl-Kessler key profiles: how much each scale degree belongs in a major / minor key.
+const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+/**
+ * The key whose profile correlates best with a 12-bin chroma (pitch classes C…B). Confidence is how far the
+ * best key stands above the runner-up (0: a toss-up, 1: unambiguous).
+ */
+export function estimateKey(chroma: ArrayLike<number>): NonNullable<AudioAnalysis['key']> {
+  const c = Array.from(chroma), mean = c.reduce((a, b) => a + b, 0) / 12;
+  const corr = (profile: number[], root: number) => {
+    const pm = profile.reduce((a, b) => a + b, 0) / 12;
+    let num = 0, da = 0, db = 0;
+    for (let i = 0; i < 12; i++) {
+      const a = c[(i + root) % 12] - mean, b = profile[i] - pm;
+      num += a * b;
+      da += a * a;
+      db += b * b;
+    }
+    return da > 0 ? num / Math.sqrt(da * db) : 0;
+  };
+  const scores: { root: number; mode: 'major' | 'minor'; r: number }[] = [];
+  for (let root = 0; root < 12; root++) scores.push({ root, mode: 'major', r: corr(MAJOR, root) }, { root, mode: 'minor', r: corr(MINOR, root) });
+  scores.sort((a, b) => b.r - a.r);
+  const [best, next] = scores;
+  const confidence = best.r > 0 ? Math.max(0, Math.min(1, (best.r - next.r) / best.r)) : 0;
+  return { name: `${NOTE_NAMES[best.root]} ${best.mode}`, root: best.root, mode: best.mode, confidence: Math.round(confidence * 100) / 100 };
 }
 
 /**

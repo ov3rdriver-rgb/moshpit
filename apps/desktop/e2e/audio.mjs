@@ -84,6 +84,17 @@ try {
   assert.ok(Math.abs(tempo.bpm - 128) < 1, `tempo ${tempo.bpm}`);
   assert.ok(tempo.offset < 0.04, `offset ${tempo.offset}`);
   assert.ok((await page.locator('.bitem', { hasText: 'kick.wav' }).textContent()).includes('in 1 clip'), 'bin counts audio clips');
+  // Right-click an audio bin item: BPM and key, and a detect item that sets the tempo and names the key.
+  assert.match(await page.locator('.bitem', { hasText: 'kick.wav' }).textContent(), /12[78](\.\d)? BPM/, 'bin shows the BPM');
+  await page.locator('.bitem', { hasText: 'hats.wav' }).click({ button: 'right' });
+  const info = await page.locator('[data-music]').textContent();
+  assert.match(info, /BPM/, info);
+  await page.click('button:has-text("Detect BPM & key")');
+  assert.match(await page.textContent('#status'), /^Tempo [\d.]+ BPM, key [A-G][♯♭]? (major|minor) from hats\.wav/, await page.textContent('#status'));
+  // The same menu on an audio clip.
+  await page.locator('.aclip').first().click({ button: 'right', position: { x: 20, y: 12 } });
+  await page.locator('[data-music]').waitFor();
+  await page.keyboard.press('Escape');
   if (shots) await page.screenshot({ path: join(shots, 'audio.png') });
 
   // Playback runs on the audio clock.

@@ -67,7 +67,9 @@ function prepare(path: string, hash: string): Promise<AudioData> {
       const cached = dataPath(hash);
       if (existsSync(cached)) {
         try {
-          return { ...(JSON.parse(await readFile(cached, 'utf8')) as Omit<AudioData, 'url'>), url: `${MEDIA_SCHEME}://audio/${hash.slice(0, 24)}` };
+          const old = JSON.parse(await readFile(cached, 'utf8')) as Omit<AudioData, 'url'>;
+          // An analysis from before key detection is remade.
+          if (old.analysis?.key) return { ...old, url: `${MEDIA_SCHEME}://audio/${hash.slice(0, 24)}` };
         } catch {
           /* re-analyse a damaged cache */
         }

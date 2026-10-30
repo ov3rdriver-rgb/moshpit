@@ -36,7 +36,7 @@ Do as much or as little as you like. The âœ± items are the ones most worth yo
 - Export an MP4.
 
 **Music** (the heart of it)
-- âœ± Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo. Drag a clip's top corners to fade it in or out.
+- âœ± Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo (right-click the song for its BPM and key). Drag a clip's top corners to fade it in or out.
 - âœ± Right-click a slider â†’ **Automate with a curve**. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve.
 - Right-click a slider â†’ **Automate from audio**, so the slider follows the kick or the bass.
 - In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.

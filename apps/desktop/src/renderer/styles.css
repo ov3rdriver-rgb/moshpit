@@ -638,7 +638,7 @@ body {
 .tlscroll{overflow:auto;position:relative;min-height:0}
 .tlinner{position:relative}
 .trow{display:flex;border-top:1px solid var(--line);height:44px}
-.trow.ruler-row{height:24px;position:sticky;top:0;z-index:3;background:var(--panel)}
+.trow.ruler-row{height:24px;position:sticky;top:17px;z-index:3;background:var(--panel)} /* below the sticky overview strip */
 .thead{flex:none;position:sticky;left:0;z-index:2;background:var(--panel);border-right:1px solid var(--line);padding:3px 6px;display:flex;flex-direction:column;gap:2px;font-family:var(--mono);font-size:10px}
 .tname{background:none;border:0;padding:0;font-family:var(--mono);font-size:11px;color:var(--fg);min-width:0}
 .tctl{display:flex;gap:3px;align-items:center}
@@ -942,6 +942,27 @@ body {
 textarea.txt{resize:vertical;font:inherit;padding:4px 6px;color:var(--fg);line-height:1.3}
 .menuinfo{padding:6px 12px 7px;font-size:11px;line-height:1.5;border-bottom:1px solid var(--line);white-space:nowrap}
 .tb.fxb{font-size:9px;letter-spacing:.02em;padding:0 3px;min-width:18px;flex:none}
+/* The copy a Ctrl-drag will drop, drawn over the clip while dragging. */
+.clip .ghost{position:absolute;top:-1px;bottom:-1px;border:1px dashed var(--cy);background:rgba(62,224,255,.12);pointer-events:none;border-radius:4px}
+/* Sections on the ruler: named bands you click to loop. */
+.section{position:absolute;top:0;height:11px;background:rgba(255,255,255,.18);border-left:2px solid rgba(255,255,255,.5);border-radius:0 0 3px 0;cursor:pointer;overflow:hidden;z-index:1}
+.section span{position:absolute;left:4px;top:0;font-family:var(--mono);font-size:8px;line-height:11px;color:#fff;white-space:nowrap;text-shadow:0 0 2px #000}
+.section[data-color="orange"]{background:#e8812c99;border-color:#e8812c}.section[data-color="apricot"]{background:#f0a35e99;border-color:#f0a35e}
+.section[data-color="yellow"]{background:#e6c84a99;border-color:#e6c84a}.section[data-color="lime"]{background:#a3d63a99;border-color:#a3d63a}
+.section[data-color="olive"]{background:#7d8a2e99;border-color:#7d8a2e}.section[data-color="green"]{background:#3fae5a99;border-color:#3fae5a}
+.section[data-color="teal"]{background:#2fa6a099;border-color:#2fa6a0}.section[data-color="navy"]{background:#2c4a8a99;border-color:#2c4a8a}
+.section[data-color="blue"]{background:#3f7fe099;border-color:#3f7fe0}.section[data-color="purple"]{background:#8a4fd099;border-color:#8a4fd0}
+.section[data-color="violet"]{background:#b05fd699;border-color:#b05fd6}.section[data-color="pink"]{background:#e05fa399;border-color:#e05fa3}
+.section[data-color="tan"]{background:#c2a07a99;border-color:#c2a07a}.section[data-color="beige"]{background:#d8c8a899;border-color:#d8c8a8}
+.section[data-color="brown"]{background:#8a5a3a99;border-color:#8a5a3a}.section[data-color="chocolate"]{background:#5e3a2899;border-color:#5e3a28}
+/* The overview strip above the ruler: every clip as a block, and the window the timeline shows. */
+.overview{position:sticky;top:0;left:0;z-index:5;height:16px;background:#0b0e12;border-bottom:1px solid var(--line);display:flex}
+.overview .ovhead{flex:none;background:var(--panel)}
+.overview .ovlane{position:relative;flex:1;cursor:pointer;touch-action:none}
+.overview .ovclip{position:absolute;top:3px;height:3px;background:#3f6c7e;border-radius:1px}
+.overview .ovclip.mosh{background:#7a4a8a}
+.overview .ovwin{position:absolute;top:0;bottom:0;background:rgba(62,224,255,.12);border:1px solid rgba(62,224,255,.6);box-sizing:border-box;cursor:grab}
+.overview .ovhead{display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--muted);letter-spacing:.08em}
 /* Automation lanes under a picture track. */
 .trow.lanebar{height:18px;min-height:18px}
 .trow.lanebar .thead{display:flex;align-items:center;gap:4px;padding-left:18px;background:#120f1a;border-left:2px solid #4a3a72}

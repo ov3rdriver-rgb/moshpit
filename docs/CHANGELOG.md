@@ -325,6 +325,14 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Navigation: overview, follow, sections, Ctrl-drag copy (2026-10-30)
+
+Step 3 of the timeline plan, the Ableton navigation set.
+- An **overview strip** above the ruler: the whole comp as clip blocks (one row per track, mosh clips purple) with the window the timeline shows; drag the window to scroll, click anywhere to jump there.
+- **Follow** (timeline bar, on by default): while playing, the view pages along when the playhead leaves it.
+- **Sections**: markers with a length and colour. **Section** in the timeline bar makes one over the loop region ("Section n", colours in turn); it shows as a band on the ruler: click to loop and jump to it, double-click to rename, right-click to remove. `marker.add` / `marker.set` take `length` and `color`; plain markers are unchanged.
+- **Ctrl/Cmd-drag a clip copies it** and drags the copy (its envelopes come along); a Ctrl/Cmd-click without a drag still adds to the selection.
+
 ## Clip envelopes (2026-10-30)
 
 Automation that drives a clip's own settings (its effects, base mix and fit) now **travels with the clip**, as keyframes do in an NLE and clip envelopes in Ableton: move or slide the clip and its curves move; split it and the curve splits at the cut, the second part driving the second clip's copy of the effect; duplicate it and the curves are copied (linked, sharing the pattern) after it; delete it and they go. Trimming leaves them where they are, since the content stays put. Track automation (opacity, the insert's effects) is absolute and never follows a clip. Implemented as an `AFTER` hook (`packages/project/src/envelopes.ts`), so every command and the CLI get it; nothing changed in the file format.

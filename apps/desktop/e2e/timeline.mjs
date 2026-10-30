@@ -219,6 +219,37 @@ try {
   const n = execFileSync(join(ffdir, 'ffprobe' + exe), ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(dir, mp4)]).toString().trim();
   assert.equal(Number(n), 15);
 
+  // Navigation: the overview strip shows a window; a Section over the loop is a band that loops when clicked;
+  // Ctrl-dragging a clip copies it.
+  {
+    assert.equal(await page.locator('[data-overview] .ovwin').count(), 1, 'overview window');
+    const loop0 = await state(page, (s) => s.loop);
+    await page.evaluate(() => window.__moshpitSet({ loop: { in: 10, out: 40 } }));
+    await page.click('#section');
+    const sec = await state(page, (s) => s.project.markers.find((m) => m.length));
+    assert.deepEqual([sec.frame, sec.length, sec.name], [10, 30, 'Section 1']);
+    await page.evaluate(() => window.__moshpitSet({ loop: null, frame: 0 }));
+    await page.locator(`[data-section="${sec.id}"]`).click({ position: { x: 3, y: 5 } });
+    assert.deepEqual(await state(page, (s) => [s.loop, s.frame]), [{ in: 10, out: 40 }, 10]);
+    await page.evaluate((id) => window.__moshpitRun('marker.remove', { marker: id }), sec.id);
+    await page.evaluate((l) => window.__moshpitSet({ loop: l }), loop0);
+    const n0 = await state(page, (s) => s.project.comps[0].tracks.reduce((n, t) => n + t.clips.length, 0));
+    // Drop the copy past the end of the comp (a drop over another clip overwrites it, as any move does).
+    const first = page.locator('.clip').first(), fb = await first.boundingBox();
+    const c0 = await state(page, (s) => { const k = s.project.comps[0].tracks.flatMap((t) => t.clips).find((x) => x.id === document.querySelector('.clip').dataset.clip); return { start: k.start, frames: s.project.comps[0].frames, zoom: s.zoom }; });
+    await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.down();
+    await page.mouse.move(fb.x + fb.width / 2 + (c0.frames - c0.start) * c0.zoom, fb.y + fb.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    assert.equal(await state(page, (s) => s.project.comps[0].tracks.reduce((n, t) => n + t.clips.length, 0)), n0 + 1, 'Ctrl-drag made a copy');
+    assert.equal(await state(page, (s) => s.project.comps[0].tracks.flatMap((t) => t.clips).filter((k) => k.start === 0).length >= 1), true, 'the source stayed');
+    await menu(app, 'undo');
+    assert.equal(await state(page, (s) => s.project.comps[0].tracks.reduce((n, t) => n + t.clips.length, 0)), n0);
+    await page.evaluate(() => window.__moshpitSet({ selected: [], clipId: null }));
+  }
+
   // Track insert: the header's fx button opens the track's chain on the Clip tab; an effect added there runs on
   // every clip of the track (the render changes) and the button counts it.
   {

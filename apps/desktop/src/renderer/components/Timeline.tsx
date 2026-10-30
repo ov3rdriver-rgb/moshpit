@@ -1,7 +1,7 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
 import { sourcesOf, TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
 import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
 import { automate, deleteAutoClip, targetTrack, trackTargets } from '../automate';
@@ -31,7 +31,7 @@ function sourceLabel(p: Project, clip: Clip) {
   return mark + sourceName(p, s) + (all.length > 1 ? ` +${all.length - 1}` : '');
 }
 
-type DragKind = 'move' | 'start' | 'end' | 'slip' | 'rippleStart' | 'rippleEnd' | 'rollStart' | 'rollEnd' | 'slide';
+type DragKind = 'move' | 'start' | 'end' | 'slip' | 'rippleStart' | 'rippleEnd' | 'rollStart' | 'rollEnd' | 'slide' | 'copy';
 type Drag = { kind: DragKind; clip: Clip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
 
 /**
@@ -61,6 +61,8 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
   const strips = useApp((s) => s.strips);
   const drag = useRef<Drag | null>(null);
   const tool = useApp((s) => s.tool);
+  /** A Ctrl/Cmd-drag in progress: where the copy would land (pixels from the clip, and the track). */
+  const [ghost, setGhost] = useState<{ dx: number; row: string } | null>(null);
   const first = sourcesOf(clip)[0];
   const vid = first && 'media' in first ? project.media.find((m) => m.id === first.media) : undefined;
   const strip = vid?.video ? strips[vid.hash] : undefined;
@@ -103,9 +105,20 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
           if (id) actions.selectClip(id);
           return;
         }
-        // Ctrl/Cmd/Shift-click adds to the selection (for Combine); a plain click selects and starts a drag.
-        if (e.ctrlKey || e.metaKey || e.shiftKey) {
+        // Shift-click adds to the selection (for Combine); Ctrl/Cmd-click does too, but a Ctrl/Cmd-drag copies the
+        // clip and moves the copy (as in Ableton); a plain click selects and starts a drag.
+        if (e.shiftKey) {
           actions.selectClip(clip.id, true);
+          return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+          if (track.locked || group) { actions.selectClip(clip.id, true); return; }
+          const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>(`[data-track][data-comp="${compId}"]`) ?? [])].map((el) => {
+            const b = el.getBoundingClientRect();
+            return { id: el.dataset.track!, top: b.top, bottom: b.bottom };
+          });
+          drag.current = { kind: 'copy', clip, base: store.getState().project, x0: e.clientX, rows };
+          e.currentTarget.setPointerCapture(e.pointerId);
           return;
         }
         store.setState({ audioClipId: null, autoClipId: null });
@@ -126,6 +139,14 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
+        // A Ctrl/Cmd-drag copies on release (a copy placed over its source while dragging would overwrite it):
+        // the ghost follows the pointer until then.
+        if (d.kind === 'copy') {
+          const dx = e.clientX - d.x0;
+          const row = d.rows.find((rw) => e.clientY >= rw.top && e.clientY < rw.bottom);
+          setGhost(Math.abs(dx) >= 4 || (row && row.id !== track.id) ? { dx, row: row?.id ?? track.id } : null);
+          return;
+        }
         const df = (e.clientX - d.x0) / store.getState().zoom, c = d.clip;
         try {
           if (d.kind === 'move') {
@@ -155,11 +176,23 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
           setStatus(err instanceof Error ? err.message : String(err), 'err');
         }
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        const d = drag.current;
         drag.current = null;
+        if (d?.kind !== 'copy') return;
+        const g = ghost;
+        setGhost(null);
+        // A Ctrl/Cmd-click that never moved adds to the selection, as before; a drag drops a copy where it ended.
+        if (!g) return actions.selectClip(clip.id, true);
+        const raw = Math.max(0, clip.start + (e.clientX - d.x0) / store.getState().zoom);
+        const a = snapFrame(raw, null), b = snapFrame(raw + clip.length, null) - clip.length;
+        const start = Math.round(Math.max(0, Math.abs(a - raw) <= Math.abs(b - raw) ? a : b));
+        const id = tryRun<string>('clip.duplicate', { clip: clip.id, start, track: g.row });
+        if (id) actions.selectClip(id);
       }}
     >
       <span>{sourceLabel(project, clip)}</span>
+      {ghost && <div className="ghost" style={{ left: ghost.dx, width: Math.max(2, clip.length * zoom) }} />}
     </div>
   );
 }
@@ -302,7 +335,19 @@ function Ruler({ comp }: { comp: Comp }) {
             </div>
           );
         })}
-        {markers.map((m) => (
+        {markers.filter((m) => m.length).map((m) => (
+          // A section: a band along the ruler. Click loops and jumps to it, double-click renames, right-click removes.
+          <div
+            key={m.id} className="section" data-color={m.color} data-section={m.id} style={{ left: m.frame * zoom, width: Math.max(2, (m.length ?? 0) * zoom) }}
+            title={`${m.name}: click to loop it, double-click to rename, right-click to remove`}
+            onPointerDown={(e) => { e.stopPropagation(); store.setState({ loop: { in: m.frame, out: m.frame + (m.length ?? 1) } }); seek(m.frame); }}
+            onDoubleClick={() => { const name = window.prompt('Section name', m.name); if (name !== null) tryRun('marker.set', { marker: m.id, name }); }}
+            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); tryRun('marker.remove', { marker: m.id }); }}
+          >
+            <span>{m.name}</span>
+          </div>
+        ))}
+        {markers.filter((m) => !m.length).map((m) => (
           <div
             key={m.id} className="marker" style={{ left: m.frame * zoom }} title={`${m.name} (double-click to remove)`}
             onPointerDown={(e) => { e.stopPropagation(); seek(m.frame); }}
@@ -379,6 +424,31 @@ export function addMarker() {
   const s = store.getState();
   tryRun('marker.add', { frame: s.frame });
 }
+
+/** A section over the loop region (intro, verse, drop…), coloured in turn. */
+export function addSection() {
+  const s = store.getState();
+  if (!s.loop) return setStatus('Set a loop first (In and Out, or drag on the ruler): the section covers it.', 'err');
+  const n = s.project.markers.filter((m) => m.length).length;
+  const palette = ['teal', 'purple', 'orange', 'green', 'pink', 'blue', 'yellow', 'violet'];
+  tryRun('marker.add', { frame: s.loop.in, length: s.loop.out - s.loop.in, color: palette[n % palette.length] });
+}
+
+/** Keep the playhead in view while playing: when it leaves the lane, page the view along. */
+function FollowToggle() {
+  const follow = useApp((s) => s.follow);
+  return (
+    <button type="button" id="follow" className={'btn mini' + (follow ? ' on' : '')} aria-pressed={follow} title="Follow: keep the playhead in view while playing" onClick={() => store.setState({ follow: !follow })}>
+      Follow
+    </button>
+  );
+}
+
+store.subscribe((s, prev) => {
+  if (!s.playing || !s.follow || s.frame === prev.frame || !scroller) return;
+  const el = scroller, x = HEAD + s.frame * s.zoom, left = el.scrollLeft + HEAD, right = el.scrollLeft + el.clientWidth;
+  if (x < left || x > right - 16) el.scrollLeft = Math.max(0, s.frame * s.zoom - 40);
+});
 
 /** Delete the selected clips; with `ripple`, later clips on their tracks close up. One undo step. */
 export function deleteSelectedClip(ripple = false) {
@@ -562,6 +632,8 @@ function CompBar() {
         </select>
         <button type="button" className="btn mini" title="Split at playhead (Ctrl/Cmd+K)" onClick={splitAtPlayhead}>Split</button>
         <button type="button" className="btn mini" title="Marker at playhead (M)" onClick={addMarker}>Marker</button>
+        <button type="button" className="btn mini" id="section" title="A section over the loop region (set In and Out first): a named, coloured band on the ruler you can click to loop" onClick={addSection}>Section</button>
+        <FollowToggle />
         <button type="button" className="btn mini" title="New track above the current one" onClick={addTrack}>+ Track</button>
         <button type="button" className="btn mini" title="New audio track (for a song, stems, or a video's sound)" onClick={addAudioTrack}>+ Audio</button>
         <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
@@ -701,6 +773,64 @@ function TrackLanes({ track, comp, rowsRef }: { track: Track; comp: Comp; rowsRe
   );
 }
 
+/**
+ * The overview strip (Ableton's arrangement overview): the whole comp as clip blocks, with the window the
+ * timeline currently shows. Drag the window to scroll; click elsewhere to centre it there.
+ */
+function Overview({ comp }: { comp: Comp }) {
+  const zoom = useApp((s) => s.zoom);
+  const [win, setWin] = useState({ left: 0, width: 0 });
+  const laneRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x0: number; left0: number } | null>(null);
+  // Follow the scroller: its scroll position and width give the window.
+  useEffect(() => {
+    const el = scroller;
+    if (!el) return;
+    const read = () => setWin({ left: el.scrollLeft, width: Math.max(0, el.clientWidth - HEAD) });
+    read();
+    el.addEventListener('scroll', read);
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', read); ro.disconnect(); };
+  }, [zoom]);
+  const total = Math.max(1, comp.frames * zoom);
+  const pct = (px: number) => `${(100 * px) / total}%`;
+  const clips = comp.tracks.flatMap((t, i) => t.clips.map((c) => ({ id: c.id, start: c.start, length: c.length, mosh: c.kind === 'mosh', row: i })));
+  const rows = Math.max(1, comp.tracks.length);
+  const toScroll = (clientX: number, centre: boolean) => {
+    const el = scroller, lane = laneRef.current;
+    if (!el || !lane) return;
+    const r = lane.getBoundingClientRect(), f = ((clientX - r.left) / r.width) * total;
+    el.scrollLeft = Math.max(0, f - (centre ? win.width / 2 : 0));
+  };
+  return (
+    <div className="overview" data-overview>
+      <div className="ovhead" style={{ width: HEAD }}>overview</div>
+      <div
+        className="ovlane" ref={laneRef} title="The whole comp: drag the window to scroll, click to jump there"
+        onPointerDown={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.classList.contains('ovwin')) {
+            drag.current = { x0: e.clientX, left0: scroller?.scrollLeft ?? 0 };
+            target.setPointerCapture(e.pointerId);
+          } else toScroll(e.clientX, true);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current, lane = laneRef.current;
+          if (!d || !lane || !scroller) return;
+          scroller.scrollLeft = Math.max(0, d.left0 + ((e.clientX - d.x0) / lane.getBoundingClientRect().width) * total);
+        }}
+        onPointerUp={() => { drag.current = null; }}
+      >
+        {clips.map((c) => (
+          <div key={c.id} className={'ovclip' + (c.mosh ? ' mosh' : '')} style={{ left: pct(c.start * zoom), width: pct(Math.max(1, c.length * zoom)), top: 2 + (c.row * 10) / rows, height: Math.max(2, 10 / rows) }} />
+        ))}
+        <div className="ovwin" style={{ left: pct(win.left), width: pct(Math.min(total - win.left, win.width)) }} />
+      </div>
+    </div>
+  );
+}
+
 /** Automation as lanes under the tracks they drive (Ableton), or as rows of their own at the bottom. */
 function LanesToggle() {
   const lanes = useApp((s) => s.autoLanes);
@@ -763,6 +893,7 @@ export function Timeline() {
           scroller = el;
         }}
       >
+        <Overview comp={comp} />
         <div className="tlinner" style={{ width: HEAD + comp.frames * zoom + 40 }}>
           <Ruler comp={comp} />
           {rows.map(({ track: t, comp: c, depth, group }) => (

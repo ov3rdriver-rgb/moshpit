@@ -84,6 +84,8 @@ export interface AppState {
   collapsedGroups: Record<string, boolean>;
   /** Automation shown as lanes under the tracks it drives (off: as its own rows at the bottom, the old picture). */
   autoLanes: boolean;
+  /** The timeline pages along to keep the playhead in view while playing. */
+  follow: boolean;
   /** Tracks whose automation lanes are folded away. */
   autoFold: Record<string, boolean>;
   /** Comps opened into from a group clip, outermost first: the way back up, with where you were. */
@@ -162,6 +164,7 @@ const fresh = (project: Project) => ({
   collapsedGroups: {} as Record<string, boolean>,
   autoLanes: true,
   autoFold: {} as Record<string, boolean>,
+  follow: true,
   frame: 0, playing: false, loop: null, picking: null,
 });
 

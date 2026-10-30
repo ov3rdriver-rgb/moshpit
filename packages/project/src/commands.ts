@@ -2,7 +2,7 @@
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
   applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, FIT_KEYS, generatorHash, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
-  clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type GeneratorSpec, type Lfo, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
+  clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type GeneratorSpec, type Lfo, type Marker, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
 import { chainOf, comp, locateClip, locateEffect, locateNode, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
 
@@ -899,10 +899,13 @@ def({
 });
 def({
   name: 'marker.add',
-  description: 'Add a marker at a frame. Returns its id.',
-  args: { frame: int('Frame', false, 0), name: str('Label', true) },
+  description: 'Add a marker at a frame, or a section (a marker with a length, shown as a band). Returns its id.',
+  args: { frame: int('Frame', false, 0), name: str('Label', true), length: int('Section length in frames', true, 1), color: str('Section colour (a clip colour name)', true) },
   apply(p, a) {
-    const m = { id: uid('mk'), frame: a.frame as number, name: (a.name as string) ?? `M${p.markers.length + 1}` };
+    const sections = p.markers.filter((m) => m.length).length;
+    const m: Marker = { id: uid('mk'), frame: a.frame as number, name: (a.name as string) ?? (a.length ? `Section ${sections + 1}` : `M${p.markers.length + 1}`) };
+    if (a.length) m.length = a.length as number;
+    if (a.color) m.color = a.color as string;
     p.markers.push(m);
     p.markers.sort((x, y) => x.frame - y.frame);
     return m.id;
@@ -916,13 +919,21 @@ def({
 });
 def({
   name: 'marker.set',
-  description: 'Move or rename a marker.',
-  args: { marker: str('Marker id'), frame: int('Frame', true, 0), name: str('Label', true) },
+  description: 'Move, rename, resize or recolour a marker (length 0 makes a section a plain marker).',
+  args: { marker: str('Marker id'), frame: int('Frame', true, 0), name: str('Label', true), length: int('Section length in frames (0: none)', true, 0), color: str('Colour name, or "none"', true) },
   apply(p, a) {
     const m = p.markers.find((x) => x.id === a.marker);
     if (!m) throw new Error(`No marker ${a.marker}.`);
     if (a.frame !== undefined) m.frame = a.frame as number;
     if (a.name !== undefined) m.name = a.name as string;
+    if (a.length !== undefined) {
+      if ((a.length as number) > 0) m.length = a.length as number;
+      else delete m.length;
+    }
+    if (a.color !== undefined) {
+      if (a.color && a.color !== 'none') m.color = a.color as string;
+      else delete m.color;
+    }
     p.markers.sort((x, y) => x.frame - y.frame);
   },
 });

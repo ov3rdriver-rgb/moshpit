@@ -186,6 +186,10 @@ export interface Marker {
   id: string;
   frame: number;
   name: string;
+  /** A section: the marker spans this many frames (intro, verse, drop…), shown as a band on the ruler. */
+  length?: number;
+  /** A label colour (CLIP_COLORS), for sections. */
+  color?: string;
 }
 
 /** The timeline part of a project: what the engine needs to render any comp. */

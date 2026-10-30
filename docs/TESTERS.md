@@ -32,6 +32,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 **Moving pictures**
 - ✱ Click a slider's **∿** button to animate it, then press **Space**. A still becomes a 4-second loop.
 - Try the recipes *Moving datamosh*, *Kaleido tunnel* and *Slit-scan drift*.
+- The strip above the ruler is an overview of the whole comp: drag its window to scroll. Set a loop and click **Section** to name that stretch (intro, drop…); click the band later to loop it. Ctrl-drag a clip to copy it.
 - Drop in a video. Scrub, play, and drag clips around the timeline. **B** is the blade (cut) tool, **A** is select. Dragging a video's picture now moves its sound with it; **Ctrl+L** unlinks them.
 - Right-click a video clip → **Codec mosh** for a real broken-codec datamosh.
 - Export an MP4.

@@ -426,6 +426,8 @@ def({
     second.length = clip.start + clip.length - f;
     shiftIns(p, second.sources, f - clip.start, c.fps);
     clip.length = f - clip.start;
+    // The hand-over to the next clip stays with the half that touches it.
+    delete clip.transition;
     track.clips.push(second);
     track.clips.sort((x, y) => x.start - y.start);
     return second.id;

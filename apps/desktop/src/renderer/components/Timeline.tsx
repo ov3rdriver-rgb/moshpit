@@ -1,5 +1,5 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
-import { sourcesOf, TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
+import { sourcesOf, TRACK_BLENDS, TRANSITIONS, transitionInto, type Clip, type Comp, type Track } from '@moshpit/engine';
 import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
@@ -67,6 +67,8 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
   const vid = first && 'media' in first ? project.media.find((m) => m.id === first.media) : undefined;
   const strip = vid?.video ? strips[vid.hash] : undefined;
   const fps = useApp((s) => currentComp(s).fps);
+  // A transition from the clip before shows on this clip's head, where it plays.
+  const into = transitionInto(track, clip);
   // The filmstrip spans the whole video: scale it to the video's length in timeline pixels and slide it by the
   // in-point, so the clip shows the part of the video it plays (and trimming or slipping moves the pictures).
   const stripStyle = strip && vid?.video
@@ -192,6 +194,11 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       }}
     >
       <span>{sourceLabel(project, clip)}</span>
+      {into && (
+        <div className="trans" style={{ width: Math.max(4, Math.min(clip.length, into.t.length) * zoom) }} title={`${TRANSITIONS[into.t.type].label} from the clip before, ${into.t.length} frames`} data-transition={into.t.type}>
+          <i>{TRANSITIONS[into.t.type].label}</i>
+        </div>
+      )}
       {ghost && <div className="ghost" style={{ left: ghost.dx, width: Math.max(2, clip.length * zoom) }} />}
     </div>
   );

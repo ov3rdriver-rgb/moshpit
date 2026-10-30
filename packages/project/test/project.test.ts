@@ -310,6 +310,21 @@ describe('automation', () => {
     expect(() => runCommand(p, 'clip.set', { clip: id, speed: 0 })).toThrow();
   });
 
+  it('clip.transition: set, change, remove; a split keeps it on the half that touches the next clip; locks apply', () => {
+    const { p: p0, track } = setup();
+    const id = firstClip(p0).id;
+    let p = run(p0, ['clip.transition', { clip: id, type: 'dissolve' }]).p;
+    expect(firstClip(p).transition).toEqual({ type: 'dissolve', length: Math.round(main(p).fps / 2) });
+    p = run(p, ['clip.transition', { clip: id, type: 'bleed', length: 20 }]).p;
+    expect(firstClip(p).transition).toEqual({ type: 'bleed', length: 20 });
+    const second = runCommand(p, 'clip.split', { clip: id, frame: firstClip(p).start + 10 }).project;
+    expect(firstClip(second).transition).toBeUndefined();
+    expect(main(second).tracks[0].clips[1].transition).toEqual({ type: 'bleed', length: 20 });
+    p = run(p, ['clip.transition', { clip: id, type: 'none' }]).p;
+    expect('transition' in firstClip(p)).toBe(false);
+    expect(() => runCommand(run(p, ['track.set', { track, locked: true }]).p, 'clip.transition', { clip: id, type: 'wipe' })).toThrow();
+  });
+
   it('clip envelopes: automation of a clip\'s own effect moves, splits, copies and goes with the clip; trims leave it', () => {
     const { p: p0, track, fx } = setup();
     const clipId = firstClip(p0).id;

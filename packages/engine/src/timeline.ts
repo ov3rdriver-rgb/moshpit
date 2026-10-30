@@ -6,12 +6,14 @@ import { RESAMPLE_DEPTH, type Trigger } from './triggers';
 import { graphHistory, runGraph, sourcesOf, type Graph, type GraphEnv, type NodeSource } from './graph';
 import { stageKey, type StageCache } from './cache';
 import { resolveParams } from './params';
+import { hashStr } from './rng';
 import type { EffectInstance, Still } from './model';
 import { cachedStill, fitSources, frameSize, now, renderStill, runChain, stillKey, trace, type ChainHistory, type ChainPrevious, type RenderResult } from './pipeline';
 import { gpuComposite } from './blend';
 import { EFFECTS } from './registry';
 import type { Frame, Raster } from './types';
 import { makeFrame } from './util';
+import { renderTransition, transitionMemory, type Transition } from './transitions';
 
 export interface VideoMeta {
   fps: number;
@@ -98,6 +100,11 @@ export interface Clip {
   reverse?: boolean;
   /** Past the end of a source: hold its last frame (default), loop, or ping-pong. */
   end?: 'hold' | 'loop' | 'ping-pong';
+  /**
+   * How this clip hands over to the clip that starts exactly where it ends: rendered over that clip's first
+   * frames, with this clip playing on underneath. Nothing happens without a clip right after.
+   */
+  transition?: Transition;
 }
 
 /** Clip label colours (as in Resolve). */
@@ -214,6 +221,15 @@ export const findMedia = (t: Timeline, id: string) => t.media.find((m) => m.id =
 /** The clip live on a track at a frame (clips on a track never overlap). Disabled clips don't count. */
 export const clipAt = (track: Track, frame: number) => track.clips.find((c) => !c.disabled && frame >= c.start && frame < c.start + c.length);
 
+/** The transition into `clip`: the clip ending where it starts, if that one carries a transition. */
+export function transitionInto(track: Track, clip: Clip): { from: Clip; t: Transition } | undefined {
+  const from = track.clips.find((k) => k.id !== clip.id && !k.disabled && k.transition && k.start + k.length === clip.start);
+  return from ? { from, t: from.transition! } : undefined;
+}
+
+/** The clip a transition on `clip` would play into: the one starting exactly where it ends. */
+export const transitionTarget = (track: Track, clip: Clip) => track.clips.find((k) => k.id !== clip.id && !k.disabled && k.start === clip.start + clip.length);
+
 /** Tracks that render: unmuted, and only soloed ones when any track is soloed. */
 export function liveTracks(comp: Comp): Track[] {
   const solo = comp.tracks.some((t) => t.solo);
@@ -326,8 +342,22 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     // Temporal effects (the clip's, and the track insert's) re-render the clip's earlier frames, so their video
     // frames are needed too.
     const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, (clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain)) + historyNeeded(trackChain(tr)));
-    const sources = sourcesOf(clip);
-    for (let local = v.frame - clip.start - back; local <= v.frame - clip.start; local++)
+    visitClip(t, v, clip, v.frame - clip.start - back, v.frame - clip.start, onVideo);
+    // Under a transition the outgoing clip plays on past its end; one with memory also needs the frames back to
+    // the cut (and the outgoing clip's last frame before it), as far as the host allows.
+    const into = transitionInto(tr, clip), i = v.frame - clip.start;
+    if (into && i < into.t.length) {
+      const tb = transitionMemory(into.t.type) ? Math.min(i + 1, v.cap ?? Infinity) : 0;
+      visitClip(t, v, into.from, into.from.length + i - tb, into.from.length + i, onVideo);
+      if (tb) visitClip(t, v, clip, Math.max(0, i - tb), i, onVideo);
+    }
+  }
+}
+
+/** Visit a clip's sources over a range of clip-local frames. */
+function visitClip(t: Timeline, v: Visit, clip: Clip, from: number, to: number, onVideo: (n: VideoNeed) => void) {
+  const sources = sourcesOf(clip);
+  for (let local = from; local <= to; local++)
     for (const s of sources) {
       if ('below' in s) continue;
       if ('media' in s) {
@@ -343,7 +373,6 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
         walk(t, { comp: c, frame: nestedFrame(c, s.in ?? 0, local, clip), W, H, depth: v.depth + 1, cap: v.cap }, onVideo);
       }
     }
-  }
 }
 
 /** A nested comp renders at its own aspect, scaled like its parent (so previews stay proportional). */
@@ -487,11 +516,14 @@ export async function renderComp(
   };
   const graphMemo = new Map<string, Promise<{ frame: Frame; key: string | null } | null>>();
 
-  /** One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). */
-  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0, cachedOnly = false): Promise<Frame | null> => {
+  /**
+   * One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). `beyond` lets it
+   * play on past its end (under a transition): its sources follow their end behaviour.
+   */
+  const clipImage = async (clipId: string, f: number, cut: number | undefined, below: Frame | null, rdepth = 0, cachedOnly = false, beyond = false): Promise<Frame | null> => {
     const c = f === frame ? comp : at(f);
     const clip = c.tracks.flatMap((tr) => tr.clips).find((k) => k.id === clipId);
-    if (!clip || f < clip.start || f >= clip.start + clip.length) return null;
+    if (!clip || f < clip.start || (!beyond && f >= clip.start + clip.length)) return null;
     const local = f - clip.start;
     if (clip.graph) {
       // A graph clip: evaluate its graph (sources fetched like a clip's; stacks cached and with history).
@@ -617,7 +649,32 @@ export async function renderComp(
     const c = f === frame ? comp : at(f), track = c.tracks.find((x) => x.id === trackId);
     const clip = track && f >= 0 ? clipAt(track, f) : undefined;
     if (!track || !clip) return null;
-    const img = await clipImage(clip.id, f, undefined, below);
+    const into = transitionInto(track, clip), i = f - clip.start;
+    let img: Frame | null;
+    if (into && i < into.t.length) {
+      // A transition: the incoming clip and the outgoing one played on, mixed by the transition's rule. One with
+      // memory reads its own previous frame (the track's picture a frame back, before the insert): from the
+      // stage cache when a host plays in order (or another worker has it), else rendered back to the cut.
+      const b = await clipImage(clip.id, f, undefined, below);
+      const a = await clipImage(into.from.id, f, undefined, below, 0, false, true);
+      let prev: Frame | null = null, bPrev: Frame | null = null;
+      const tkey = (g: number) => stageKey('transition', provider.cacheTag ?? '', sig, trackId, g, W, H);
+      if (transitionMemory(into.t.type)) {
+        prev = provider.cache?.get<{ img: Frame }>(tkey(f - 1))?.img ?? null;
+        if (!prev && provider.fetchStage) prev = await provider.fetchStage(tkey(f - 1));
+        if (!prev) {
+          const key = `${depth}:track:${trackId}:${f - 1}:0`;
+          if (!memo.has(key)) memo.set(key, trackImage(trackId, f - 1, 0, below));
+          prev = await memo.get(key)!;
+        }
+        bPrev = i === 0 ? prev : await clipImage(clip.id, f - 1, undefined, below);
+      }
+      img = renderTransition(into.t, a, b, prev, bPrev, i, hashStr(`${c.seed}:${trackId}:${into.from.id}:${f}`));
+      if (img && provider.cache && transitionMemory(into.t.type)) {
+        provider.cache.set(tkey(f), { img }, img.data.length);
+        provider.share?.(tkey(f), img, 'step');
+      }
+    } else img = await clipImage(clip.id, f, undefined, below);
     const full = trackChain(track), chain = cut === undefined ? full : full.slice(0, cut);
     if (!img || !chain.some((fx) => fx.on)) return img;
     // The insert sees the clip's picture as its one source; its seed modes and LFOs run on comp time.

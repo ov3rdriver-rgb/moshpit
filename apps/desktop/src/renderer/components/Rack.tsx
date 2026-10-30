@@ -3,7 +3,7 @@ import { TriggersPanel } from './Triggers';
 import { ControlsPanel } from './Controls';
 import { PerformPanel } from './Perform';
 import { showNodes } from './Nodes';
-import { BASE_PARAMS, compDependsOn, FIT_KEYS, GENERATORS, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, resolveParams, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
+import { BASE_PARAMS, compDependsOn, FIT_KEYS, GENERATORS, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, resolveParams, TRANSITION_TYPES, TRANSITIONS, transitionTarget, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { Fragment, useRef, useState } from 'react';
 import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
@@ -233,6 +233,43 @@ function ClipTime() {
             <option value="ping-pong">ping-pong</option>
           </select>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** The clip's hand-over to the clip that follows it on the track: a transition over that clip's first frames. */
+function TransitionPanel() {
+  const clip = useApp(currentClip);
+  const comp = useApp(currentComp);
+  if (!clip) return null;
+  const track = comp.tracks.find((t) => t.clips.includes(clip));
+  if (!track) return null;
+  const next = transitionTarget(track, clip), tr = clip.transition;
+  const set = (o: Record<string, unknown>, gesture?: string) => tryRun('clip.transition', { clip: clip.id, type: tr?.type ?? 'dissolve', ...o }, gesture);
+  const max = Math.max(1, Math.round(comp.fps * 4));
+  return (
+    <section className="panel transition">
+      <div className="ph"><h2>Transition</h2><span className="aux">{next ? 'into the next clip' : 'needs a clip right after this one'}</span></div>
+      <div className="params">
+        <div className="prm wide" title={tr ? TRANSITIONS[tr.type].help : 'How this clip hands over to the clip that starts where it ends: it plays on underneath while the next clip arrives (Ctrl/Cmd+T adds a dissolve)'}>
+          <label htmlFor={`tr-${clip.id}`}>Kind</label>
+          <select id={`tr-${clip.id}`} value={tr?.type ?? 'none'} onChange={(e) => set({ type: e.target.value })}>
+            <option value="none">none (a cut)</option>
+            {TRANSITION_TYPES.map((t) => <option key={t} value={t}>{TRANSITIONS[t].label}</option>)}
+          </select>
+        </div>
+        {tr && (
+          <div className="prm" title="How many of the next clip's frames the transition takes">
+            <label htmlFor={`trl-${clip.id}`}>Length</label>
+            <input
+              type="range" id={`trl-${clip.id}`} min={1} max={max} step={1} value={Math.min(max, tr.length)}
+              onChange={(e) => set({ length: +e.target.value }, `trlen:${clip.id}`)}
+              onPointerUp={() => actions.endGesture()}
+            />
+            <output>{tr.length} f · {(tr.length / comp.fps).toFixed(2)} s</output>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -631,6 +668,7 @@ export function Rack() {
           <Generators />
           <Fit />
           <ClipTime />
+          <TransitionPanel />
           <BaseMix />
           {clip && <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} />}
           {clip?.graph && <GraphExtras owner={clip.id} />}

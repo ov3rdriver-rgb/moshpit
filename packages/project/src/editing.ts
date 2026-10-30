@@ -1,6 +1,6 @@
 // Editor-style trims and edits (as on DaVinci Resolve's Edit page): ripple trim, roll, slide, nudge, replace,
 // clip enable and colour. Locked tracks refuse every edit.
-import { CLIP_COLORS, type Clip, type ClipSource, type Track } from '@moshpit/engine';
+import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_TYPES, type Clip, type ClipSource, type Track, type TransitionType } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { locateClip, type Project } from './model';
 
@@ -123,6 +123,23 @@ def({
   },
 });
 def({
+  name: 'clip.transition',
+  description: 'Set or remove the transition from a clip into the clip that starts where it ends: rendered over that clip\'s first frames, with this one playing on underneath. Nothing shows without a clip right after.',
+  args: {
+    clip: str('Clip id'), type: { type: 'enum', description: 'Transition (or "none" to remove it)', options: ['none', ...TRANSITION_TYPES] },
+    length: int('Frames, from the cut (default: the current length, else half a second)', true, 1),
+  },
+  apply(p, a) {
+    const { comp: c, clip } = locateClip(p, a.clip as string);
+    if (a.type === 'none') {
+      delete clip.transition;
+      return;
+    }
+    const length = Math.min(MAX_TRANSITION, Math.max(1, (a.length as number | undefined) ?? clip.transition?.length ?? Math.round(c.fps / 2)));
+    clip.transition = { type: a.type as TransitionType, length };
+  },
+});
+def({
   name: 'clip.replace',
   description: 'Replace a clip\'s (first) source, keeping its place, length and effects (Resolve\'s replace edit).',
   args: { clip: str('Clip id'), source: json('New source', '{media:id, in?} | {comp:id, in?}') },
@@ -146,6 +163,7 @@ export const LOCKED_EDITS: Record<string, 'clip' | 'track' | 'clips'> = {
   'clip.move': 'clip', 'clip.trim': 'clip', 'clip.slip': 'clip', 'clip.split': 'clip', 'clip.remove': 'clip', 'clip.rippleDelete': 'clip',
   'clip.breakApart': 'clip', 'clip.duplicate': 'clip', 'clip.add': 'track', 'clip.addMedia': 'track', 'clip.paste': 'track', 'gap.close': 'track',
   'clip.combine': 'clips', 'clip.toGraph': 'clip', 'clip.toStack': 'clip', 'source.add': 'clip', 'source.remove': 'clip', 'source.set': 'clip', 'source.move': 'clip',
+  'clip.transition': 'clip',
 };
 
 // Wrap those commands with the lock check (picture clips on a locked track can't be edited).

@@ -11,7 +11,7 @@ import type { MenuCommand } from '../shared/api';
 import { ParamMenu } from './components/AutoPanel';
 import { AudioMenu } from './components/AudioMenu';
 import { ClipMenu } from './components/ClipMenu';
-import { appendFromBin, editFromBin, jumpEdit, nudge, placeOnTop, replaceFromBin, selectForward, toggleEnabled, toggleLink, zoomToFit } from './edits';
+import { appendFromBin, editFromBin, jumpEdit, nudge, placeOnTop, replaceFromBin, selectForward, toggleEnabled, toggleLink, toggleTransition, zoomToFit } from './edits';
 import { Rack } from './components/Rack';
 import { Stage } from './components/Stage';
 import {
@@ -349,7 +349,7 @@ export function App() {
       if (isTextField(e.target)) return;
       if (e.ctrlKey || e.metaKey) {
         const k = e.key.toLowerCase();
-        const cmd = k === 'k' ? splitAtPlayhead : k === 'g' ? () => groupSelectedTracks() || combineSelected() : k === 'd' ? duplicateSelected : k === 'j' ? consolidateSelected : null;
+        const cmd = k === 'k' ? splitAtPlayhead : k === 'g' ? () => groupSelectedTracks() || combineSelected() : k === 'd' ? duplicateSelected : k === 'j' ? consolidateSelected : k === 't' ? toggleTransition : null;
         if (cmd) {
           e.preventDefault();
           cmd();

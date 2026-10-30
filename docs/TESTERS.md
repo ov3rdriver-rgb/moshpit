@@ -36,6 +36,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - The strip above the ruler is an overview of the whole comp: drag its window to scroll. Set a loop and click **Section** to name that stretch (intro, drop…); click the band later to loop it. Ctrl-drag a clip to copy it.
 - Drop in a video. Scrub, play, and drag clips around the timeline. **B** is the blade (cut) tool, **A** is select. Dragging a video's picture now moves its sound with it; **Ctrl+L** unlinks them.
 - Clip tab → **Time**: slow a clip down (it stutters, on purpose), reverse it, or make it loop or ping-pong past its end. **Ctrl+J** bakes the selected clip into a new video source.
+- ✱ Cut a clip in two (**B**, or **Ctrl+K** at the playhead), select the first half and press **Ctrl+T**: a dissolve into the second. In the Clip tab under **Transition**, try **Mosh bleed** (a real broken-keyframe datamosh across the cut), **Stutter cut** and **Slit-scan wipe**, and drag the length.
 - Right-click a video clip → **Codec mosh** for a real broken-codec datamosh.
 - Export an MP4.
 

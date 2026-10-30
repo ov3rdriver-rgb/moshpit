@@ -277,6 +277,71 @@ describe('clip time: speed, reverse, end behaviour', () => {
   });
 });
 
+describe('transitions on edit points', () => {
+  const pair = (tr: Clip['transition'], aSources: Clip['sources'] = [{ media: 'a' }]) =>
+    timeline([comp('c', [track('t', [{ ...clip('k1', 0, 10, aSources, []), transition: tr }, clip('k2', 10, 10, [{ media: 'b' }], [])])], { frames: 30 })]);
+
+  test('a dissolve mixes the outgoing clip (played on) into the incoming one, then the incoming clip plays clean', async () => {
+    const plain = pair(undefined), t = pair({ type: 'dissolve', length: 4 });
+    const a = await render(plain, 'c', 9), b = await render(plain, 'c', 12);
+    // Before the cut nothing changes; half-way the picture is the mean of the two; after the transition it's the next clip.
+    expect((await render(t, 'c', 9)).data).toEqual(a.data);
+    const mid = await render(t, 'c', 11);
+    for (let i = 0; i < 64; i += 4) expect(Math.abs(mid.data[i] - (a.data[i] + b.data[i]) / 2)).toBeLessThanOrEqual(1);
+    expect((await render(t, 'c', 14)).data).toEqual(b.data);
+    expect((await render(t, 'c', 13)).data).toEqual(b.data);
+  });
+
+  test('every type renders, deterministically, and differs from both clips in the middle', async () => {
+    const plain = pair(undefined);
+    const a = await render(plain, 'c', 9), b = await render(plain, 'c', 12);
+    for (const type of ['dissolve', 'wipe', 'bleed', 'stutter', 'slitscan'] as const) {
+      const t = pair({ type, length: 6 });
+      const x = await render(t, 'c', 12), y = await render(t, 'c', 12);
+      expect(x.data, type).toEqual(y.data);
+      if (type === 'stutter') {
+        // A stutter cut shows one clip or the other, and both within the transition.
+        const seen = new Set<string>();
+        for (let f = 10; f < 16; f++) {
+          const d = diff(await render(t, 'c', f), a) === 0 ? 'a' : diff(await render(t, 'c', f), b) === 0 ? 'b' : '?';
+          seen.add(d);
+        }
+        expect([...seen].sort()).toEqual(['a', 'b']);
+        continue;
+      }
+      expect(diff(x, a), type).toBeGreaterThan(0.5);
+      expect(diff(x, b), type).toBeGreaterThan(0.5);
+      // The last transition frame hands over completely, apart from a slit-scan's frozen columns.
+      if (type !== 'slitscan') expect(diff(await render(t, 'c', 15), b), type).toBe(0);
+    }
+  });
+
+  test('a transition with memory is the same cold as played in order', async () => {
+    const t = pair({ type: 'bleed', length: 6 });
+    const cold = await render(t, 'c', 13);
+    const memo = new Map();
+    let last: Frame | null = null;
+    for (let f = 8; f <= 13; f++) last = (await renderComp(t, 'c', f, offscreenRaster, provider(), undefined, 0, { memo })).frame;
+    expect(last!.data).toEqual(cold.data);
+  });
+
+  test('the outgoing clip asks for its video past its end, and a bleed for the frames back to the cut', () => {
+    const t = pair({ type: 'dissolve', length: 4 }, [{ media: 'v' }]);
+    expect(framesNeeded(t, 'c', 12).map((n) => n.index)).toEqual([12]);
+    expect(framesNeeded(t, 'c', 15).map((n) => n.index)).toEqual([]);
+    const m = pair({ type: 'bleed', length: 4 }, [{ media: 'v' }]);
+    expect(framesNeeded(m, 'c', 12).map((n) => n.index).sort((x, y) => x - y)).toEqual([9, 10, 11, 12]);
+    // A host playing in order needs one frame back only.
+    expect(framesNeeded(m, 'c', 12, undefined, 1).map((n) => n.index).sort((x, y) => x - y)).toEqual([11, 12]);
+  });
+
+  test('no clip right after: nothing happens', async () => {
+    const t = timeline([comp('c', [track('t', [{ ...clip('k1', 0, 10, [{ media: 'a' }], []), transition: { type: 'dissolve', length: 4 } }, clip('k2', 12, 10, [{ media: 'b' }], [])])], { frames: 30 })]);
+    expect(mean(await render(t, 'c', 11))).toBe(0);
+    expect((await render(t, 'c', 13)).data).toEqual((await render(t, 'c', 18)).data);
+  });
+});
+
 describe('fit on media clips', () => {
   test('a media clip honours its fit params (position, scale) like a mosh clip', async () => {
     const mk = (base: Partial<Clip['base']>): Timeline =>

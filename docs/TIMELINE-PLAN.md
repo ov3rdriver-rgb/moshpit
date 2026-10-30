@@ -93,6 +93,7 @@ Track header → Freeze renders the track to a proxy video (the comp's size, Pro
 
 ## 5b. Progress
 
+- 2026-10-30: **Transitions.** Dissolve, wipe, mosh bleed, stutter cut and slit-scan wipe on any cut (`clip.transition` on the outgoing clip; Ctrl+T, the clip menu, the Transition panel). Rendered over the incoming clip's first frames with the outgoing clip playing on underneath (DECISIONS.md). Left: a GPU path for dissolve and wipe (CPU for now, a few ms at 1080p), a wipe direction, an audio crossfade on linked clips, dragging the band on the timeline to set the length.
 - 2026-10-30: **Clip regions.** Speed, reverse and end behaviour (hold / loop / ping-pong) on every clip, applied where source frames are picked (`sourceLocal`); Consolidate on Ctrl+J. Left: reseed-each-loop for stills (needs a per-repetition seed index), retimed audio for linked clips, smooth (optical-flow) retime.
 - 2026-10-30: **Navigation.** Overview strip, Follow, Sections (markers with length and colour), Ctrl-drag copy. Left for later from §5.8: auto-select on headers, the audio gain line, the pencil tool, view options.
 - 2026-10-30: **Clip envelopes.** Automation of a clip's own params follows the clip (move, split, duplicate, delete; not trims) through an AFTER hook, by matching a split half or duplicate to its source via the chain's seed keys. Track automation stays absolute. Still to do: modulation bands on lanes, a pencil tool.

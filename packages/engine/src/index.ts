@@ -15,3 +15,4 @@ export * from './cache';
 export * from './graph';
 export * from './blend';
 export * from './generators';
+export * from './transitions';

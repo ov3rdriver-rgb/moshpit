@@ -320,6 +320,30 @@ try {
   // Menu commands arrive asynchronously: wait for both undos to land.
   await page.waitForFunction((n) => window.__moshpitState().project.comps[0].tracks[1]?.clips.length === 2 && window.__moshpitState().project.comps[0].tracks.length === n, tracksBefore);
   assert.equal((await clipsOf(page))[1].length, 2, 'undo restores the split clips');
+
+  // Transitions: the clip menu puts a dissolve on the cut; it shows on the next clip's head; the Clip tab changes
+  // its kind and length; Ctrl+T on a clip that has one removes it.
+  await page.locator(`[data-clip="${b1}"]`).click({ button: 'right', position: { x: 4, y: 10 } });
+  await page.click('text=Transition into next clip');
+  const transitionOf = (id) => page.evaluate((cid) => window.__moshpitState().project.comps[0].tracks[1].clips.find((c) => c.id === cid)?.transition ?? null, id);
+  assert.deepEqual(await transitionOf(b1), { type: 'dissolve', length: 15 }, 'a dissolve of half a second from the menu');
+  await page.waitForSelector(`[data-clip="${b2}"] .trans[data-transition="dissolve"]`);
+  await rendered(page);
+  await page.click('[role="tab"] >> text=Clip');
+  await page.selectOption(`#tr-${b1}`, 'bleed');
+  assert.equal((await transitionOf(b1)).type, 'bleed');
+  await page.waitForSelector(`[data-clip="${b2}"] .trans[data-transition="bleed"]`);
+  await page.locator(`#trl-${b1}`).fill('20');
+  assert.equal((await transitionOf(b1)).length, 20);
+  // A frame inside the transition renders (a bleed re-renders back to the cut when scrubbed to cold).
+  const b2start = (await clipsOf(page))[1].find((c) => c.id === b2).start;
+  await page.evaluate((f) => window.__moshpitSet({ frame: f }), b2start + 2);
+  await rendered(page);
+  await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
+  await page.keyboard.press('Control+T');
+  assert.equal(await transitionOf(b1), null, 'Ctrl+T removes the transition it finds');
+  assert.equal(await page.locator(`[data-clip="${b2}"] .trans`).count(), 0);
+
   await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
   await page.keyboard.press('Control+C');
   await page.keyboard.press('End');

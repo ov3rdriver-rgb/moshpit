@@ -1,5 +1,6 @@
 // Editor keyboard edits (as on DaVinci Resolve's Edit page): insert / overwrite / replace / place on top /
 // append from the selected bin item, nudging, jumping between edit points, select-forward and enable/disable.
+import { transitionTarget } from '@moshpit/engine';
 import { placeMedia, setStatus, tryRun } from './controller';
 import { seek } from './player';
 import { actions, currentComp, store } from './store';
@@ -85,6 +86,22 @@ export function toggleEnabled() {
   const disable = !clips.every((k) => k.disabled), key = `enable:${Date.now()}`;
   for (const k of clips) tryRun('clip.set', { clip: k.id, disabled: disable }, key);
   actions.endGesture();
+}
+
+/**
+ * Ctrl+T: a transition on the selected clips' cuts (as in Resolve). Clips without one get a dissolve into the clip
+ * that follows them; when every selected clip already has one, they are removed.
+ */
+export function toggleTransition() {
+  const s = store.getState(), comp = currentComp(s);
+  const picked = comp.tracks.flatMap((t) => t.clips.filter((k) => s.selected.includes(k.id)).map((k) => ({ track: t, clip: k })));
+  if (!picked.length) return setStatus('Select a clip first.', 'err');
+  const can = picked.filter(({ track, clip }) => transitionTarget(track, clip));
+  if (!can.length) return setStatus('A transition needs a clip starting right where this one ends.', 'err');
+  const add = can.some(({ clip }) => !clip.transition), key = `transition:${Date.now()}`;
+  for (const { clip } of can) if (add ? !clip.transition : true) tryRun('clip.transition', { clip: clip.id, type: add ? 'dissolve' : 'none' }, key);
+  actions.endGesture();
+  setStatus(add ? 'Dissolve into the next clip: change it in the Clip tab under Transition.' : 'Transition removed.');
 }
 
 /** Shift+Z: zoom the timeline to fit the comp. */

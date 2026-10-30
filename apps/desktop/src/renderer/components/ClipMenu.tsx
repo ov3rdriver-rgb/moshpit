@@ -1,5 +1,5 @@
 // The right-click menu on a picture clip.
-import { CLIP_COLORS } from '@moshpit/engine';
+import { CLIP_COLORS, transitionTarget } from '@moshpit/engine';
 import { useEffect } from 'react';
 import { Popup } from './Popup';
 import { tryRun } from '../controller';
@@ -38,6 +38,8 @@ export function ClipMenu() {
     </button>
   );
   const inside = menu.frame > clip.start && menu.frame < clip.start + clip.length;
+  const track = comp.tracks.find((t) => t.clips.includes(clip))!;
+  const nextClip = transitionTarget(track, clip);
   return (
     <Popup x={menu.x} y={menu.y}>
       {item('Split here', 'Cut the clip where you right-clicked', () => tryRun('clip.split', { clip: clip.id, frame: menu.frame }), !inside)}
@@ -54,6 +56,12 @@ export function ClipMenu() {
           if (n && !window.confirm(`Ungroup and drop the ${n} effect${n === 1 ? '' : 's'} on the group?`)) return;
           tryRun('track.ungroup', { clip: clip.id });
         })}
+      {clip.transition
+        ? item('Remove transition', 'Cut straight to the next clip again (Ctrl/Cmd+T)', () => tryRun('clip.transition', { clip: clip.id, type: 'none' }))
+        : item('Transition into next clip', 'A dissolve over the next clip\'s first frames; pick another kind in the Clip tab under Transition (Ctrl/Cmd+T)', () => {
+            tryRun('clip.transition', { clip: clip.id, type: 'dissolve' });
+            store.setState({ clipId: clip.id, tab: 'clip' });
+          }, !nextClip)}
       {item('Delete', 'Remove, leaving a gap (Delete)', () => deleteSelectedClip(false))}
       {item('Ripple delete', 'Remove and close the gap (Shift+Delete)', () => deleteSelectedClip(true))}
       {clip.kind === 'media'

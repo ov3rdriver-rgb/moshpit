@@ -1,0 +1,114 @@
+// Transitions on edit points. A transition sits on the clip before a cut and plays over the first frames of the
+// clip after it: the outgoing clip carries on underneath (its post-roll), and the incoming one is the picture
+// the cut lands on. Dissolve and wipe are the classic pair; bleed, stutter and slit-scan are the Moshpit ones.
+// A transition is rendered like a mosh clip the timeline makes for itself: both clips rendered in full, then
+// one short per-pixel pass here. Everything is a pure function of the two pictures, the frame index and the seed.
+import { motionField } from './effects/motion';
+import { hashStr, mulberry32 } from './rng';
+import type { Frame } from './types';
+import { makeFrame, wrap } from './util';
+
+export const TRANSITION_TYPES = ['dissolve', 'wipe', 'bleed', 'stutter', 'slitscan'] as const;
+export type TransitionType = (typeof TRANSITION_TYPES)[number];
+
+/** A transition from a clip into the clip that starts where it ends, over the next clip's first `length` frames. */
+export interface Transition {
+  type: TransitionType;
+  /** Frames, from the cut. */
+  length: number;
+}
+
+export const TRANSITIONS: Record<TransitionType, { label: string; help: string }> = {
+  dissolve: { label: 'Dissolve', help: 'A crossfade: the outgoing picture fades into the incoming one.' },
+  wipe: { label: 'Wipe', help: 'A soft edge sweeps left to right, revealing the incoming picture.' },
+  bleed: { label: 'Mosh bleed', help: 'A datamosh across the cut: the incoming clip\'s motion drags the outgoing picture along, and fresh blocks of the new picture arrive until it has taken over. The real broken-keyframe look.' },
+  stutter: { label: 'Stutter cut', help: 'The cut repeats: the two pictures alternate, the incoming one holding longer each time until it stays.' },
+  slitscan: { label: 'Slit-scan wipe', help: 'A slit sweeps left to right; each column freezes the incoming picture as the slit passes, so the new clip arrives smeared across time.' },
+};
+
+/** Transitions that build on their own previous frame (a host plays them in order, or re-renders back to the cut). */
+export const transitionMemory = (type: TransitionType) => type === 'bleed' || type === 'slitscan';
+
+/** The longest a transition can be, in frames. */
+export const MAX_TRANSITION = 600;
+
+/**
+ * One frame of a transition, `i` frames after the cut (0 ≤ i < length): `a` is the outgoing clip played on past
+ * its end, `b` the incoming clip, `prev` the transition's own previous frame (the outgoing clip's last frame at
+ * i = 0) and `bPrev` the incoming clip's previous frame (for motion; the same as `prev` at i = 0). Null pictures
+ * are missing ones (a disabled clip, a history frame not decoded): the other picture shows.
+ */
+export function renderTransition(tr: Transition, a: Frame | null, b: Frame | null, prev: Frame | null, bPrev: Frame | null, i: number, seed: number): Frame | null {
+  if (!a || !b) return b ?? a;
+  const W = b.width, H = b.height, L = Math.max(1, tr.length), t = Math.min(1, (i + 1) / L);
+  if (a.width !== W || a.height !== H) return b;
+  const A = a.data, B = b.data, out = new Uint8ClampedArray(W * H * 4);
+  switch (tr.type) {
+    case 'dissolve': {
+      for (let j = 0; j < out.length; j++) out[j] = A[j] + (B[j] - A[j]) * t;
+      return makeFrame(W, H, out);
+    }
+    case 'wipe': {
+      // A soft edge a tenth of the width wide, fully across at the end.
+      const soft = Math.max(1, W * 0.1), edge = t * (W + soft) - soft;
+      const wgt = new Float32Array(W);
+      for (let x = 0; x < W; x++) wgt[x] = Math.max(0, Math.min(1, (edge + soft - x) / soft));
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const j = (y * W + x) * 4, w = wgt[x];
+          out[j] = A[j] + (B[j] - A[j]) * w;
+          out[j + 1] = A[j + 1] + (B[j + 1] - A[j + 1]) * w;
+          out[j + 2] = A[j + 2] + (B[j + 2] - A[j + 2]) * w;
+          out[j + 3] = A[j + 3] + (B[j + 3] - A[j + 3]) * w;
+        }
+      return makeFrame(W, H, out);
+    }
+    case 'stutter': {
+      // Pulse-width: in each period the incoming picture holds for a share that grows to all of it.
+      const P = Math.max(2, Math.round(L / 4)), phase = i % P;
+      return phase < Math.round(P * t) ? b : a;
+    }
+    case 'bleed': {
+      // The previous output moves along the incoming clip's motion (at the cut: the new picture's blocks matched
+      // in the old one, as a decoder would with the keyframe dropped); blocks refresh from the new picture with a
+      // chance that climbs to certainty on the last frame.
+      const from = prev && prev.width === W && prev.height === H ? prev : a;
+      const ref = bPrev && bPrev.width === W && bPrev.height === H ? bPrev : from;
+      const k = Math.max(W, H) / 1024, Bk = Math.max(2, Math.round(16 * k)), R = Math.max(1, Math.round(16 * k)), s = Math.max(1, Math.round(Bk / 4));
+      const field = motionField(ref, b, Bk, R, s);
+      const pick = mulberry32(hashStr(`${seed}:${i}`)), refresh = t * t;
+      const old = new Uint32Array(from.data.buffer, from.data.byteOffset, W * H), cur = new Uint32Array(B.buffer, B.byteOffset, W * H);
+      const next = new Uint32Array(out.buffer);
+      let bi = 0;
+      for (let by = 0; by < H; by += Bk)
+        for (let bx = 0; bx < W; bx += Bk, bi++) {
+          const fresh = i === L - 1 || pick() < refresh;
+          const mx = Math.round(field[bi * 2] * s), my = Math.round(field[bi * 2 + 1] * s);
+          const bw = Math.min(Bk, W - bx), sx = wrap(bx + mx, W), split = Math.min(bw, W - sx);
+          for (let y = by; y < Math.min(H, by + Bk); y++) {
+            const d = y * W + bx;
+            if (fresh) next.set(cur.subarray(d, d + bw), d);
+            else {
+              const row = wrap(y + my, H) * W;
+              next.set(old.subarray(row + sx, row + sx + split), d);
+              if (split < bw) next.set(old.subarray(row, row + bw - split), d + split);
+            }
+          }
+        }
+      return makeFrame(W, H, out);
+    }
+    case 'slitscan': {
+      // Columns the slit has passed keep what they froze; the slit's own columns take the new picture now.
+      const from = prev && prev.width === W && prev.height === H ? prev : a;
+      const x0 = Math.floor((i / L) * W), x1 = Math.max(x0 + 1, Math.floor(t * W));
+      const P = from.data;
+      for (let y = 0; y < H; y++) {
+        const r = y * W * 4;
+        out.set(P.subarray(r, r + x0 * 4), r);
+        out.set(B.subarray(r + x0 * 4, r + x1 * 4), r + x0 * 4);
+        out.set(A.subarray(r + x1 * 4, r + W * 4), r + x1 * 4);
+      }
+      return makeFrame(W, H, out);
+    }
+  }
+}

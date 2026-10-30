@@ -131,11 +131,11 @@ export function scheduleRender(delay = 60) {
 export const historyDepth = (c: Comp) =>
   Math.max(
     c.finalGraph ? graphHistory(c.finalGraph, historyNeeded) : historyNeeded(c.finalChain),
-    ...c.tracks.flatMap((t) => t.clips.map((k) => (k.graph ? graphHistory(k.graph, historyNeeded) : historyNeeded(k.chain)))),
+    ...c.tracks.flatMap((t) => t.clips.map((k) => (k.graph ? graphHistory(k.graph, historyNeeded) : historyNeeded(k.chain)) + historyNeeded(t.chain ?? []))),
   );
 
 /** Whether a comp has an effect that carries on from its own last output (Feedback, Datamosh bleed): then its frames render in order on one worker. */
-export const compCarries = (c: Comp) => carriesState(c.finalChain) || c.tracks.some((t) => t.clips.some((k) => carriesState(k.chain)));
+export const compCarries = (c: Comp) => carriesState(c.finalChain) || c.tracks.some((t) => carriesState(t.chain ?? []) || t.clips.some((k) => carriesState(k.chain)));
 
 /** Preview long side: video-length comps preview at the preview size (a cap, so the export size never slows playback); stills at full size. */
 export const previewLong = (comp: Comp) => {

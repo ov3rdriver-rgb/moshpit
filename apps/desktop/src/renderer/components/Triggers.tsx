@@ -31,6 +31,7 @@ export function TriggersPanel() {
   const clips = comp.tracks.flatMap((t) => t.clips.map((k, i) => ({ id: k.id, name: `${t.name} · clip ${i + 1}`, chain: clipChains(k).flat() })));
   const effects = [
     ...clips.flatMap((k) => k.chain.map((f) => ({ id: f.id, name: `${k.name} · ${EFFECTS[f.type]?.label ?? f.type}` }))),
+    ...comp.tracks.flatMap((t) => (t.chain ?? []).map((f) => ({ id: f.id, name: `${t.name} insert · ${EFFECTS[f.type]?.label ?? f.type}` }))),
     ...[...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])].map((f) => ({ id: f.id, name: `Final · ${EFFECTS[f.type]?.label ?? f.type}` })),
   ];
   return (

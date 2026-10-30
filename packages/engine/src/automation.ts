@@ -218,7 +218,8 @@ export function applyAutomation(
       for (const n of c.graph?.nodes ?? []) if (n.kind === 'mix' && n.baseAnim) lfoSet({ base: n.id, param: '' }, n.baseAnim, null, time, `base:${n.id}`);
       for (const fx of clipChains(c).flat()) if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, time, fx.seedKey ?? fx.id);
     }
-  for (const fx of [...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])])
+  // Track inserts and the final chain run on comp time.
+  for (const fx of [...comp.tracks.flatMap((t) => t.chain ?? []), ...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])])
     if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, { local: frame, length: comp.frames, fps: comp.fps, frame, tempo }, fx.seedKey ?? fx.id);
 
   const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset'].includes(f.seedMode.kind));

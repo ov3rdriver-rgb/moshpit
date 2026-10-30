@@ -200,6 +200,14 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
+        {/* The insert button sits by the name: the controls row is full, and spilling over the lane would catch clicks meant for it. */}
+        <button
+          type="button" className={'tb fxb' + (track.chain?.some((f) => f.on) ? ' on' : '')} data-insert={track.id}
+          title={`Track insert: effects every clip on this track passes through (${track.chain?.length ?? 0}). Click to edit it on the Clip tab`}
+          onClick={() => store.setState({ trackId: track.id, trackSel: [track.id], clipId: null, selected: [], audioClipId: null, autoClipId: null, tab: 'clip' })}
+        >
+          fx{track.chain?.length ? track.chain.length : ''}
+        </button>
         </div>
         <RowGrip id={track.id} />
         <div className="tctl">

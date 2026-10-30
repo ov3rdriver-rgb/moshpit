@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, applyRecipe, asStack, compDependsOn, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
+  applyAutomation, applyRecipe, asStack, compDependsOn, compEffects, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
   type Clip, type Comp, type Frame, type Graph, type Pattern, type MediaItem, type SourceProvider, type Timeline, type Track,
 } from '../src';
 
@@ -251,6 +251,43 @@ describe('node graphs', () => {
     expect(g2.nodes.find((x) => x.kind === 'stack')!.chain![0].params.rx).toBe(120);
     expect(g2.nodes.find((x) => x.kind === 'mix')!.base!.count).toBeGreaterThan(1);
     expect(framesNeeded(timeline([c]), 'c', 10).map((v) => v.index).sort((a, b) => a - b)).toEqual([7, 8, 9, 10]);
+  });
+});
+
+describe('fit on media clips', () => {
+  test('a media clip honours its fit params (position, scale) like a mosh clip', async () => {
+    const mk = (base: Partial<Clip['base']>): Timeline =>
+      timeline([comp('c', [track('t', [{ ...clip('k', 0, 10, [{ media: 'a' }], []), kind: 'media', base: { ...still.clip.base, ...base } }])])]);
+    const plain = await render(mk({}), 'c', 0);
+    const small = await render(mk({ scale: 0.5 }), 'c', 0);
+    const moved = await render(mk({ px: 0.4 }), 'c', 0);
+    expect(diff(plain, small)).toBeGreaterThan(1);
+    expect(diff(plain, moved)).toBeGreaterThan(1);
+    // Scaled to half, the corners are empty.
+    expect(small.data[3]).toBe(0);
+    expect(plain.data[3]).toBe(255);
+  });
+});
+
+describe('track inserts', () => {
+  test('a track chain runs on every clip of the track, before the blend; a temporal one reads earlier frames', async () => {
+    const k1 = clip('k1', 0, 10, [{ media: 'a' }], []), k2 = clip('k2', 10, 10, [{ media: 'b' }], []);
+    const plain = timeline([comp('c', [track('t', [k1, k2])])]);
+    const crushed = timeline([comp('c', [track('t', [k1, k2], { chain: [makeInstance('crush', { block: 24, levels: 4 })] })])]);
+    const a0 = await render(plain, 'c', 2), b0 = await render(crushed, 'c', 2);
+    const a1 = await render(plain, 'c', 12), b1 = await render(crushed, 'c', 12);
+    expect(diff(a0, b0)).toBeGreaterThan(1);
+    expect(diff(a1, b1)).toBeGreaterThan(1);
+    expect(mean(b1)).toBeGreaterThan(0);
+    // An insert's history: Stutter at frame 5 reads the track's frames before it without throwing, and differs from plain.
+    const stutter = timeline([comp('c', [track('t', [k1, k2], { chain: [makeInstance('feedback', { amount: 0.8 })] })])]);
+    const s5 = await render(stutter, 'c', 5);
+    expect(diff(s5, await render(plain, 'c', 5))).toBeGreaterThan(0.5);
+    // The insert's effects are the comp's effects (automation and triggers find them).
+    expect(compEffects(stutter.comps[0]).some((f) => f.type === 'feedback')).toBe(true);
+    // Frames needed: the insert's history asks for earlier video frames too.
+    const v = timeline([comp('c', [track('t', [clip('kv', 0, 20, [{ media: 'v' }], [])], { chain: [makeInstance('feedback', {})] })])]);
+    expect(framesNeeded(v, 'c', 6).length).toBeGreaterThan(1);
   });
 });
 

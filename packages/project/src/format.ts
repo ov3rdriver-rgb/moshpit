@@ -139,6 +139,7 @@ export function fromFile(text: string, abs: (rel: string) => string): Project {
       ...(c.finalGraph ? { finalGraph: cleanGraph(c.finalGraph) } : {}),
       tracks: c.tracks.map((t) => ({
         ...t,
+        ...(t.chain?.length ? { chain: cleanChain(t.chain) } : {}),
         clips: t.clips.map((k) => ({ ...k, base: resolveParams(BASE_PARAMS, k.base), chain: cleanChain(k.chain), ...(k.graph ? { graph: cleanGraph(k.graph) } : {}) })),
       })),
     })),

@@ -751,9 +751,9 @@ def({
 });
 def({
   name: 'effect.add',
-  description: 'Add an effect to a clip chain or a comp final chain ("final:<compId>"). Returns the instance id.',
+  description: 'Add an effect to a clip chain, a track insert ("track:<trackId>": every clip on the track passes through it) or a comp final chain ("final:<compId>"). Returns the instance id.',
   args: {
-    target: str('Clip id, or final:<compId>'), type: { type: 'enum', description: 'Effect type', options: Object.keys(EFFECTS) },
+    target: str('Clip id, track:<trackId>, or final:<compId>'), type: { type: 'enum', description: 'Effect type', options: Object.keys(EFFECTS) },
     index: int('Position (default: end)', true, 0), params: json('Initial params', 'Record<string, value>', true),
   },
   apply(p, a) {

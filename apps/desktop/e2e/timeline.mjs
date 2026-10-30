@@ -219,6 +219,22 @@ try {
   const n = execFileSync(join(ffdir, 'ffprobe' + exe), ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(dir, mp4)]).toString().trim();
   assert.equal(Number(n), 15);
 
+  // Track insert: the header's fx button opens the track's chain on the Clip tab; an effect added there runs on
+  // every clip of the track (the render changes) and the button counts it.
+  {
+    const tr = await state(page, (s) => s.project.comps[0].tracks.find((t) => t.clips.length).id);
+    await page.click(`[data-insert="${tr}"]`);
+    await page.waitForSelector(`.insert[data-track="${tr}"]`);
+    const run = (name, args) => page.evaluate(([n, a]) => window.__moshpitRun(n, a), [name, args]);
+    const fx = await run('effect.add', { target: `track:${tr}`, type: 'crush', params: { block: 24 } });
+    await rendered(page);
+    assert.equal(await page.evaluate((id) => window.__moshpitState().project.comps[0].tracks.find((t) => t.id === id).chain.length, tr), 1, 'the insert holds the effect');
+    assert.match(await page.locator(`[data-insert="${tr}"]`).textContent(), /fx1/);
+    assert.equal(await page.locator(`.insert[data-track="${tr}"] .fx[data-fx="crush"]`).count(), 1, 'the rack shows it');
+    await run('effect.remove', { effect: fx });
+    await page.evaluate(() => window.__moshpitSet({ trackSel: [], trackId: null }));
+  }
+
   // Groups: select two track headers (click, Shift-click), Ctrl+G groups them behind one clip in a new comp;
   // effects go on that clip; double-click opens the group, the back button returns; Ungroup restores the tracks.
   {

@@ -325,6 +325,14 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Fit on media clips (2026-10-30)
+
+- **Fix:** a dragged-in picture or video (a media clip) ignored its Fit: media clips rendered with a fixed "show the one source" base. The clip's fit params are now merged in (`baseOf`), so position, scale, rotation and contain work on every clip. Engine test added.
+
+## Track inserts (2026-10-30)
+
+The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): every picture track has an **insert**, a chain every clip on the track passes through after its own chain and before the track's blend, like a DAW channel's effects. The **fx** button on a track header opens it on the Clip tab (it also shows under the selected clip's own chain, as "Track insert: name"); it takes effects, drag-reorder, seed modes, LFOs, automation and triggers like any chain, and its temporal effects (Feedback, Stutter, Slit-scan…) read the track's earlier frames. Command target `track:<trackId>` for `effect.add`. Files: `track.chain`, absent when empty, so old files are untouched. A shared insert is a group (Ctrl+G); sends and returns come next.
+
 ## BPM and key on right-click (2026-10-30)
 
 - **Key detection** joins the audio analysis: a chroma over the whole file, matched against Krumhansl-Kessler major and minor profiles (`estimateKey`); `analysis.key` is the name ("F minor"), root, mode and a confidence (how far the best key stands above the runner-up). Old cached analyses are remade on first use.

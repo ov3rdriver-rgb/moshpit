@@ -286,7 +286,7 @@ async function compute(env: GraphEnv, id: string, f: number, cut?: number): Prom
 export function compEffects(c: Comp): EffectInstance[] {
   return [
     ...c.finalChain, ...(c.finalGraph ? graphChains(c.finalGraph).flat() : []),
-    ...c.tracks.flatMap((t) => t.clips.flatMap((k) => clipChains(k).flat())),
+    ...c.tracks.flatMap((t) => [...(t.chain ?? []), ...t.clips.flatMap((k) => clipChains(k).flat())]),
   ];
 }
 

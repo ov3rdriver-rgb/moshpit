@@ -326,6 +326,7 @@ export const currentNode = (s: AppState): GraphNode | undefined => currentGraph(
 /** A chain by rack target: "final:<comp>", "node:<stack node>" (an extra stack), or a clip id. */
 export const chainFor = (s: AppState, target: string): EffectInstance[] => {
   if (target.startsWith('final:')) return currentComp(s).finalChain;
+  if (target.startsWith('track:')) return visibleTracks(s).find((r) => r.track.id === target.slice(6))?.track.chain ?? EMPTY;
   if (target.startsWith('node:')) return currentGraph(s)?.nodes.find((n) => n.id === target.slice(5))?.chain ?? EMPTY;
   return visibleClips(s).find((k) => k.id === target)?.chain ?? EMPTY;
 };

@@ -2,7 +2,7 @@
 
 Thanks for testing! Moshpit is a glitch-art tool for posters, album art, music visuals and live sets. It moshes pictures and video together through a stack of effects, and it can lock everything to music.
 
-This is an early build (0.2.0-beta.15). Things will break, and that's the point: every crash, confusion or "why can't Iâ€¦" you send makes it better.
+This is an early build (0.2.0-beta.15). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
 
 ## Install (Windows 10/11, 64-bit)
 
@@ -12,39 +12,40 @@ This is an early build (0.2.0-beta.15). Things will break, and that's the point:
 
 If you'd rather not install anything, use `Moshpit-0.2.0-beta.15-win-x64-portable.exe` instead. It runs straight from wherever you put it, and it starts a little slower.
 
-To remove it, go to Windows Settings â†’ Apps â†’ Moshpit â†’ Uninstall.
+To remove it, go to Windows Settings → Apps → Moshpit → Uninstall.
 
 ## First launch
 
-Moshpit opens empty: drop a few pictures or a video anywhere on the window (or make a **Solid**, **Gradient** or **Text** from the Media tab), and it offers a **3-minute walkthrough**. Take it if you like; you can bring it back any time from **Help â†’ Walkthrough**. **Help â†’ Quick Guide** (F1) is a one-page cheat sheet. Point at any control, and the **Info** box in the bottom left says what it does.
+Moshpit opens empty: drop a few pictures or a video anywhere on the window (or make a **Solid**, **Gradient** or **Text** from the Media tab), and it offers a **3-minute walkthrough**. Take it if you like; you can bring it back any time from **Help → Walkthrough**. **Help → Quick Guide** (F1) is a one-page cheat sheet. Point at any control, and the **Info** box in the bottom left says what it does.
 
 ## What to try
 
-Do as much or as little as you like. The âœ± items are the ones most worth your time.
+Do as much or as little as you like. The ✱ items are the ones most worth your time.
 
 **Stills**
-- âœ± Drop a few of your own images on the window. Try the **recipes** (top bar), press **R** to reseed, and click **Variations** to see six takes at once.
-- Add effects from **+ Add effectâ€¦** at the bottom of the chain and push the sliders hard.
-- **Fit** (Clip tab) places the picture: contain, scale, rotate, and **Handles** to drag it around in the monitor. Media tab â†’ **New** makes a solid, gradient or text layer.
-- âœ± **Export** a PNG at 4K or 8K. Does it look like the preview?
+- ✱ Drop a few of your own images on the window. Try the **recipes** (top bar), press **R** to reseed, and click **Variations** to see six takes at once.
+- Add effects from **+ Add effect…** at the bottom of the chain and push the sliders hard.
+- **Fit** (Clip tab) places the picture: contain, scale, rotate, and **Handles** to drag it around in the monitor. Media tab → **New** makes a solid, gradient or text layer.
+- The **fx** button on a track header is the track's insert: effects there run on every clip of the track, like a DAW channel.
+- ✱ **Export** a PNG at 4K or 8K. Does it look like the preview?
 
 **Moving pictures**
-- âœ± Click a slider's **âˆ¿** button to animate it, then press **Space**. A still becomes a 4-second loop.
+- ✱ Click a slider's **∿** button to animate it, then press **Space**. A still becomes a 4-second loop.
 - Try the recipes *Moving datamosh*, *Kaleido tunnel* and *Slit-scan drift*.
 - Drop in a video. Scrub, play, and drag clips around the timeline. **B** is the blade (cut) tool, **A** is select. Dragging a video's picture now moves its sound with it; **Ctrl+L** unlinks them.
-- Right-click a video clip â†’ **Codec mosh** for a real broken-codec datamosh.
+- Right-click a video clip → **Codec mosh** for a real broken-codec datamosh.
 - Export an MP4.
 
 **Music** (the heart of it)
-- âœ± Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo (right-click the song for its BPM and key). Drag a clip's top corners to fade it in or out.
-- âœ± Right-click a slider â†’ **Automate with a curve**. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve.
-- Right-click a slider â†’ **Automate from audio**, so the slider follows the kick or the bass.
+- ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo (right-click the song for its BPM and key). Drag a clip's top corners to fade it in or out.
+- ✱ Right-click a slider → **Automate with a curve**. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve.
+- Right-click a slider → **Automate from audio**, so the slider follows the kick or the bass.
 - In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.
 - Export an MP4 with the soundtrack.
 
 **Live** (if you do live visuals)
-- Comp tab â†’ **Perform**: open the output on a second screen, add a webcam, listen to a mic. Keys 1â€“6 switch recipes.
-- Right-click a slider â†’ **Learn MIDI / OSC**, then twist a knob on your controller.
+- Comp tab → **Perform**: open the output on a second screen, add a webcam, listen to a mic. Keys 1–6 switch recipes.
+- Right-click a slider → **Learn MIDI / OSC**, then twist a knob on your controller.
 - If you use Resolume, TouchDesigner or OBS with Spout, Moshpit can send its picture to them as "Moshpit".
 
 ## What we'd love to hear
@@ -57,7 +58,7 @@ Do as much or as little as you like. The âœ± items are the ones most worth yo
 
 ## Reporting a bug
 
-**Help â†’ Report a Bugâ€¦** saves a folder in *Documents\Moshpit bug reports* containing a screenshot, the current frame, the project and recent errors, then opens it. Zip that folder and send it with a sentence or two about what you were doing. If the app froze and you had to close it, just tell us what happened.
+**Help → Report a Bug…** saves a folder in *Documents\Moshpit bug reports* containing a screenshot, the current frame, the project and recent errors, then opens it. Zip that folder and send it with a sentence or two about what you were doing. If the app froze and you had to close it, just tell us what happened.
 
 ## Known limits in this build
 
@@ -66,6 +67,6 @@ Do as much or as little as you like. The âœ± items are the ones most worth yo
 - Unsaved work is snapshotted every 30 seconds; if the app closes without saving, the next launch offers it back. Still save often.
 - Playback speed depends on the effects and the preview size. Each effect in the chain shows how many milliseconds it took in the last frame; anything over about 25 ms on its own can't keep up with 30 fps, so turn it off while you edit or drop the **preview** size (transport bar) to 540p or 360p. The preview size never changes the export, which is rendered at the full size you set.
 - Feedback and Datamosh bleed build on the previous frame, so they play smoothly in order but look different when you scrub to a frame cold (shorter trails) than when you play through to it; exports play through, so they match playback. Effects that read earlier frames (Slit-scan, Stutter, Feedback, bleed) are cheapest early in the chain: everything before them is what the history costs. The pixel-heavy CPU ones (Pixel sort, Mosaic, Cut-out, JPEG) are the slow ones now.
-- Scrubbing a freshly imported long video is slow until its half-size proxy is made ("making proxyâ€¦" in the transport bar). After that it's instant.
+- Scrubbing a freshly imported long video is slow until its half-size proxy is made ("making proxy…" in the transport bar). After that it's instant.
 - Projects you save (`.mosh`) will keep opening in future builds.
 - Face effects and the AI cut-out work best on clear, front-facing faces.

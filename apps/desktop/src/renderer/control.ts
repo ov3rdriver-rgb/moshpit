@@ -1,6 +1,6 @@
 // The control API's methods (main/control.ts carries them over WebSocket JSON-RPC). Everything that changes the
 // project goes through the command layer, so it's validated and undoable like an edit in the UI.
-import { EFFECTS, RECIPES } from '@moshpit/engine';
+import { compEffects, EFFECTS, RECIPES } from '@moshpit/engine';
 import { COMMANDS } from '@moshpit/project';
 import { errMsg, finalFrames, loadProject, MAX_EXPORT, render, reseed, saveProject, targetClip } from './controller';
 import { pause, play, seek } from './player';
@@ -50,7 +50,7 @@ const METHODS: Record<string, (p: Params) => unknown> = {
     // A manual hit: reseed the comp, or toggle an effect.
     if (p.action === 'reseed' || !p.action) return reseed();
     if (p.action === 'toggle') {
-      const fx = currentComp(store.getState()).tracks.flatMap((t) => t.clips.flatMap((k) => k.chain)).concat(currentComp(store.getState()).finalChain).find((f) => f.id === p.effect);
+      const fx = compEffects(currentComp(store.getState())).find((f) => f.id === p.effect);
       if (!fx) throw new Error(`No effect ${p.effect} in this comp.`);
       return actions.run('effect.set', { effect: fx.id, on: !fx.on });
     }

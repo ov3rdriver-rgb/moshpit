@@ -84,7 +84,7 @@ export function locateNode(p: Project, nodeId: string) {
 /** Every effect chain in a comp (final chain, clip chains and graph stacks), as the arrays themselves. */
 function chainsOf(c: Comp): EffectInstance[][] {
   const stacks = (g?: Graph) => (g?.nodes ?? []).filter((n) => n.kind === 'stack').map((n) => (n.chain ??= []));
-  return [c.finalChain, ...stacks(c.finalGraph), ...c.tracks.flatMap((t) => t.clips.flatMap((k) => [k.chain, ...stacks(k.graph)]))];
+  return [c.finalChain, ...stacks(c.finalGraph), ...c.tracks.flatMap((t) => [(t.chain ??= []), ...t.clips.flatMap((k) => [k.chain, ...stacks(k.graph)])])];
 }
 
 /** The chain an effect instance lives in: a clip's chain, a comp's final chain, or a graph's stack. */
@@ -97,9 +97,10 @@ export function locateEffect(p: Project, fxId: string) {
   throw new Error(`No effect ${fxId}.`);
 }
 
-/** A chain target: a clip id, or `final:<compId>` for a comp's final chain. */
+/** A chain target: a clip id, `track:<trackId>` for a track's insert, or `final:<compId>` for a comp's final chain. */
 export function chainOf(p: Project, target: string) {
   if (target.startsWith('final:')) return comp(p, target.slice(6)).finalChain;
+  if (target.startsWith('track:')) return (locateTrack(p, target.slice(6)).track.chain ??= []);
   if (target.startsWith('node:')) {
     const { node, clip, comp: c } = locateNode(p, target.slice(5));
     if (node.kind !== 'stack') throw new Error('Effects go in a Stack node.');

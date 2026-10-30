@@ -1,6 +1,6 @@
 // Timeline evaluation: which clips are live at a frame, what source frames they need, and the composite.
 import { applyAutomation, type AutoTrack, type FeatureSampler, type Pattern } from './automation';
-import { BASE_PARAMS, type BaseParams } from './basemix';
+import { BASE_PARAMS, FIT_KEYS, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
 import { RESAMPLE_DEPTH, type Trigger } from './triggers';
 import { graphHistory, runGraph, sourcesOf, type Graph, type GraphEnv, type NodeSource } from './graph';
@@ -113,7 +113,15 @@ export interface Track {
   /** A locked track can't be edited (it still renders). */
   locked?: boolean;
   clips: Clip[];
+  /**
+   * The track's insert: a chain every clip on the track passes through, after the clip's own chain and before
+   * the track's blend (a DAW's channel effects). Absent in older files (none).
+   */
+  chain?: EffectInstance[];
 }
+
+/** A track's insert chain (an empty one when it has none). */
+export const trackChain = (t: Track): EffectInstance[] => t.chain ?? [];
 
 /** A piece of audio on an audio track: `media` from `in` seconds, at `gain`, for `length` comp frames. */
 export interface AudioClip {
@@ -277,8 +285,9 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
   for (const tr of liveTracks(v.comp)) {
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
-    // Temporal effects re-render the clip's earlier frames, so their video frames are needed too.
-    const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain));
+    // Temporal effects (the clip's, and the track insert's) re-render the clip's earlier frames, so their video
+    // frames are needed too.
+    const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, (clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain)) + historyNeeded(trackChain(tr)));
     const sources = sourcesOf(clip);
     for (let local = v.frame - clip.start - back; local <= v.frame - clip.start; local++)
     for (const s of sources) {
@@ -346,6 +355,8 @@ export function framesNeeded(t: Timeline, compId: string, frame: number, longSid
 
 /** A media clip's "base mix": its single source, fitted. */
 const MEDIA_BASE = resolveParams(BASE_PARAMS, { mode: 'single', a: 0 });
+/** A clip's base for rendering: a media clip shows its one source, placed by its own fit params. */
+const baseOf = (k: Clip): BaseParams => (k.kind === 'media' ? { ...MEDIA_BASE, ...Object.fromEntries(FIT_KEYS.map((f) => [f, resolveParams(BASE_PARAMS, k.base)[f]])) } : k.base);
 
 /** Draw a layer over the composite with its track's blend and opacity. */
 function composite(acc: Frame | null, layer: Frame, track: Track, W: number, H: number, raster: Raster): Frame {
@@ -468,7 +479,7 @@ export async function renderComp(
             if (r === null || (r && !r.frame)) return null;
             if (r) sources.push({ frame: r.frame!, key: r.key });
           }
-          return { sources, base: k.kind === 'media' ? MEDIA_BASE : k.base, chain: k.chain };
+          return { sources, base: baseOf(k), chain: k.chain };
         },
       };
       return runGraph(env, f);
@@ -507,7 +518,7 @@ export async function renderComp(
     const chain = cut === undefined ? clip.chain : clip.chain.slice(0, cut);
     const still: Still = {
       version: 1, seed: c.seed, longSide: Math.max(W, H), aspect: `${W}:${H}`, background: c.background,
-      clip: { base: clip.kind === 'media' ? MEDIA_BASE : clip.base, chain },
+      clip: { base: baseOf(clip), chain },
     };
     const history: ChainHistory = (i, n) => {
       const key = `${depth}:${clipId}:${f - n}:${i}`;
@@ -560,12 +571,31 @@ export async function renderComp(
     return r.frame;
   };
 
+  /**
+   * A track's picture at comp frame `f`: its live clip's image through the track's insert chain (cut at step
+   * `cut` for a temporal step's history). Null when no clip is live there.
+   */
+  const trackImage = async (trackId: string, f: number, cut: number | undefined, below: Frame | null): Promise<Frame | null> => {
+    const c = f === frame ? comp : at(f), track = c.tracks.find((x) => x.id === trackId);
+    const clip = track && f >= 0 ? clipAt(track, f) : undefined;
+    if (!track || !clip) return null;
+    const img = await clipImage(clip.id, f, undefined, below);
+    const full = trackChain(track), chain = cut === undefined ? full : full.slice(0, cut);
+    if (!img || !chain.some((fx) => fx.on)) return img;
+    // The insert sees the clip's picture as its one source; its seed modes and LFOs run on comp time.
+    const history: ChainHistory = (i, n) => {
+      const key = `${depth}:track:${trackId}:${f - n}:${i}`;
+      if (!memo.has(key)) memo.set(key, trackImage(trackId, f - n, i, below));
+      return memo.get(key)!;
+    };
+    return runChain(img, chain, c.seed, f, fitSources([img], W, H, raster), raster, f === frame && cut === undefined ? notes : {}, history);
+  };
+
   // The running composite, bottom-up. Null while nothing has been drawn (transparent).
   let acc: Frame | null = null;
   for (const track of liveTracks(comp).reverse()) {
-    const clip = clipAt(track, frame);
-    if (!clip || depth > 8) continue;
-    const img = await clipImage(clip.id, frame, undefined, acc);
+    if (depth > 8) continue;
+    const img = await trackImage(track.id, frame, undefined, acc);
     const tc = trace.times ? now() : 0;
     if (img) acc = composite(acc, img, track, W, H, raster);
     if (trace.times) trace.times['_blend'] = (trace.times['_blend'] ?? 0) + now() - tc;

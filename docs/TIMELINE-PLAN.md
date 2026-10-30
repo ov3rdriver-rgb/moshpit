@@ -91,6 +91,10 @@ Track header → Freeze renders the track to a proxy video (the comp's size, Pro
 - Timeline **view options**: filmstrips on/off, waveforms on/off, automation lanes all open/closed, track heights preset.
 - A **source monitor** with In/Out in the bin preview for 3-point edits is Resolve's best editing tool, and the one that needs the most UI; it waits.
 
+## 5b. Progress
+
+- 2026-10-30: **Inserts, phase 1.** Each track has its own insert chain (`track.chain`, the fx button on the header, `track:<id>` as a chain target); temporal effects in it read the track's earlier frames. A shared insert is a group. Still to do in this step: sends/returns (a return insert that receives weighted copies of tracks and composites as a layer), the mixer view, and stage-caching the insert's output.
+
 ## 6. Suggested order
 
 Each step is a milestone with tests, in the usual way. Early steps are cheap and change how the timeline feels; later ones add machinery.

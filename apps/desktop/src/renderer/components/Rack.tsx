@@ -11,7 +11,7 @@ import { AutoClipPanel, ModList } from './AutoPanel';
 import { MediaBin } from './MediaBin';
 import { breakApartSelected } from './Timeline';
 import { isAvailable, thumbUrl } from '../media';
-import { actions, chainFor, currentClip, currentComp, currentGraph, currentNode, store, useApp, type ResampleMode } from '../store';
+import { actions, chainFor, currentClip, currentComp, currentGraph, currentNode, store, useApp, visibleTracks, type ResampleMode } from '../store';
 import { ParamList } from './Params';
 
 function Sources() {
@@ -22,7 +22,7 @@ function Sources() {
   const mode = useApp((s) => s.resampleMode);
   const strips = useApp((s) => s.strips);
   const [over, setOver] = useState(false);
-  if (!clip) return <p className="hint panel">Select a clip on the timeline to edit it, or drag media in from the bin.</p>;
+  if (!clip) return <p className="hint panel">Select a clip on the timeline to edit it, or drag media in from the bin. A selected track shows its insert below.</p>;
   const { media, comps } = project;
   const mosh = clip.kind === 'mosh';
   const sources = clip.sources;
@@ -154,6 +154,25 @@ function Sources() {
       </div>
       {samples && <div className="tag">Showing generated sample images. Your first upload replaces them.</div>}
     </section>
+  );
+}
+
+/**
+ * The track insert: a chain every clip on the track passes through, after its own chain and before the blend
+ * (a DAW's channel effects). Shown for the selected clip's track, or for the selected track when no clip is.
+ */
+function TrackInsert() {
+  // Selectors return the stable track object (visibleTracks makes fresh row objects each call).
+  const track = useApp((s) => {
+    const rows = visibleTracks(s);
+    if (s.clipId) return rows.find((r) => r.track.clips.some((k) => k.id === s.clipId))?.track ?? null;
+    return rows.find((r) => r.track.id === s.trackId)?.track ?? null;
+  });
+  if (!track) return null;
+  return (
+    <div className="insert" data-track={track.id}>
+      <Chain title={`Track insert: ${track.name}`} aux="every clip on the track, before the blend" target={`track:${track.id}`} />
+    </div>
   );
 }
 
@@ -577,6 +596,7 @@ export function Rack() {
           <BaseMix />
           {clip && <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} />}
           {clip?.graph && <GraphExtras owner={clip.id} />}
+          <TrackInsert />
         </>
       )}
       {tab === 'comp' && (

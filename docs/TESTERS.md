@@ -2,15 +2,15 @@
 
 Thanks for testing! Moshpit is a glitch-art tool for posters, album art, music visuals and live sets. It moshes pictures and video together through a stack of effects, and it can lock everything to music.
 
-This is an early build (0.2.0-beta.16). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
+This is an early build (0.2.0-beta.17). Things will break, and that's the point: every crash, confusion or "why can't I…" you send makes it better.
 
 ## Install (Windows 10/11, 64-bit)
 
-1. Run `Moshpit-0.2.0-beta.16-win-x64.exe`.
+1. Run `Moshpit-0.2.0-beta.17-win-x64.exe`.
 2. Windows will probably say **"Windows protected your PC"**. The app isn't code-signed yet, so Windows doesn't recognise the publisher. Click **More info**, then **Run anyway**.
 3. Pick an install folder and finish. Moshpit opens from the Start menu.
 
-If you'd rather not install anything, use `Moshpit-0.2.0-beta.16-win-x64-portable.exe` instead. It runs straight from wherever you put it, and it starts a little slower.
+If you'd rather not install anything, use `Moshpit-0.2.0-beta.17-win-x64-portable.exe` instead. It runs straight from wherever you put it, and it starts a little slower.
 
 To remove it, go to Windows Settings → Apps → Moshpit → Uninstall.
 

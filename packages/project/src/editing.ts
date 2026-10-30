@@ -10,6 +10,7 @@ const def = (d: CommandDef) => {
 const str = (description: string, optional = false): ArgSpec => ({ type: 'string', description, optional });
 const int = (description: string, optional = false, min?: number): ArgSpec => ({ type: 'integer', description, optional, min });
 const bool = (description: string, optional = false): ArgSpec => ({ type: 'boolean', description, optional });
+const num = (description: string, optional = false, min?: number, max?: number): ArgSpec => ({ type: 'number', description, optional, min, max });
 const json = (description: string, shape: string, optional = false): ArgSpec => ({ type: 'json', description, shape, optional });
 
 /** Throw if a track is locked. */
@@ -106,12 +107,19 @@ def({
 });
 def({
   name: 'clip.set',
-  description: 'Enable or disable a clip (disabled clips don\'t render), or set its label colour.',
-  args: { clip: str('Clip id'), disabled: bool('Disabled', true), color: { type: 'enum', description: 'Label colour (or "none")', options: ['none', ...CLIP_COLORS], optional: true } },
+  description: 'Enable or disable a clip (disabled clips don\'t render), set its label colour, or how it plays its sources: speed, reverse, and what happens past the source\'s end.',
+  args: {
+    clip: str('Clip id'), disabled: bool('Disabled', true), color: { type: 'enum', description: 'Label colour (or "none")', options: ['none', ...CLIP_COLORS], optional: true },
+    speed: num('Playback speed (1 is normal)', true, 0.05, 16), reverse: bool('Play backwards', true),
+    end: { type: 'enum', description: 'Past the source\'s end', options: ['hold', 'loop', 'ping-pong'], optional: true },
+  },
   apply(p, a) {
     const { clip } = locateClip(p, a.clip as string);
     if (a.disabled !== undefined) clip.disabled = (a.disabled as boolean) || undefined;
     if (a.color !== undefined) clip.color = a.color === 'none' ? undefined : (a.color as string);
+    if (a.speed !== undefined) { if (a.speed === 1) delete clip.speed; else clip.speed = a.speed as number; }
+    if (a.reverse !== undefined) { if (a.reverse) clip.reverse = true; else delete clip.reverse; }
+    if (a.end !== undefined) { if (a.end === 'hold') delete clip.end; else clip.end = a.end as Clip['end']; }
   },
 });
 def({

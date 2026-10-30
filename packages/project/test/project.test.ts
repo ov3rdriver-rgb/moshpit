@@ -300,6 +300,16 @@ describe('automation', () => {
     return { p: r.p, track: r.results[0] as string, fx };
   };
 
+  it('clip.set: speed, reverse and end behaviour, with defaults left out of the file', () => {
+    const { p: p0 } = setup();
+    const id = firstClip(p0).id;
+    let p = run(p0, ['clip.set', { clip: id, speed: 2, reverse: true, end: 'loop' }]).p;
+    expect(firstClip(p)).toMatchObject({ speed: 2, reverse: true, end: 'loop' });
+    p = run(p, ['clip.set', { clip: id, speed: 1, reverse: false, end: 'hold' }]).p;
+    expect('speed' in firstClip(p) || 'reverse' in firstClip(p) || 'end' in firstClip(p)).toBe(false);
+    expect(() => runCommand(p, 'clip.set', { clip: id, speed: 0 })).toThrow();
+  });
+
   it('clip envelopes: automation of a clip\'s own effect moves, splits, copies and goes with the clip; trims leave it', () => {
     const { p: p0, track, fx } = setup();
     const clipId = firstClip(p0).id;

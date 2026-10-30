@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Clip regions: speed, reverse, loop, Consolidate (2026-10-30)
+
+Step 4 of the timeline plan. Every clip has a **Time** panel (Clip tab): **Speed** (0.25× to 16×, frame-exact: slowed clips stutter, no blending; the clip's own length doesn't change), **Reverse**, and **At the end**: hold the last frame (as before), **loop**, or **ping-pong**. They apply to video and nested-comp sources; the clip's chain, seeds and envelopes stay on clip time. `clip.set` takes `speed`, `reverse`, `end`; defaults are left out of the file. **Consolidate (Ctrl/Cmd+J)**: renders the selected clip's span (the loop, if set) to a new video and makes it the clip's only source, Ableton's Ctrl+J; it is Resample range with the selection as its range. Engine: `sourceLocal` maps clip frames to source frames for both the render and the pre-decode walk. Linked audio is not retimed yet (BACKLOG).
+
 ## Track: the easy tracker (2026-10-30)
 
 A **Track** effect that needs one click to set up. **Follow** a face (the nearest to the anchor; BlazeFace when the models are there, the classic skin finder when not), a **colour** (Pick from image), or the **brightest** or **darkest** patch. **Then**: *hold still* (shifts the frame so the thing stays at the anchor: a one-effect stabiliser), *centre*, *zoom in* (punch in on it), *mark* (a target), or *nothing*. **Pin a source to it**: in a mosh clip, any source (a text generator, a sticker PNG) rides on the tracked point at a size and offset you set. The anchor is set with **Pick point** → click the monitor (a new `pick` flag on number params, usable by any effect). Stateless per frame, so it scrubs, exports and renders in parallel with no drift; the card reports where it found the thing. Unit tests in `track.test.ts`; the smoke test covers the picker.

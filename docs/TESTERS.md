@@ -35,6 +35,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - Try the recipes *Moving datamosh*, *Kaleido tunnel* and *Slit-scan drift*.
 - The strip above the ruler is an overview of the whole comp: drag its window to scroll. Set a loop and click **Section** to name that stretch (intro, drop…); click the band later to loop it. Ctrl-drag a clip to copy it.
 - Drop in a video. Scrub, play, and drag clips around the timeline. **B** is the blade (cut) tool, **A** is select. Dragging a video's picture now moves its sound with it; **Ctrl+L** unlinks them.
+- Clip tab → **Time**: slow a clip down (it stutters, on purpose), reverse it, or make it loop or ping-pong past its end. **Ctrl+J** bakes the selected clip into a new video source.
 - Right-click a video clip → **Codec mosh** for a real broken-codec datamosh.
 - Export an MP4.
 

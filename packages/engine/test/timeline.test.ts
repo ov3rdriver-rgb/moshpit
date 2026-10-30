@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, applyRecipe, asStack, compDependsOn, compEffects, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill,
+  applyAutomation, applyRecipe, asStack, compDependsOn, compEffects, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill, sourceLocal, videoFrameIndex,
   type Clip, type Comp, type Frame, type Graph, type Pattern, type MediaItem, type SourceProvider, type Timeline, type Track,
 } from '../src';
 
@@ -251,6 +251,29 @@ describe('node graphs', () => {
     expect(g2.nodes.find((x) => x.kind === 'stack')!.chain![0].params.rx).toBe(120);
     expect(g2.nodes.find((x) => x.kind === 'mix')!.base!.count).toBeGreaterThan(1);
     expect(framesNeeded(timeline([c]), 'c', 10).map((v) => v.index).sort((a, b) => a - b)).toEqual([7, 8, 9, 10]);
+  });
+});
+
+describe('clip time: speed, reverse, end behaviour', () => {
+  test('sourceLocal maps clip frames to source frames', () => {
+    // 10 source frames. Hold: stops at 9. Loop: wraps. Ping-pong: 0..9..1..0.
+    expect([0, 5, 9, 12, 30].map((f) => sourceLocal(undefined, f, 10))).toEqual([0, 5, 9, 9, 9]);
+    expect([0, 9, 10, 12, 25].map((f) => sourceLocal({ end: 'loop' }, f, 10))).toEqual([0, 9, 0, 2, 5]);
+    expect([0, 9, 10, 12, 18, 19].map((f) => sourceLocal({ end: 'ping-pong' }, f, 10))).toEqual([0, 9, 8, 6, 0, 1]);
+    // Speed 2 skips, 0.5 repeats (frame-exact); reverse counts down from the end.
+    expect([0, 1, 2, 3].map((f) => sourceLocal({ speed: 2 }, f, 10))).toEqual([0, 2, 4, 6]);
+    expect([0, 1, 2, 3].map((f) => sourceLocal({ speed: 0.5 }, f, 10))).toEqual([0, 1, 1, 2]);
+    expect([0, 1, 9, 12].map((f) => sourceLocal({ reverse: true }, f, 10))).toEqual([9, 8, 0, 0]);
+    expect([0, 1, 9, 12].map((f) => sourceLocal({ reverse: true, end: 'loop' }, f, 10))).toEqual([9, 8, 0, 7]);
+  });
+
+  test('a looping, double-speed video clip asks for the frames it plays', () => {
+    const k = { ...clip('kv', 0, 40, [{ media: 'v' }], []), speed: 2, end: 'loop' as const };
+    const t = timeline([comp('c', [track('t', [k])])]);
+    // VID has 20 frames at the comp's 10 fps: frame 25 of the clip plays source frame (25 × 2) mod 20 = 10.
+    expect(framesNeeded(t, 'c', 25).map((n) => n.index)).toEqual([10]);
+    expect(videoFrameIndex(VID, 0, 25, 10, k)).toBe(10);
+    expect(videoFrameIndex(VID, 0.5, 3, 10, { reverse: true })).toBe(5 + 14 - 3);
   });
 });
 

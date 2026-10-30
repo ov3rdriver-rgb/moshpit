@@ -32,7 +32,7 @@ export function Transport() {
         <button type="button" className="btn mini" onClick={() => setLoop('in')} title="Loop start at playhead (I)">In</button>
         <button type="button" className="btn mini" onClick={() => setLoop('out')} title="Loop end at playhead (O)">Out</button>
         {loop && <button type="button" className="btn mini" title="Remove the loop region (play and export the whole comp)" onClick={() => setLoop('clear')}>Clear loop</button>}
-        <button type="button" className="btn mini" id="resampleRange" onClick={resampleRange} title="Render the loop (or comp) into a new video source">Resample range</button>
+        <button type="button" className="btn mini" id="resampleRange" onClick={() => resampleRange()} title="Render the loop (or comp) into a new video source (Ctrl/Cmd+J consolidates the selected clip)">Resample range</button>
         <label htmlFor="proxy">preview</label>
         <select id="preview" title="Preview size while playing and scrubbing (the export size is separate): smaller is faster" value={preview} onChange={(e) => { store.setState({ preview: +e.target.value }); seek(store.getState().frame); }}>
           {PREVIEWS.map(([px, name]) => <option key={px} value={px}>{name}</option>)}

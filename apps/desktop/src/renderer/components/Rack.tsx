@@ -201,6 +201,43 @@ function Generators() {
   );
 }
 
+/** How the clip plays its sources: speed, direction, and what happens past a source's end. */
+function ClipTime() {
+  const clip = useApp(currentClip);
+  if (!clip || !clip.sources.some((s) => !('below' in s))) return null;
+  const set = (o: Record<string, unknown>, gesture?: string) => tryRun('clip.set', { clip: clip.id, ...o }, gesture);
+  const speed = clip.speed ?? 1;
+  return (
+    <section className="panel cliptime">
+      <div className="ph"><h2>Time</h2><span className="aux">how the sources play</span></div>
+      <div className="params">
+        <div className="prm" title="Playback speed of the sources: below 1 slows (frames repeat, no blending), above 1 skips. The clip's own length doesn't change">
+          <label htmlFor={`speed-${clip.id}`}>Speed</label>
+          <input
+            type="range" id={`speed-${clip.id}`} min={-2} max={4} step={0.05} value={Math.log2(speed)}
+            onChange={(e) => set({ speed: Math.round(2 ** +e.target.value * 100) / 100 }, `speed:${clip.id}`)}
+            onPointerUp={() => actions.endGesture()}
+            onDoubleClick={() => set({ speed: 1 })}
+          />
+          <output>{speed.toFixed(2)}×</output>
+        </div>
+        <div className="prm wide" title="Play the sources backwards">
+          <label htmlFor={`rev-${clip.id}`}>Reverse</label>
+          <input type="checkbox" id={`rev-${clip.id}`} checked={!!clip.reverse} onChange={(e) => set({ reverse: e.target.checked })} />
+        </div>
+        <div className="prm wide" title="Past the end of a video or comp source: hold its last frame, start over, or turn around">
+          <label htmlFor={`end-${clip.id}`}>At the end</label>
+          <select id={`end-${clip.id}`} value={clip.end ?? 'hold'} onChange={(e) => set({ end: e.target.value })}>
+            <option value="hold">hold the last frame</option>
+            <option value="loop">loop</option>
+            <option value="ping-pong">ping-pong</option>
+          </select>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** Where the clip's sources land in the frame: every clip has one (media clips too), apart from the mix. */
 function Fit() {
   const clip = useApp(currentClip);
@@ -593,6 +630,7 @@ export function Rack() {
           <Sources />
           <Generators />
           <Fit />
+          <ClipTime />
           <BaseMix />
           {clip && <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} />}
           {clip?.graph && <GraphExtras owner={clip.id} />}

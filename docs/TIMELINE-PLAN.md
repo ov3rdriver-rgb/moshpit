@@ -93,6 +93,7 @@ Track header → Freeze renders the track to a proxy video (the comp's size, Pro
 
 ## 5b. Progress
 
+- 2026-10-30: **Clip regions.** Speed, reverse and end behaviour (hold / loop / ping-pong) on every clip, applied where source frames are picked (`sourceLocal`); Consolidate on Ctrl+J. Left: reseed-each-loop for stills (needs a per-repetition seed index), retimed audio for linked clips, smooth (optical-flow) retime.
 - 2026-10-30: **Navigation.** Overview strip, Follow, Sections (markers with length and colour), Ctrl-drag copy. Left for later from §5.8: auto-select on headers, the audio gain line, the pencil tool, view options.
 - 2026-10-30: **Clip envelopes.** Automation of a clip's own params follows the clip (move, split, duplicate, delete; not trims) through an AFTER hook, by matching a split half or duplicate to its source via the chain's seed keys. Track automation stays absolute. Still to do: modulation bands on lanes, a pencil tool.
 - 2026-10-30: **Automation lanes, view only.** Lanes under each picture track (`TrackLanes`), a "+ setting…" picker from `trackTargets`, unclaimed clips at the bottom, a Lanes / Auto rows toggle. Storage unchanged. Still to do: clip envelopes (automation that moves, trims and splits with its clip), modulation bands on lanes, a pencil tool.

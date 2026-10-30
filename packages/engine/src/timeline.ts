@@ -92,6 +92,12 @@ export interface Clip {
   resampleFrom?: number;
   /** A label colour for the clip, from CLIP_COLORS. */
   color?: string;
+  /** Playback speed of the clip's sources (1 is normal; frame-exact, no blending). */
+  speed?: number;
+  /** Play the sources backwards. */
+  reverse?: boolean;
+  /** Past the end of a source: hold its last frame (default), loop, or ping-pong. */
+  end?: 'hold' | 'loop' | 'ping-pong';
 }
 
 /** Clip label colours (as in Resolve). */
@@ -248,10 +254,38 @@ export function compSize(t: Timeline, comp: Comp, longSide = comp.longSide, dept
   return frameSize(longSide, comp.aspect, first);
 }
 
-/** A video frame index at the comp's rate: the in-point plus the clip-local frame, held at the last frame. */
-export function videoFrameIndex(media: MediaItem, inSeconds: number, local: number, fps: number) {
-  const last = Math.max(0, Math.floor((media.video?.duration ?? 0) * fps) - 1);
-  return Math.min(last, Math.max(0, Math.round(inSeconds * fps) + local));
+/** How a clip plays its source: speed, direction, and what happens past the source's end. */
+export type ClipTime = Pick<Clip, 'speed' | 'reverse' | 'end'>;
+
+/**
+ * The source-local frame a clip-local frame plays, through the clip's speed and direction and its end behaviour,
+ * for a source with `n` frames from the in-point: hold stops at the last frame, loop starts over, ping-pong
+ * turns around. Frame-exact (no blending), so a slowed clip stutters, as a glitch tool should.
+ */
+export function sourceLocal(clip: ClipTime | undefined, local: number, n: number): number {
+  if (n <= 0) return 0;
+  let f = Math.round(local * (clip?.speed ?? 1));
+  if (clip?.reverse) f = n - 1 - f;
+  const end = clip?.end ?? 'hold';
+  if (end === 'loop') return ((f % n) + n) % n;
+  if (end === 'ping-pong') {
+    const p = Math.max(1, 2 * n - 2);
+    f = ((f % p) + p) % p;
+    return f >= n ? p - f : f;
+  }
+  return Math.min(n - 1, Math.max(0, f));
+}
+
+/** A video frame index at the comp's rate: the in-point plus the clip's playing of the rest of the video. */
+export function videoFrameIndex(media: MediaItem, inSeconds: number, local: number, fps: number, clip?: ClipTime) {
+  const total = Math.max(1, Math.floor((media.video?.duration ?? 0) * fps)), from = Math.min(total - 1, Math.max(0, Math.round(inSeconds * fps)));
+  return from + sourceLocal(clip, local, total - from);
+}
+
+/** The frame of a nested comp a clip-local frame plays (the in-point is in frames). */
+export function nestedFrameOf(c: Comp, inFrames: number, local: number, clip?: ClipTime) {
+  const from = Math.min(Math.max(0, c.frames - 1), Math.max(0, inFrames));
+  return from + sourceLocal(clip, local, c.frames - from);
 }
 
 /** A video frame the host must decode before rendering: `width`×`height` covers the clip. */
@@ -300,13 +334,13 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
         const m = findMedia(t, s.media);
         if (!m?.video) continue;
         const [w, h] = coverSize(m.width, m.height, v.W, v.H);
-        const index = videoFrameIndex(m, s.in ?? 0, local, v.comp.fps);
+        const index = videoFrameIndex(m, s.in ?? 0, local, v.comp.fps, clip);
         onVideo({ key: videoKey(m.id, index, w, h), media: m, index, fps: v.comp.fps, width: w, height: h });
       } else {
         const c = findComp(t, s.comp);
         if (!c) continue;
         const [W, H] = nestedSize(t, c, v);
-        walk(t, { comp: c, frame: nestedFrame(c, s.in ?? 0, local), W, H, depth: v.depth + 1, cap: v.cap }, onVideo);
+        walk(t, { comp: c, frame: nestedFrame(c, s.in ?? 0, local, clip), W, H, depth: v.depth + 1, cap: v.cap }, onVideo);
       }
     }
   }
@@ -319,7 +353,7 @@ function nestedSize(t: Timeline, c: Comp, parent: { comp: Comp; W: number; H: nu
 }
 
 /** Nested comps hold their last frame past their end. */
-const nestedFrame = (c: Comp, inFrames: number, local: number) => Math.min(c.frames - 1, Math.max(0, Math.round(inFrames) + local));
+const nestedFrame = (c: Comp, inFrames: number, local: number, clip?: ClipTime) => nestedFrameOf(c, Math.round(inFrames), local, clip);
 
 /** How many frames back a chain's temporal effects can read (automation clips on `frames` may read less). */
 export function historyNeeded(chain: EffectInstance[]) {
@@ -428,7 +462,7 @@ export async function renderComp(
    * A source's raw frame at comp frame `f` (clip-local frame `local`), with a stage-cache key when it has one.
    * undefined: the source is gone (skip it). null: a history frame whose video wasn't decoded (skip the frame).
    */
-  const fetchSource = async (s: NodeSource, c: Comp, local: number, f: number, below: Frame | null): Promise<{ frame: Frame | null; key: string | null } | null | undefined> => {
+  const fetchSource = async (s: NodeSource, c: Comp, local: number, f: number, below: Frame | null, time?: ClipTime): Promise<{ frame: Frame | null; key: string | null } | null | undefined> => {
     if ('composite' in s) return undefined;
     // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
     if ('below' in s) return { frame: below ?? makeFrame(W, H), key: null };
@@ -437,7 +471,7 @@ export async function renderComp(
       if (!m) return undefined;
       if (!m.video) return { frame: await provider.image(m), key: `${provider.cacheTag ?? ''}:${m.hash}` };
       const [w, h] = coverSize(m.width, m.height, W, H);
-      const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps), w, h);
+      const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps, time), w, h);
       const v = provider.video(vk);
       // A history frame the host didn't decode still has its key: its stages may be cached. If they aren't,
       // the frame is skipped (a host playing in order sends one frame back; it is only needed cold).
@@ -448,7 +482,7 @@ export async function renderComp(
     const n = findComp(t, s.comp);
     if (!n) return undefined;
     const [nw, nh] = nestedSize(t, n, { comp: c, W, H });
-    const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local), raster, provider, Math.max(nw, nh), depth + 1);
+    const r = await renderComp(t, n.id, nestedFrame(n, s.in ?? 0, local, time), raster, provider, Math.max(nw, nh), depth + 1);
     return { frame: r.frame, key: null };
   };
   const graphMemo = new Map<string, Promise<{ frame: Frame; key: string | null } | null>>();
@@ -470,7 +504,7 @@ export async function renderComp(
         },
         source: async (src, g) => {
           if ('composite' in src) return null;
-          const r = await fetchSource(src, g === frame ? comp : at(g), g - clip.start, g, below);
+          const r = await fetchSource(src, g === frame ? comp : at(g), g - clip.start, g, below, clip);
           return !r || !r.frame ? null : { frame: r.frame, key: r.key };
         },
         // Linked nodes read the clip itself: its sources (a media clip uses its first), base mix and chain.
@@ -479,7 +513,7 @@ export async function renderComp(
           if (!k || g < k.start || g >= k.start + k.length) return null;
           const sources: { frame: Frame; key: string | null }[] = [];
           for (const s of k.kind === 'media' ? k.sources.slice(0, 1) : k.sources) {
-            const r = await fetchSource(s, cc, g - k.start, g, below);
+            const r = await fetchSource(s, cc, g - k.start, g, below, k);
             if (r === null || (r && !r.frame)) return null;
             if (r) sources.push({ frame: r.frame!, key: r.key });
           }
@@ -493,7 +527,7 @@ export async function renderComp(
     const ids: unknown[] = [provider.cacheTag ?? '', clip.kind, W, H];
     let cacheable = !!provider.cache, missing = false;
     for (const s of clip.sources) {
-      const r = await fetchSource(s, c, local, f, below);
+      const r = await fetchSource(s, c, local, f, below, clip);
       if (r === null) return null;
       if (r === undefined) continue;
       if (r.frame) frames.push(r.frame);

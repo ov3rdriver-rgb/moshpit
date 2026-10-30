@@ -2,7 +2,7 @@
 // Also resamples a range into a new media item (a ProRes 4444 file) the same way.
 import type { Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
-import { audibleClips, fadesOf, type Project } from '@moshpit/project';
+import { audibleClips, fadesOf, locateClip, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
 import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
 import { registerVideo } from './media';
@@ -75,14 +75,27 @@ export async function queueExport() {
 }
 
 /**
+ * Consolidate (Ctrl/Cmd+J, Ableton's): render the selected clip's span (the loop, if one is set) into a new video
+ * and make it the clip's only source, so the look is baked and the chain can start again.
+ */
+export function consolidateSelected() {
+  const s = store.getState(), clip = targetClip();
+  if (!clip) return setStatus('Select a clip to consolidate.', 'err');
+  const k = locateClip(s.project, clip).clip;
+  const range = s.loop ?? { in: k.start, out: k.start + k.length };
+  setStatus(`Consolidating ${range.out - range.in} frames into a new source…`, 'busy');
+  return resampleRange(range, 'replace');
+}
+
+/**
  * Resample the loop region (or whole comp) into a new video media item: rendered to ProRes 4444 with alpha in the
  * app's cache, then put into the target clip like a frame resample. Its params are recorded so it can be remade.
  */
-export async function resampleRange() {
+export async function resampleRange(over?: { in: number; out: number }, modeOverride?: 'add' | 'replace' | 'first') {
   const s = store.getState(), comp = currentComp(s), clip = targetClip();
   if (comp.frames <= 1) return setStatus('Resampling a range needs a comp longer than one frame.', 'err');
   if (!clip) return setStatus('Select a clip to resample into.', 'err');
-  const range = playRange(s), mode = s.resampleMode;
+  const range = over ?? playRange(s), mode = modeOverride ?? s.resampleMode;
   const out = await window.moshpit.resamplePath(`resample-${comp.seed}-${range.in}-${range.out}`);
   enqueue(
     {

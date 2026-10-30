@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Sixteen new effects (2026-10-30)
+
+Recreated from the kinds of effect the owner reaches for in other glitch tools (own implementations: CPU reference plus a GPU version with the same maths where the effect is per pixel). **Glitch:** Lens (barrel/pincushion), Splitter (alternating strips), Smear (light streaks / motion blur), Stretch (the stretched-pixels line, with wave and jaggies), Melt (noise-field drips; animate Phase), Shake (random frame throw; seed mode every frame for a tremor), Glitch blocks (thrown blocks with channel split), Strobe (flash every N frames: white, black, invert, transparent), ASCII (text rendering, five character sets). **Look:** Colour (brightness, contrast, saturation, hue, invert), Glow (threshold bloom with a tint), Blur, Solarize, Duotone, Dither (ordered Bayer), Edges (Sobel outlines). The value noise behind Melt is bit-exact between CPU and GPU (`vnoise`). Tests: `packages/engine/test/effects2.test.ts` (determinism, alpha, GPU parity within tolerances).
+
 ## Fit on media clips (2026-10-30)
 
 - **Fix:** a dragged-in picture or video (a media clip) ignored its Fit: media clips rendered with a fixed "show the one source" base. The clip's fit params are now merged in (`baseOf`), so position, scale, rotation and contain work on every clip. Engine test added.

@@ -54,6 +54,24 @@ try {
   assert.deepEqual([clip.start, clip.length, clip.kind], [0, 60, 'curve']);
   assert.equal(await state(page, (s) => s.project.comps[0].automation[0].name), 'RGB split › Red X');
 
+  // Lanes: the curve shows as a lane under the picture track it drives, not as a row at the bottom; the toggle
+  // moves it to the bottom and back; "+ setting…" on the lane bar makes another lane.
+  {
+    const track0 = await state(page, (s) => s.project.comps[0].tracks[0].id);
+    assert.equal(await page.locator(`.lanes[data-lanes="${track0}"] .trow.auto.lane-row .autoclip`).count(), 1, 'the clip is a lane under its track');
+    assert.equal(await page.locator('.trow.auto:not(.lane-row)').count(), 0, 'no automation rows at the bottom');
+    await page.click('#autoLanes');
+    assert.equal(await page.locator('.trow.auto:not(.lane-row) .autoclip').count(), 1, 'rows at the bottom when lanes are off');
+    await page.click('#autoLanes');
+    await page.locator(`.lanes[data-lanes="${track0}"] select[aria-label="Automate a setting"]`).selectOption({ label: 'Track › opacity' });
+    await page.waitForFunction((t) => document.querySelectorAll(`.lanes[data-lanes="${t}"] .trow.auto.lane-row`).length === 2, track0);
+    assert.equal(await state(page, (s) => s.project.comps[0].automation.length), 2);
+    await page.evaluate(() => window.__moshpitRun('auto.removeTrack', { track: window.__moshpitState().project.comps[0].automation[1].id }));
+    // Back to the first clip for the editing steps below.
+    await page.locator('.autoclip').first().click({ position: { x: 4, y: 6 } });
+    await page.waitForSelector('.autoclip.edit');
+  }
+
   // Ramp up over the clip from the Clip panel's presets.
   await page.selectOption('#preset', 'ramp up');
   await page.selectOption('[aria-label="Cycle"]', 'null');

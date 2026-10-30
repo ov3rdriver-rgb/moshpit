@@ -17,6 +17,38 @@ export function targetLabel(p: Project, comp: Comp, t: AutoTarget): string {
 
 export const sameTarget = (a: AutoTarget, b: AutoTarget) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The picture track a target belongs to (its opacity, its insert's effects, or its clips' effects and mixes), or null. */
+export function targetTrack(comp: Comp, t: AutoTarget): string | null {
+  if ('track' in t) return comp.tracks.some((x) => x.id === t.track) ? t.track : null;
+  for (const tr of comp.tracks) {
+    if ('effect' in t && (tr.chain ?? []).some((f) => f.id === t.effect)) return tr.id;
+    for (const k of tr.clips) {
+      if ('base' in t && (k.id === t.base || k.graph?.nodes.some((n) => n.id === t.base))) return tr.id;
+      if ('effect' in t && clipChains(k).some((ch) => ch.some((f) => f.id === t.effect))) return tr.id;
+    }
+  }
+  return null;
+}
+
+/** Everything on a picture track that can be automated, for a "+ setting" menu: opacity, the insert's params, its clips' params. */
+export function trackTargets(comp: Comp, trackId: string): { label: string; target: AutoTarget }[] {
+  const tr = comp.tracks.find((x) => x.id === trackId);
+  if (!tr) return [];
+  const out: { label: string; target: AutoTarget }[] = [{ label: 'Track › opacity', target: { track: tr.id, prop: 'opacity' } }];
+  const params = (fx: { id: string; type: string }, where: string) =>
+    Object.entries(EFFECTS[fx.type]?.params ?? {})
+      .filter(([, d]) => d.animatable && (d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool'))
+      .map(([param, d]) => ({ label: `${where}${EFFECTS[fx.type]?.label ?? fx.type} › ${d.label}`, target: { effect: fx.id, param } as AutoTarget }));
+  for (const fx of tr.chain ?? []) out.push(...params(fx, 'Insert › '));
+  tr.clips.forEach((k, i) => {
+    const where = tr.clips.length > 1 ? `Clip ${i + 1} › ` : '';
+    for (const fx of clipChains(k).flat()) out.push(...params(fx, where));
+    if (k.kind === 'mosh') out.push({ label: `${where}Base mix › Pieces`, target: { base: k.id, param: 'count' } }, { label: `${where}Fit › Scale`, target: { base: k.id, param: 'scale' } });
+    else out.push({ label: `${where}Fit › Scale`, target: { base: k.id, param: 'scale' } }, { label: `${where}Fit › Position X`, target: { base: k.id, param: 'px' } });
+  });
+  return out;
+}
+
 /** The picture clip a target lives in (for the clip's time range), if any. */
 function clipOf(comp: Comp, t: AutoTarget) {
   if ('base' in t) return compBases(comp).find((b) => b.id === t.base)?.clip;

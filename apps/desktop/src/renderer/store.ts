@@ -82,6 +82,10 @@ export interface AppState {
   trackSel: string[];
   /** Group rows folded shut (their tracks hidden), by the group track's id. */
   collapsedGroups: Record<string, boolean>;
+  /** Automation shown as lanes under the tracks it drives (off: as its own rows at the bottom, the old picture). */
+  autoLanes: boolean;
+  /** Tracks whose automation lanes are folded away. */
+  autoFold: Record<string, boolean>;
   /** Comps opened into from a group clip, outermost first: the way back up, with where you were. */
   compStack: { comp: string; frame: number; loop: { in: number; out: number } | null }[];
   /** A copied clip, pasted with Ctrl/Cmd+V. */
@@ -156,6 +160,8 @@ const fresh = (project: Project) => ({
   trackSel: [] as string[],
   compStack: [] as { comp: string; frame: number; loop: { in: number; out: number } | null }[],
   collapsedGroups: {} as Record<string, boolean>,
+  autoLanes: true,
+  autoFold: {} as Record<string, boolean>,
   frame: 0, playing: false, loop: null, picking: null,
 });
 

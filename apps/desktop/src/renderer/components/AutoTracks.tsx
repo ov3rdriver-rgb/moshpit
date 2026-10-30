@@ -3,7 +3,7 @@
 import { patternValue, clipPatternFrame, targetDef, type AutoClip, type AutoTrack, type CurvePoint, type Pattern } from '@moshpit/engine';
 import { framesPerBeat, snap, type Project } from '@moshpit/project';
 import { useRef, useState } from 'react';
-import { targetLabel } from '../automate';
+import { targetLabel, targetTrack } from '../automate';
 import { setStatus, tryRun } from '../controller';
 import { RowGrip } from './Resize';
 import { actions, currentComp, store, useApp } from '../store';
@@ -235,13 +235,19 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
   );
 }
 
-function AutoRow({ track, head, rowsRef }: { track: AutoTrack; head: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
+/**
+ * An automation track as a row. As a `lane` under a picture track it shows only the clips that drive that
+ * track (`clips`), indented, with the same mute and delete; the track's other clips show under their own tracks.
+ */
+export function AutoRow({ track, head, rowsRef, lane, clips }: { track: AutoTrack; head: number; rowsRef: React.RefObject<HTMLDivElement | null>; lane?: boolean; clips?: AutoClip[] }) {
   const zoom = useApp((s) => s.zoom);
   const frames = useApp((s) => currentComp(s).frames);
   const rowH = useAutoTrackH(track.id);
+  const shown = clips ?? track.clips;
   return (
-    <div className={'trow auto' + (track.mute ? ' muted' : '')} style={{ height: rowH }}>
+    <div className={'trow auto' + (track.mute ? ' muted' : '') + (lane ? ' lane-row' : '')} style={{ height: rowH }}>
       <div className="thead" style={{ width: head }}>
+        {lane && <span className="laneglyph" aria-hidden="true">↳</span>}
         <input
           className="tname" aria-label="Automation track name" title="Automation track name" value={track.name}
           onChange={(e) => tryRun('auto.setTrack', { track: track.id, name: e.target.value }, `autoname:${track.id}`)}
@@ -254,17 +260,27 @@ function AutoRow({ track, head, rowsRef }: { track: AutoTrack; head: number; row
         </div>
       </div>
       <div className="lane autolane" data-autotrack={track.id} style={{ width: frames * zoom }} onPointerDown={() => store.setState({ autoClipId: null })}>
-        {track.clips.map((c) => <AutoClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} />)}
+        {shown.map((c) => <AutoClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} />)}
       </div>
     </div>
   );
 }
 
+/**
+ * The automation rows at the bottom: every automation track (lanes off), or only the clips no visible picture
+ * track claims (the final chain's, another comp's, a missing target's), grouped by their automation track.
+ */
 export function AutoTracks({ head, rowsRef }: { head: number; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const tracks = useApp((s) => currentComp(s).automation);
+  const lanes = useApp((s) => s.autoLanes);
+  const comp = useApp(currentComp);
   return (
     <>
-      {tracks.map((t) => <AutoRow key={t.id} track={t} head={head} rowsRef={rowsRef} />)}
+      {tracks.map((t) => {
+        const clips = lanes ? t.clips.filter((c) => !targetTrack(comp, c.target)) : t.clips;
+        if (lanes && !clips.length && t.clips.length) return null;
+        return <AutoRow key={t.id} track={t} head={head} rowsRef={rowsRef} clips={clips} />;
+      })}
     </>
   );
 }

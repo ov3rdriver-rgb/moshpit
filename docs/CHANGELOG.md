@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Automation lanes (2026-10-30)
+
+Step 2 of the timeline plan. Automation now shows **under the track it drives**, Ableton style: a thin bar ("automation · n", fold caret, **+ setting…**) under each picture track with automation, then one lane per automation track holding only the clips that drive that track (its opacity, its insert's effects, its clips' effects and mixes). Clips no track claims (the final chain's, another comp's) stay as rows at the bottom. The **Lanes / Auto rows** button in the timeline bar switches back to the old picture. The storage is unchanged: lanes are a view of the same automation tracks and clips, so files, commands and drags between lanes work as before. `targetTrack` and `trackTargets` in automate.ts. Clip envelopes (automation that travels with the clip) are the next step.
+
 ## Sixteen new effects (2026-10-30)
 
 Recreated from the kinds of effect the owner reaches for in other glitch tools (own implementations: CPU reference plus a GPU version with the same maths where the effect is per pixel). **Glitch:** Lens (barrel/pincushion), Splitter (alternating strips), Smear (light streaks / motion blur), Stretch (the stretched-pixels line, with wave and jaggies), Melt (noise-field drips; animate Phase), Shake (random frame throw; seed mode every frame for a tremor), Glitch blocks (thrown blocks with channel split), Strobe (flash every N frames: white, black, invert, transparent), ASCII (text rendering, five character sets). **Look:** Colour (brightness, contrast, saturation, hue, invert), Glow (threshold bloom with a tint), Blur, Solarize, Duotone, Dither (ordered Bayer), Edges (Sobel outlines). The value noise behind Melt is bit-exact between CPU and GPU (`vnoise`). Tests: `packages/engine/test/effects2.test.ts` (determinism, alpha, GPU parity within tolerances).

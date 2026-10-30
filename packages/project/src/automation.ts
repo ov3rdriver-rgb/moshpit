@@ -130,6 +130,7 @@ def({
   apply(p, a) {
     const { comp: c, index } = locateAutoTrack(p, a.track as string);
     c.automation.splice(index, 1);
+    prunePatterns(p);
   },
 });
 def({
@@ -232,6 +233,7 @@ def({
   apply(p, a) {
     const { track, index } = locateAutoClip(p, a.clip as string);
     track.clips.splice(index, 1);
+    prunePatterns(p);
   },
 });
 def({

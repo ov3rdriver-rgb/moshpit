@@ -1,12 +1,12 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
 import { sourcesOf, TRACK_BLENDS, type Clip, type Comp, type Track } from '@moshpit/engine';
 import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
-import { deleteAutoClip } from '../automate';
+import { automate, deleteAutoClip, targetTrack, trackTargets } from '../automate';
 import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
-import { AutoTracks } from './AutoTracks';
+import { AutoRow, AutoTracks } from './AutoTracks';
 import { RowGrip, useTrackH } from './Resize';
 import { seek } from '../player';
 import { actions, currentComp, store, useApp, visibleTracks } from '../store';
@@ -567,6 +567,7 @@ function CompBar() {
         <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
         <button type="button" className="btn mini" title="Combine selected clips into a mosh clip (Ctrl/Cmd+G)" onClick={combineSelected}>Combine</button>
         <GroupButtons />
+        <LanesToggle />
         <button type="button" className="btn mini" title="Close the gap at the playhead" onClick={closeGap}>Close gap</button>
         <select aria-label="Track height" title="Track height" value={rowH} onChange={(e) => store.setState({ rowH: +e.target.value })}>
           <option value={32}>small</option>
@@ -650,6 +651,68 @@ export function openGroup(clipId: string) {
   store.setState({ frame: Math.max(0, Math.min(s.frame - g.clip.start + (('in' in g.clip.sources[0] && g.clip.sources[0].in) || 0), currentComp(store.getState()).frames - 1)) });
 }
 
+/**
+ * A picture track's automation lanes (Ableton's "show automation"): under the track, one row per automation
+ * track that drives it, showing only those clips, plus a thin bar to fold them or automate another setting.
+ */
+function TrackLanes({ track, comp, rowsRef }: { track: Track; comp: Comp; rowsRef: React.RefObject<HTMLDivElement | null> }) {
+  const lanes = useApp((s) => s.autoLanes);
+  const folded = useApp((s) => !!s.autoFold[track.id]);
+  // Automation tracks with clips driving this track (a string, so the selector is stable).
+  const owned = useApp((s) => {
+    const c = s.project.comps.find((x) => x.id === comp.id);
+    if (!c || !s.autoLanes) return '';
+    return c.automation.map((t) => `${t.id}:${t.clips.filter((k) => targetTrack(c, k.target) === track.id).map((k) => k.id).join(',')}`).filter((l) => !l.endsWith(':')).join('|');
+  });
+  const choices = useApp((s) => {
+    const c = s.project.comps.find((x) => x.id === comp.id);
+    return c ? trackTargets(c, track.id).map((t) => `${t.label}\u0000${JSON.stringify(t.target)}`).join('\n') : '';
+  });
+  if (!lanes || !owned) return null;
+  const live = comp.automation;
+  const rowsOf = owned.split('|').map((l) => {
+    const [id, ids] = l.split(':'), t = live.find((x) => x.id === id)!;
+    const set = new Set(ids.split(','));
+    return { track: t, clips: t.clips.filter((k) => set.has(k.id)) };
+  });
+  return (
+    <div className="lanes" data-lanes={track.id}>
+      <div className="trow lanebar">
+        <div className="thead" style={{ width: HEAD }}>
+          <button type="button" className="tb fold" title={folded ? 'Show this track’s automation' : 'Hide this track’s automation (it still applies)'} onClick={() => store.setState((s) => ({ autoFold: { ...s.autoFold, [track.id]: !folded } }))}>
+            {folded ? '▸' : '▾'}
+          </button>
+          <span className="aux">automation · {rowsOf.length}</span>
+          <select
+            aria-label="Automate a setting" title="Add a curve for one of this track’s settings" value=""
+            onChange={(e) => {
+              const found = choices.split('\n').find((l) => l.startsWith(e.target.value + '\u0000'));
+              if (found) automate(JSON.parse(found.split('\u0000')[1]), 'curve');
+            }}
+          >
+            <option value="">+ setting…</option>
+            {choices.split('\n').filter(Boolean).map((l) => { const label = l.split('\u0000')[0]; return <option key={label} value={label}>{label}</option>; })}
+          </select>
+        </div>
+        <div className="lane lanebar-lane" />
+      </div>
+      {!folded && rowsOf.map((r) => <AutoRow key={r.track.id} track={r.track} head={HEAD} rowsRef={rowsRef} lane clips={r.clips} />)}
+    </div>
+  );
+}
+
+/** Automation as lanes under the tracks they drive (Ableton), or as rows of their own at the bottom. */
+function LanesToggle() {
+  const lanes = useApp((s) => s.autoLanes);
+  const any = useApp((s) => currentComp(s).automation.some((t) => t.clips.length > 0));
+  if (!any) return null;
+  return (
+    <button type="button" id="autoLanes" className={'btn mini' + (lanes ? ' on' : '')} aria-pressed={lanes} title={lanes ? 'Automation shows under the tracks it drives; click for separate rows at the bottom' : 'Automation shows as rows at the bottom; click to show it under the tracks it drives'} onClick={() => store.setState({ autoLanes: !lanes })}>
+      {lanes ? 'Lanes' : 'Auto rows'}
+    </button>
+  );
+}
+
 function GroupButtons() {
   const picked = useApp((s) => s.trackSel.length);
   const inside = useApp((s) => s.compStack.length > 0);
@@ -703,7 +766,10 @@ export function Timeline() {
         <div className="tlinner" style={{ width: HEAD + comp.frames * zoom + 40 }}>
           <Ruler comp={comp} />
           {rows.map(({ track: t, comp: c, depth, group }) => (
-            <TrackRow key={t.id} track={t} index={c.tracks.indexOf(t)} count={c.tracks.length} rowsRef={rowsRef} depth={depth} compId={c.id} group={group} />
+            <Fragment key={t.id}>
+              <TrackRow track={t} index={c.tracks.indexOf(t)} count={c.tracks.length} rowsRef={rowsRef} depth={depth} compId={c.id} group={group} />
+              <TrackLanes track={t} comp={c} rowsRef={rowsRef} />
+            </Fragment>
           ))}
           <AutoTracks head={HEAD} rowsRef={rowsRef} />
           <AudioTracks head={HEAD} rowsRef={rowsRef} />

@@ -300,6 +300,38 @@ describe('automation', () => {
     return { p: r.p, track: r.results[0] as string, fx };
   };
 
+  it('clip envelopes: automation of a clip\'s own effect moves, splits, copies and goes with the clip; trims leave it', () => {
+    const { p: p0, track, fx } = setup();
+    const clipId = firstClip(p0).id;
+    let p = run(p0, ['clip.trim', { clip: clipId, edge: 'end', frame: 120 }], ['auto.addClip', { track, start: 0, length: 120, target: { effect: fx.id, param: 'rx' }, kind: 'curve' }]).p;
+    const autos = (q: Project) => main(q).automation.flatMap((t) => t.clips).map((k) => ({ start: k.start, length: k.length, effect: (k.target as { effect: string }).effect }));
+    // Move: the envelope moves with the clip (and is clamped at 0 like the clip).
+    p = run(p, ['clip.move', { clip: clipId, start: 10 }]).p;
+    expect(autos(p)).toEqual([{ start: 10, length: 120, effect: fx.id }]);
+    // Trim the start: the content stays put, so the envelope stays.
+    p = run(p, ['clip.trim', { clip: clipId, edge: 'start', frame: 20 }]).p;
+    expect(autos(p)[0].start).toBe(10);
+    // Split: the envelope splits at the cut and the second part drives the second clip's copy of the effect.
+    const r = run(p, ['clip.split', { clip: clipId, frame: 60 }]);
+    p = r.p;
+    const second = locateClip(p, r.results[0] as string).clip, rgb2 = second.chain.find((f) => f.type === 'rgb')!;
+    expect(rgb2.id).not.toBe(fx.id);
+    expect(autos(p).sort((a, b) => a.start - b.start)).toEqual([{ start: 10, length: 50, effect: fx.id }, { start: 60, length: 70, effect: rgb2.id }]);
+    // Duplicate the second clip: its envelope is copied (linked) after it, driving the copy's effect.
+    const d = run(p, ['clip.duplicate', { clip: second.id }]);
+    p = d.p;
+    const dup = locateClip(p, d.results[0] as string).clip, rgb3 = dup.chain.find((f) => f.type === 'rgb')!;
+    expect(autos(p).some((a) => a.effect === rgb3.id && a.start === dup.start)).toBe(true);
+    // Delete the first clip: its envelope goes; the others stay.
+    p = run(p, ['clip.remove', { clip: clipId }]).p;
+    expect(autos(p).some((a) => a.effect === fx.id)).toBe(false);
+    expect(autos(p).length).toBe(2);
+    // Track automation (opacity) is absolute: it never follows a clip.
+    const t2 = main(p).tracks[0].id;
+    p = run(p, ['auto.addClip', { track, start: 0, length: 30, target: { track: t2, prop: 'opacity' }, kind: 'curve' }], ['clip.move', { clip: second.id, start: 100 }]).p;
+    expect(main(p).automation.flatMap((t) => t.clips).find((k) => 'track' in k.target)!.start).toBe(0);
+  });
+
   it('a curve clip starts flat at the slider value; presets cycle on the beat; points edit the shared pattern', () => {
     const { p: p0, track, fx } = setup();
     const r = run(p0, ['auto.addClip', { track, start: 0, length: 120, target: { effect: fx.id, param: 'rx' }, kind: 'curve' }]);

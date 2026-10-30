@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Clip envelopes (2026-10-30)
+
+Automation that drives a clip's own settings (its effects, base mix and fit) now **travels with the clip**, as keyframes do in an NLE and clip envelopes in Ableton: move or slide the clip and its curves move; split it and the curve splits at the cut, the second part driving the second clip's copy of the effect; duplicate it and the curves are copied (linked, sharing the pattern) after it; delete it and they go. Trimming leaves them where they are, since the content stays put. Track automation (opacity, the insert's effects) is absolute and never follows a clip. Implemented as an `AFTER` hook (`packages/project/src/envelopes.ts`), so every command and the CLI get it; nothing changed in the file format.
+
 ## Automation lanes (2026-10-30)
 
 Step 2 of the timeline plan. Automation now shows **under the track it drives**, Ableton style: a thin bar ("automation · n", fold caret, **+ setting…**) under each picture track with automation, then one lane per automation track holding only the clips that drive that track (its opacity, its insert's effects, its clips' effects and mixes). Clips no track claims (the final chain's, another comp's) stay as rows at the bottom. The **Lanes / Auto rows** button in the timeline bar switches back to the old picture. The storage is unchanged: lanes are a view of the same automation tracks and clips, so files, commands and drags between lanes work as before. `targetTrack` and `trackTargets` in automate.ts. Clip envelopes (automation that travels with the clip) are the next step.

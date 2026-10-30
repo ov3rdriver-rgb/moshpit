@@ -4,6 +4,7 @@ export * from './commands';
 export * from './editing';
 export * from './audio';
 export * from './link';
+export * from './envelopes';
 export * from './groups';
 export * from './automation';
 export * from './triggers';

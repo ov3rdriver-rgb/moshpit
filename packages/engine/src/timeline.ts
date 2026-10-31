@@ -144,10 +144,20 @@ export interface Track {
    * Edits to the track's clips are refused until it is unfrozen.
    */
   frozen?: { media: string; from: number; to: number };
+  /**
+   * A return track (Ableton's): no clips of its own; its picture is the weighted sum of the tracks under it that
+   * send to it (each track's picture after its insert, at its send level), through its own insert, then blended
+   * like any track. Tracks above it don't reach it.
+   */
+  return?: boolean;
+  /** Send levels (0–1) to return tracks, by return track id. Absent or 0: not sent. */
+  sends?: Record<string, number>;
 }
 
 /** A track's insert chain (an empty one when it has none). */
 export const trackChain = (t: Track): EffectInstance[] => t.chain ?? [];
+/** How much of a track goes to a return (0–1). */
+export const sendLevel = (t: Track, returnId: string) => Math.max(0, Math.min(1, t.sends?.[returnId] ?? 0));
 
 /** A piece of audio on an audio track: `media` from `in` seconds, at `gain`, for `length` comp frames. */
 export interface AudioClip {
@@ -349,7 +359,8 @@ interface Visit {
 /** Walk every live clip source at a comp frame, recursing into nested comps. */
 function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
   if (v.depth > 8) return;
-  for (const tr of liveTracks(v.comp)) {
+  const live = liveTracks(v.comp);
+  for (const tr of live) {
     if (tr.frozen) {
       // A frozen track plays its proxy video: one frame, no history.
       const m = findMedia(t, tr.frozen.media);
@@ -361,9 +372,10 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     }
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
-    // Temporal effects (the clip's, and the track insert's) re-render the clip's earlier frames, so their video
-    // frames are needed too.
-    const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, (clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain)) + historyNeeded(trackChain(tr)));
+    // Temporal effects (the clip's, the track insert's, and those of the returns it feeds) re-render the clip's
+    // earlier frames, so their video frames are needed too.
+    const returnsBack = Math.max(0, ...live.filter((r) => r.return && sendLevel(tr, r.id) > 0).map((r) => historyNeeded(trackChain(r))));
+    const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, (clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain)) + historyNeeded(trackChain(tr)) + returnsBack);
     visitClip(t, v, clip, v.frame - clip.start - back, v.frame - clip.start, onVideo);
     // Under a transition the outgoing clip plays on past its end; one with memory also needs the frames back to
     // the cut (and the outgoing clip's last frame before it), as far as the host allows.
@@ -682,8 +694,45 @@ export async function renderComp(
       // Rendered at the comp's size, so it lands as-is; anything else is covered onto the frame.
       return r.frame.width === W && r.frame.height === H ? r.frame : fitSources([r.frame], W, H, raster)[0].frame;
     }
-    const clip = track && f >= 0 ? clipAt(track, f) : undefined;
-    if (!track || !clip) return null;
+    if (!track) return null;
+    let img: Frame | null = null;
+    if (track.return) {
+      // A return: the tracks under it that send to it, each at its send level, summed bottom-up (their pictures
+      // are the ones the composite already rendered at this frame).
+      const order = liveTracks(c), at = order.findIndex((x) => x.id === trackId);
+      for (let i = order.length - 1; i > at; i--) {
+        const level = sendLevel(order[i], trackId);
+        if (!level) continue;
+        const pic = await trackPic(order[i].id, f, below);
+        if (pic) img = composite(img, pic, { blend: 'normal', opacity: level } as Track, W, H, raster);
+      }
+      if (!img) return null;
+    } else {
+      const clip = f >= 0 ? clipAt(track, f) : undefined;
+      if (!clip) return null;
+      img = await clipPicture(track, clip, f, below);
+    }
+    const full = trackChain(track), chain = cut === undefined ? full : full.slice(0, cut);
+    if (!img || !chain.some((fx) => fx.on)) return img;
+    // The insert sees the clip's picture as its one source; its seed modes and LFOs run on comp time.
+    const history: ChainHistory = (i, n) => {
+      const key = `${depth}:track:${trackId}:${f - n}:${i}`;
+      if (!memo.has(key)) memo.set(key, trackImage(trackId, f - n, i, below));
+      return memo.get(key)!;
+    };
+    return runChain(img, chain, c.seed, f, fitSources([img], W, H, raster), raster, f === frame && cut === undefined ? notes : {}, history);
+  };
+
+  /** A track's picture at a frame with its whole insert, once per frame (the composite and any return reading it share it). */
+  const trackPic = (trackId: string, f: number, below: Frame | null) => {
+    const key = `${depth}:tpic:${trackId}:${f}`;
+    if (!memo.has(key)) memo.set(key, trackImage(trackId, f, undefined, below));
+    return memo.get(key)!;
+  };
+
+  /** The live clip's picture on a track at frame `f`: the clip, or the transition into it with the clip before played on. */
+  const clipPicture = async (track: Track, clip: Clip, f: number, below: Frame | null): Promise<Frame | null> => {
+    const c = f === frame ? comp : at(f), trackId = track.id;
     const into = transitionInto(track, clip), i = f - clip.start;
     let img: Frame | null;
     if (into && i < into.t.length) {
@@ -710,22 +759,14 @@ export async function renderComp(
         provider.share?.(tkey(f), img, 'step');
       }
     } else img = await clipImage(clip.id, f, undefined, below);
-    const full = trackChain(track), chain = cut === undefined ? full : full.slice(0, cut);
-    if (!img || !chain.some((fx) => fx.on)) return img;
-    // The insert sees the clip's picture as its one source; its seed modes and LFOs run on comp time.
-    const history: ChainHistory = (i, n) => {
-      const key = `${depth}:track:${trackId}:${f - n}:${i}`;
-      if (!memo.has(key)) memo.set(key, trackImage(trackId, f - n, i, below));
-      return memo.get(key)!;
-    };
-    return runChain(img, chain, c.seed, f, fitSources([img], W, H, raster), raster, f === frame && cut === undefined ? notes : {}, history);
+    return img;
   };
 
   // The running composite, bottom-up. Null while nothing has been drawn (transparent).
   let acc: Frame | null = null;
   for (const track of liveTracks(comp).reverse()) {
     if (depth > 8) continue;
-    const img = await trackImage(track.id, frame, undefined, acc);
+    const img = await trackPic(track.id, frame, acc);
     // One track's own picture (a freeze render): nothing above it, no final chain.
     if (opts.onlyTrack === track.id) return { frame: img ?? makeFrame(W, H), notes };
     const tc = trace.times ? now() : 0;

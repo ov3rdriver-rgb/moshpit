@@ -5,6 +5,7 @@ import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, targ
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
 import { Gizmo } from './Gizmo';
+import { Mixer } from './Mixer';
 import { NodeEditor } from './Nodes';
 import { Splitter } from './Resize';
 import { Timeline } from './Timeline';
@@ -223,6 +224,7 @@ export function Stage() {
   const status = useApp((s) => s.status);
   const dims = useApp((s) => s.dims);
   const variations = useApp((s) => s.variations);
+  const mixer = useApp((s) => s.mixer);
   const stageView = useApp((s) => s.stageView);
   return (
     <div className="stage">
@@ -251,6 +253,7 @@ export function Stage() {
       </div>
       <Splitter />
       <Transport />
+      {mixer && <Mixer />}
       <Timeline />
       <Jobs />
       {variations && <Variations />}

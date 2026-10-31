@@ -87,6 +87,11 @@ export function runCommand(p: Project, name: string, args: Record<string, unknow
   validate(d, args);
   const frozen = frozenTrackOf(p, name, args);
   if (frozen) throw new Error(`${frozen.name} is frozen.`);
+  // Return tracks have no clips of their own.
+  if (name.startsWith('clip.') && typeof args.track === 'string') {
+    const t = p.comps.flatMap((c) => c.tracks).find((x) => x.id === args.track);
+    if (t?.return) throw new Error(`${t.name} is a return track: it has no clips of its own, it shows what is sent to it.`);
+  }
   const draft = structuredClone(p);
   const result = d.apply(draft, args);
   for (const h of AFTER) h(p, draft, name);
@@ -322,7 +327,38 @@ def({
   apply(p, a) {
     const { comp: c, index } = locateTrack(p, a.track as string);
     if (c.tracks.length <= 1) throw new Error('A comp needs at least one track.');
-    c.tracks.splice(index, 1);
+    const [gone] = c.tracks.splice(index, 1);
+    // A removed return takes its sends with it.
+    if (gone.return) for (const t of c.tracks) COMMANDS['track.send'].apply(p, { track: t.id, to: gone.id, level: 0 });
+  },
+});
+def({
+  name: 'track.addReturn',
+  description: 'Add a return track on top of a comp: it has no clips; it shows the tracks under it that send to it, at their send levels, through its own insert. Returns its id.',
+  args: { comp: str('Comp id'), name: str('Name', true) },
+  apply(p, a) {
+    const c = comp(p, a.comp as string), n = c.tracks.filter((t) => t.return).length;
+    const t = { ...newTrack((a.name as string) ?? `Return ${String.fromCharCode(65 + (n % 26))}`), return: true };
+    c.tracks.unshift(t);
+    return t.id;
+  },
+});
+def({
+  name: 'track.send',
+  description: 'How much of a track goes to a return track in the same comp (0 to 1; 0 removes the send). A return only hears the tracks under it.',
+  args: { track: str('Track id'), to: str('Return track id'), level: num('Send level', false, 0, 1) },
+  apply(p, a) {
+    const { comp: c, track } = locateTrack(p, a.track as string);
+    const ret = c.tracks.find((t) => t.id === a.to);
+    if (track.id === a.to) throw new Error('A track can\'t send to itself.');
+    const level = Math.round((a.level as number) * 1000) / 1000;
+    if (level > 0) {
+      if (!ret?.return) throw new Error('Sends go to a return track of the same comp (+ Return on the timeline).');
+      (track.sends ??= {})[ret.id] = level;
+    } else if (track.sends) {
+      delete track.sends[a.to as string];
+      if (!Object.keys(track.sends).length) delete track.sends;
+    }
   },
 });
 def({

@@ -795,6 +795,25 @@ body {
 .lane.frozen{background:repeating-linear-gradient(135deg,rgba(150,220,255,.06) 0 10px,rgba(150,220,255,.14) 10px 12px)}
 .clip.frozen{filter:saturate(.3) brightness(.8);cursor:not-allowed}
 .tb.frz.on{color:#9ddcff;border-color:#9ddcff}
+/* Return tracks: no clips, a label in the lane, a mark by the name. */
+.trow.return .thead{background:linear-gradient(90deg,rgba(255,170,90,.08),var(--panel))}
+.retmark{color:#ffaa5a;font-size:11px;margin-right:2px}
+.lane.return{background:repeating-linear-gradient(90deg,transparent 0 24px,rgba(255,170,90,.05) 24px 26px)}
+.retlane{position:sticky;left:6px;top:50%;transform:translateY(-50%);display:inline-block;font-family:var(--mono);font-size:10px;color:#ffaa5a;opacity:.7;pointer-events:none;white-space:nowrap}
+/* The mixer: a strip per track, top track first. */
+.mixer{display:flex;gap:6px;align-items:flex-start;padding:6px 12px;overflow-x:auto;border-top:1px solid var(--line);background:var(--panel)}
+.strip{flex:none;width:112px;display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);font-family:var(--mono);font-size:10px}
+.strip.current{border-color:var(--cy)}
+.strip.muted{opacity:.6}
+.strip.return{border-color:rgba(255,170,90,.6)}
+.strip .sname{text-align:left;background:none;border:0;padding:0;color:var(--fg);font-family:var(--mono);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.strip select{font-size:10px;padding:0 2px}
+.strip .sends{display:flex;flex-direction:column;gap:2px;min-height:4px}
+.strip .send{display:flex;align-items:center;gap:4px;color:#ffaa5a}
+.strip .send span{width:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strip .send input{flex:1;min-width:0;accent-color:#ffaa5a}
+.strip .fader{writing-mode:vertical-lr;direction:rtl;height:72px;width:100%;accent-color:var(--cy)}
+.mixer .addret{align-self:center;flex:none}
 .clip.tool-blade{cursor:crosshair}
 .clip.tool-trim{cursor:col-resize}
 .tools .tool{min-width:30px;font-size:14px}

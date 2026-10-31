@@ -389,6 +389,27 @@ try {
   await page.keyboard.press('Control+T');
   assert.equal(await transitionOf(b1), null);
 
+  // Returns and the mixer: + Return puts a return on top and opens the mixer; a send slider on the video track's
+  // strip feeds it; the frame renders; deleting the return from its strip's row takes the send with it.
+  const tracksBeforeReturn = await state(page, (s) => s.project.comps[0].tracks.length);
+  await page.click('#addReturn');
+  const retId = await state(page, (s) => s.project.comps[0].tracks[0].id);
+  assert.ok(await state(page, (s) => s.project.comps[0].tracks[0].return), 'the return is the top track');
+  await page.waitForSelector('.mixer .strip.return');
+  assert.equal(await page.locator('.mixer .strip').count(), tracksBeforeReturn + 1, 'a strip per track');
+  await page.locator(`#send-${frozenTrack}-${retId}`).fill('0.6');
+  assert.deepEqual(await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).sends, frozenTrack), { [retId]: 0.6 });
+  await rendered(page);
+  await page.click('[role="tab"] >> text=Clip');
+  await page.locator(`.mixer [data-strip="${frozenTrack}"] .sname`).click();
+  await page.locator(`#sendp-${frozenTrack}-${retId}`).fill('1');
+  assert.equal(await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).sends, frozenTrack).then((s) => s[retId]), 1);
+  await page.locator('.trow.return button[title="Delete track"]').click();
+  assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBeforeReturn);
+  assert.equal(await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).sends, frozenTrack), undefined, 'the send went with the return');
+  await page.click('#mixer');
+  await page.waitForSelector('.mixer', { state: 'detached' });
+
   await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
   await page.keyboard.press('Control+C');
   await page.keyboard.press('End');

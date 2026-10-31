@@ -168,10 +168,33 @@ function TrackInsert() {
     if (s.clipId) return rows.find((r) => r.track.clips.some((k) => k.id === s.clipId))?.track ?? null;
     return rows.find((r) => r.track.id === s.trackId)?.track ?? null;
   });
+  const tracks = useApp((s) => currentComp(s).tracks);
   if (!track) return null;
+  const sendsTo = tracks.filter((r) => r.return && r.id !== track.id);
   return (
     <div className="insert" data-track={track.id}>
-      <Chain title={`Track insert: ${track.name}`} aux="every clip on the track, before the blend" target={`track:${track.id}`} />
+      <Chain title={`Track insert: ${track.name}`} aux={track.return ? 'on what the sends bring in, before the blend' : 'every clip on the track, before the blend'} target={`track:${track.id}`} />
+      {sendsTo.length > 0 && (
+        <section className="panel sends">
+          <div className="ph"><h2>Sends</h2><span className="aux">to the return tracks above</span></div>
+          <div className="params">
+            {sendsTo.map((r) => {
+              const level = track.sends?.[r.id] ?? 0;
+              return (
+                <div className="prm" key={r.id} title={`How much of this track's picture (after its insert) ${r.name} shows. A return only hears the tracks under it`}>
+                  <label htmlFor={`sendp-${track.id}-${r.id}`}>{r.name}</label>
+                  <input
+                    type="range" id={`sendp-${track.id}-${r.id}`} min={0} max={1} step={0.01} value={level}
+                    onChange={(e) => tryRun('track.send', { track: track.id, to: r.id, level: +e.target.value }, `send:${track.id}:${r.id}`)}
+                    onPointerUp={() => actions.endGesture()} onDoubleClick={() => tryRun('track.send', { track: track.id, to: r.id, level: 0 })}
+                  />
+                  <output>{Math.round(level * 100)}%</output>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

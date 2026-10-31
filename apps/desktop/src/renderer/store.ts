@@ -106,6 +106,8 @@ export interface AppState {
   /** Picking from the monitor for a param: a colour (effect id + key), or a point (`point` names the y param). */
   picking: { effect: string; key: string; point?: { y: string } } | null;
   variations: boolean;
+  /** The mixer view (every track as a channel strip) above the timeline. */
+  mixer: boolean;
   /** Playhead, in comp frames. */
   frame: number;
   playing: boolean;
@@ -196,6 +198,7 @@ export const createAppStore = (project = newProject()) =>
     status: { text: 'Ready', kind: '' },
     dims: '',
     variations: false,
+    mixer: false,
     preview: VIEW.preview ?? 960,
     workers: VIEW.workers ?? 0,
     times: {},

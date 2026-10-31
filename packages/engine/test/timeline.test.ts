@@ -422,6 +422,36 @@ describe('takes and freeze', () => {
   });
 });
 
+describe('sends and returns', () => {
+  const chain = still.clip.chain;
+  const src = (over: Partial<Track> = {}) => track('src', [clip('k', 0, 20, [{ media: 'a' }], [])], over);
+  const ret = (over: Partial<Track> = {}) => ({ ...track('ret', [], over), return: true });
+
+  test('a return shows what the tracks under it send, through its insert, and nothing when no one sends', async () => {
+    // A return with an insert over a track sending all of itself: the same as that track with the chain on it, over itself.
+    const sent = await render(timeline([comp('c', [ret({ chain }), src({ sends: { ret: 1 } })])]), 'c', 3);
+    const same = await render(timeline([comp('c', [track('x', [clip('k', 0, 20, [{ media: 'a' }], [])], { chain }), src()])]), 'c', 3);
+    expect(sent.data).toEqual(same.data);
+    const alone = await render(timeline([comp('c', [src()])]), 'c', 3);
+    expect(sent.data).not.toEqual(alone.data);
+    // No send, or a send of nothing: the return draws nothing.
+    expect((await render(timeline([comp('c', [ret({ chain }), src()])]), 'c', 3)).data).toEqual(alone.data);
+    expect((await render(timeline([comp('c', [ret({ chain }), src({ sends: { ret: 0 } })])]), 'c', 3)).data).toEqual(alone.data);
+  });
+
+  test('a send level scales the picture, and a return hears only the tracks under it', async () => {
+    const full = await render(timeline([comp('c', [ret({ blend: 'difference' }), src({ sends: { ret: 1 } })])]), 'c', 3);
+    const half = await render(timeline([comp('c', [ret({ blend: 'difference' }), src({ sends: { ret: 0.5 } })])]), 'c', 3);
+    const alone = await render(timeline([comp('c', [src()])]), 'c', 3);
+    // Full send in difference over itself cancels (black); half leaves half; nothing sent leaves the track.
+    expect(mean(full) / mean(alone)).toBeLessThan(0.4);
+    expect(diff(half, full)).toBeGreaterThan(1);
+    expect(diff(half, alone)).toBeGreaterThan(1);
+    const above = await render(timeline([comp('c', [src({ sends: { ret: 1 } }), ret({ blend: 'difference' })])]), 'c', 3);
+    expect(above.data).toEqual(alone.data);
+  });
+});
+
 describe("Moshpit's own recipes", () => {
   const ours = ['Moving datamosh', 'Kaleido tunnel', 'Slit-scan drift', 'Stutter cut', 'VHS melt', 'Motion map'];
   for (const name of ours)

@@ -219,7 +219,7 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
   const rowH = useTrackH(track.id);
   const [over, setOver] = useState(false);
   return (
-    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '') + (picked ? ' sel' : '') + (depth ? ' child' : '') + (group ? ' grp' : '')} style={{ height: rowH, ['--depth' as string]: depth }} data-depth={depth}>
+    <div className={'trow' + (track.mute ? ' muted' : '') + (current ? ' current' : '') + (picked ? ' sel' : '') + (depth ? ' child' : '') + (group ? ' grp' : '') + (track.return ? ' return' : '')} style={{ height: rowH, ['--depth' as string]: depth }} data-depth={depth}>
       <div
         className="thead" style={{ width: HEAD }}
         title="Click to select the track; Shift-click extends, Ctrl/Cmd-click adds. Ctrl/Cmd+G groups the selected tracks"
@@ -241,8 +241,9 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
             {collapsed ? '▸' : '▾'}
           </button>
         )}
+        {track.return && <span className="retmark" title="A return track: it shows what the tracks under it send to it (Mixer, or the Clip tab's Sends), through its insert">↩</span>}
         <input
-          className="tname" aria-label="Track name" title={group ? 'Group track: its effects run on top of the tracks beneath it' : 'Track name'} value={track.name}
+          className="tname" aria-label="Track name" title={group ? 'Group track: its effects run on top of the tracks beneath it' : track.return ? 'Return track: its picture is the sends it receives, through its insert' : 'Track name'} value={track.name}
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
@@ -283,7 +284,8 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
         </div>
       </div>
       <div
-        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '') + (track.frozen ? ' frozen' : '')} data-track={track.id} data-comp={compId} style={{ width: frames * zoom }}
+        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '') + (track.frozen ? ' frozen' : '') + (track.return ? ' return' : '')} data-track={track.id} data-comp={compId} style={{ width: frames * zoom }}
+        title={track.return ? 'A return track has no clips: it shows what is sent to it' : undefined}
         onPointerDown={(e) => {
           // Clicking empty lane: deselect, make this the current track and move the playhead.
           actions.selectClip(null);
@@ -293,8 +295,8 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
         }}
         onDragOver={(e) => {
           e.preventDefault();
-          e.dataTransfer.dropEffect = 'copy';
-          setOver(true);
+          e.dataTransfer.dropEffect = track.return ? 'none' : 'copy';
+          setOver(!track.return);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={(e) => {
@@ -302,6 +304,7 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           e.preventDefault();
           e.stopPropagation();
           setOver(false);
+          if (track.return) return setStatus(`${track.name} is a return track: it has no clips of its own, it shows what is sent to it.`, 'err');
           const r = e.currentTarget.getBoundingClientRect();
           const start = Math.max(0, snapFrame((e.clientX - r.left) / store.getState().zoom, null));
           const insert = e.altKey;
@@ -310,6 +313,7 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           else if (e.dataTransfer.files.length) addBrowserFiles(e.dataTransfer.files, { to: 'track', track: track.id, start, insert });
         }}
       >
+        {track.return && <span className="retlane">return · receives sends from the tracks below</span>}
         {track.clips.map((c) => <ClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} compId={compId} group={!!group} />)}
       </div>
     </div>
@@ -659,6 +663,8 @@ function CompBar() {
         <button type="button" className="btn mini" title="New track above the current one" onClick={addTrack}>+ Track</button>
         <button type="button" className="btn mini" title="New audio track (for a song, stems, or a video's sound)" onClick={addAudioTrack}>+ Audio</button>
         <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
+        <button type="button" className="btn mini" id="addReturn" title="A return track on top of the comp: it shows what the tracks under it send to it, through its own insert (a shared effect, like a reverb send). Set sends in the Mixer or the Clip tab" onClick={() => { const id = tryRun<string>('track.addReturn', { comp: comp.id }); if (id) store.setState({ trackId: id, trackSel: [id], mixer: true }); }}>+ Return</button>
+        <MixerToggle />
         <button type="button" className="btn mini" title="Combine selected clips into a mosh clip (Ctrl/Cmd+G)" onClick={combineSelected}>Combine</button>
         <GroupButtons />
         <LanesToggle />
@@ -850,6 +856,16 @@ function Overview({ comp }: { comp: Comp }) {
         <div className="ovwin" style={{ left: pct(win.left), width: pct(Math.min(total - win.left, win.width)) }} />
       </div>
     </div>
+  );
+}
+
+/** The mixer view: every track as a channel strip with blend, opacity, sends, mute and solo. */
+function MixerToggle() {
+  const on = useApp((s) => s.mixer);
+  return (
+    <button type="button" id="mixer" className={'btn mini' + (on ? ' on' : '')} aria-pressed={on} title="Mixer: every track as a channel strip (blend, opacity, sends to the returns, mute, solo), above the timeline" onClick={() => store.setState({ mixer: !on })}>
+      Mixer
+    </button>
   );
 }
 

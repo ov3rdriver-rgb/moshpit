@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Sends, returns and the mixer (2026-10-31)
+
+Inserts, phase 2. **+ Return** on the timeline bar adds a **return track** (Ableton's) on top of the comp: it has no clips; its picture is the tracks under it that **send** to it, each at its send level (the track's picture after its own insert), summed, then through the return's own insert, then blended like any track. So one effect can sit on a return and several tracks can feed it at different amounts, the way a reverb send works, and a track's send to a datamosh or feedback return gives the "wet" version a life of its own over the dry one. A return only hears the tracks under it (compositing order is the signal flow). Sends live in the **Mixer** (the Mixer button on the timeline bar: every track as a channel strip with name, blend, opacity fader, sends, mute, solo, insert and freeze) and in the Clip tab's **Sends** panel under the track insert. `track.addReturn`, `track.send {to, level}` are the commands; removing a return removes its sends; clips can't go on a return. Returns freeze like any track.
+
 ## Takes and Freeze (2026-10-31)
 
 Step 6 of the timeline plan, the last of the editing steps.

@@ -351,6 +351,28 @@ describe('automation', () => {
     expect(main(tr).triggers![0]).toMatchObject({ action: 'take', clip: id });
   });
 
+  it('returns and sends: a return goes on top with no clips, sends are 0–1 to a return of the comp, and leave with it', () => {
+    const { p: p0 } = setup();
+    const track = main(p0).tracks[0].id;
+    const r = run(p0, ['track.addReturn', { comp: p0.mainComp }]);
+    const ret = r.results[0] as string;
+    let p = r.p;
+    expect(main(p).tracks[0]).toMatchObject({ id: ret, name: 'Return A', return: true, clips: [] });
+    expect(run(p, ['track.addReturn', { comp: p.mainComp }]).p.comps[0].tracks[0].name).toBe('Return B');
+    expect(() => runCommand(p, 'clip.addMedia', { track: ret, start: 0, source: { media: 'img' }, length: 5 })).toThrow(/return/);
+    expect(() => runCommand(p, 'clip.move', { clip: main(p).tracks[1].clips[0].id, start: 0, track: ret })).toThrow(/return/);
+    p = run(p, ['track.send', { track, to: ret, level: 0.5 }]).p;
+    expect(main(p).tracks[1].sends).toEqual({ [ret]: 0.5 });
+    expect(() => runCommand(p, 'track.send', { track, to: track, level: 1 })).toThrow(/itself/);
+    expect(() => runCommand(p, 'track.send', { track: ret, to: track, level: 1 })).toThrow(/return/);
+    expect(() => runCommand(p, 'track.send', { track, to: ret, level: 2 })).toThrow();
+    p = run(p, ['track.send', { track, to: ret, level: 0 }]).p;
+    expect('sends' in main(p).tracks[1]).toBe(false);
+    p = run(p, ['track.send', { track, to: ret, level: 1 }], ['track.remove', { track: ret }]).p;
+    expect(main(p).tracks.some((t) => t.return)).toBe(false);
+    expect('sends' in main(p).tracks[0]).toBe(false);
+  });
+
   it('track.freeze: the video stands in for the track, edits to it are refused until it thaws, its mixer stays live', () => {
     const { p: p0, fx } = setup();
     const id = firstClip(p0).id, track = main(p0).tracks[0].id;

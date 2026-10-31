@@ -179,6 +179,34 @@ describe('audio', () => {
     expect(a.duration).toBeGreaterThan(1.9);
     expect(a.duration).toBeLessThan(2.15);
   });
+
+  it('retimes and reverses pieces tape-style', async () => {
+    // One second of the click at half speed lasts two seconds and then stops; a reversed piece still decodes and sounds.
+    const W = 64, H = 48, N = 75, out = join(dir, 'retime.mp4');
+    const e = new Encoder({
+      out, format: 'h264', width: W, height: H, fps: 25, frames: N,
+      audio: [{ path: click, start: 0, at: 0, duration: 1, gain: 1, speed: 0.5 }],
+    });
+    for (let i = 0; i < N; i++) await e.write(new Uint8Array(W * H * 4).fill(i * 4));
+    await e.end();
+    const pcm = await decodeMono(out, 22050);
+    const rms = (from: number, to: number) => {
+      let s = 0, n = 0;
+      for (let i = Math.floor(from * 22050); i < Math.min(pcm.length, Math.floor(to * 22050)); i++, n++) s += pcm[i] * pcm[i];
+      return Math.sqrt(s / Math.max(1, n));
+    };
+    expect(rms(1.2, 1.9)).toBeGreaterThan(0.02);
+    expect(rms(2.3, 3)).toBeLessThan(0.005);
+    const rev = join(dir, 'reverse.mp4');
+    const e2 = new Encoder({ out: rev, format: 'h264', width: W, height: H, fps: 25, frames: 25, audio: [{ path: click, start: 0, at: 0, duration: 1, gain: 1, reverse: true, speed: 2 }] });
+    for (let i = 0; i < 25; i++) await e2.write(new Uint8Array(W * H * 4).fill(i * 4));
+    await e2.end();
+    const r = await decodeMono(rev, 22050);
+    expect(r.length).toBeCloseTo(22050, -3);
+    let s = 0;
+    for (let i = 0; i < 11025; i++) s += r[i] * r[i];
+    expect(Math.sqrt(s / 11025)).toBeGreaterThan(0.02);
+  });
 });
 
 describe('codec mosh', () => {

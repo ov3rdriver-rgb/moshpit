@@ -37,9 +37,14 @@ export interface AudioAnalysis {
   key?: { name: string; root: number; mode: 'major' | 'minor'; confidence: number };
 }
 
-/** One piece of audio in an export mix: `duration` seconds of `path` from `start`, placed at `at` seconds, at `gain`. */
+/**
+ * One piece of audio in an export mix: `duration` seconds of `path` from `start`, placed at `at` seconds, at `gain`.
+ * Played at `speed` (tape-style: the pitch moves with it, so it lasts duration/speed seconds), backwards if `reverse`.
+ */
 export interface AudioInput {
   path: string;
+  speed?: number;
+  reverse?: boolean;
   start: number;
   at: number;
   duration: number;

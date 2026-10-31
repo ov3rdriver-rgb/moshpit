@@ -1,8 +1,8 @@
 // Background export queue: renders a comp frame by frame in the pool and streams frames to an ffmpeg encoder in main.
 // Also resamples a range into a new media item (a ProRes 4444 file) the same way.
-import type { Comp } from '@moshpit/engine';
+import type { Clip, Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
-import { audibleClips, fadesOf, locateClip, type Project } from '@moshpit/project';
+import { audibleClips, audioSpan, fadesOf, locateClip, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
 import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip, tryRun } from './controller';
 import { registerVideo } from './media';
@@ -24,11 +24,20 @@ function mixdown(p: Project, comp: Comp, range: { in: number; out: number }): Au
     const from = Math.max(r0, s0), to = Math.min(r1, s1);
     if (!m?.path || to <= from) return [];
     const { fadeIn, fadeOut } = fadesOf(clip, fps);
+    const span = audioSpan(clip, m.audio?.duration ?? m.video?.duration ?? Infinity, from - s0, to - s0);
+    if (!span) return [];
     return [{
-      path: m.path, start: clip.in + (from - s0), at: from - r0, duration: to - from, gain,
+      path: m.path, start: span.start, at: from - r0, duration: span.duration, gain, speed: span.speed, reverse: span.reverse,
       ...(fadeIn || fadeOut ? { fades: { fadeIn, fadeOut, offset: from - s0, length: s1 - s0 } } : {}),
     }];
   });
+}
+
+/** A video's own sound under its picture clip, at the clip's speed and direction, over the export range. */
+function videoSound(m: { path?: string; video?: { duration: number } }, s: { in?: number }, c: Clip, range: { in: number; out: number }, fps: number): AudioInput[] {
+  const from = (range.in - c.start) / fps, to = (range.out - c.start) / fps;
+  const span = audioSpan({ in: s.in ?? 0, speed: c.speed, reverse: c.reverse }, m.video?.duration ?? Infinity, from, Math.max(from, to));
+  return span && m.path ? [{ path: m.path, start: span.start, at: 0, duration: span.duration, gain: 1, speed: span.speed, reverse: span.reverse }] : [];
 }
 
 interface Task {
@@ -215,7 +224,7 @@ async function run(t: Task) {
     ...(t.audio === 'tracks' && comp.audio.some((a) => a.clips.length)
       ? { audio: mixdown(project, comp, t.range) }
       : t.audio !== 'none' && audioSrc
-        ? { audio: [{ path: audioSrc.m!.path!, start: ('in' in audioSrc.s ? (audioSrc.s.in ?? 0) : 0) + (t.range.in - audioSrc.c.start) / comp.fps, at: 0, duration: job.frames / comp.fps, gain: 1 }] }
+        ? { audio: videoSound(audioSrc.m!, audioSrc.s, audioSrc.c, t.range, comp.fps) }
         : {}),
   };
   update(id, { state: 'running', startedAt: Date.now() });

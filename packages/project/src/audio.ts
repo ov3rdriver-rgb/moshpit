@@ -175,10 +175,11 @@ def({
 });
 def({
   name: 'audio.setClip',
-  description: 'Set an audio clip\'s gain (linear), in-point (seconds; slipping the sound under the clip), or fades (frames from each end; 0 removes one).',
+  description: 'Set an audio clip\'s gain (linear), in-point (seconds; slipping the sound under the clip), fades (frames from each end; 0 removes one), speed (tape-style, the pitch follows) or reverse. Speed and reverse also set a linked picture clip\'s.',
   args: {
     clip: str('Audio clip id'), gain: num('Linear gain', true, 0, 4), in: num('Seconds into the audio', true, 0),
     fadeIn: int('Fade-in length in frames', true, 0), fadeOut: int('Fade-out length in frames', true, 0),
+    speed: num('Playback speed (1 is normal)', true, 0.05, 16), reverse: bool('Play backwards', true),
   },
   apply(p, a) {
     const { clip } = locateAudioClip(p, a.clip as string);
@@ -190,8 +191,42 @@ def({
         if (v > 0) clip[k] = v;
         else delete clip[k];
       }
+    if (a.speed !== undefined || a.reverse !== undefined) {
+      setTime(clip, a);
+      // The picture this is the sound of follows (they play as one).
+      for (const k of linkedPictures(p, clip)) setTime(k, a);
+    }
   },
 });
+
+/** Apply speed / reverse arguments to a picture or audio clip (defaults are left out of the file). */
+export function setTime(clip: { speed?: number; reverse?: boolean }, a: Record<string, unknown>) {
+  if (a.speed !== undefined) { if (a.speed === 1) delete clip.speed; else clip.speed = a.speed as number; }
+  if (a.reverse !== undefined) { if (a.reverse) clip.reverse = true; else delete clip.reverse; }
+}
+
+/** The picture clips linked to an audio clip (its video), or the audio clips linked to a picture clip (its sound). */
+export const linkedPictures = (p: Project, clip: { link?: string }) =>
+  clip.link ? p.comps.flatMap((c) => c.tracks.flatMap((t) => t.clips)).filter((k) => k.link === clip.link) : [];
+export const linkedSounds = (p: Project, clip: { link?: string }) =>
+  clip.link ? p.comps.flatMap((c) => c.audio.flatMap((t) => t.clips)).filter((k) => k.link === clip.link) : [];
+
+/**
+ * The stretch of a media file an audio clip plays over clip seconds [from, to): where it starts in the file,
+ * how many file seconds it covers (fewer when the file runs out), and the speed and direction to play it at.
+ * Forward from the in-point at `speed`; reversed, it runs from the end of the file back towards the in-point,
+ * as the picture does. Null when nothing of the file falls in the window.
+ */
+export function audioSpan(clip: Pick<AudioClip, 'in' | 'speed' | 'reverse'>, fileSeconds: number, from: number, to: number) {
+  const speed = clip.speed && clip.speed > 0 ? clip.speed : 1, reverse = !!clip.reverse;
+  const lo = Math.max(0, Math.min(clip.in, fileSeconds));
+  let a: number, b: number;
+  if (reverse) { a = Math.max(lo, fileSeconds - to * speed); b = Math.min(fileSeconds, fileSeconds - from * speed); }
+  else { a = Math.min(fileSeconds, clip.in + from * speed); b = Math.min(fileSeconds, clip.in + to * speed); }
+  if (b - a <= 1e-6) return null;
+  // Reversed, the window may be cut short at the in-point: the sound then ends early, not late.
+  return { start: a, duration: b - a, speed, reverse };
+}
 
 /** An audio clip's fades in seconds, each no longer than the clip (trimming can leave a fade longer than it). */
 export function fadesOf(clip: AudioClip, fps: number) {

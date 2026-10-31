@@ -1,7 +1,7 @@
 // Audio in the renderer: decoded buffers per media item, analysis and peaks, and a Web Audio mix of a comp's
 // audio tracks that plays in sync with the playhead (and drives the playback clock while it plays).
 import type { Comp, MediaItem } from '@moshpit/engine';
-import { audibleClips, fadesOf } from '@moshpit/project';
+import { audibleClips, audioSpan, fadesOf } from '@moshpit/project';
 import type { AudioData } from '../shared/api';
 import { store } from './store';
 
@@ -34,6 +34,26 @@ export function prepareAudio(m: MediaItem): Promise<AudioData> | null {
 }
 
 export const audioData = (hash: string) => data.get(hash);
+
+/** A media item's audio backwards (made once, for reversed clips). */
+const reversed = new Map<string, Promise<AudioBuffer>>();
+function reversedBuffer(m: MediaItem): Promise<AudioBuffer> {
+  let r = reversed.get(m.hash);
+  if (!r) {
+    r = buffer(m).then((b) => {
+      const out = context().createBuffer(b.numberOfChannels, b.length, b.sampleRate);
+      for (let ch = 0; ch < b.numberOfChannels; ch++) {
+        const d = b.getChannelData(ch).slice();
+        d.reverse();
+        out.copyToChannel(d, ch);
+      }
+      return out;
+    });
+    r.catch(() => reversed.delete(m.hash));
+    reversed.set(m.hash, r);
+  }
+  return r;
+}
 
 function buffer(m: MediaItem): Promise<AudioBuffer> {
   let b = buffers.get(m.hash);
@@ -86,7 +106,7 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
   if (c.state !== 'running') await c.resume();
   const bufs = await Promise.all(clips.map(({ clip }) => {
     const m = p.media.find((x) => x.id === clip.media);
-    return m ? buffer(m).catch(() => null) : Promise.resolve(null);
+    return m ? (clip.reverse ? reversedBuffer(m) : buffer(m)).catch(() => null) : Promise.resolve(null);
   }));
   if (mine !== session) return false;
   // Decoding can take a moment the first time: join wherever playback has got to by now.
@@ -99,10 +119,14 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
     const s0 = clip.start / fps, s1 = Math.min((clip.start + clip.length) / fps, until);
     const from = Math.max(t, s0);
     if (s1 <= from) return;
-    const offset = clip.in + (from - s0);
-    if (offset >= b.duration) return;
+    // The stretch of the file this window plays, at the clip's speed and direction (a reversed clip plays the
+    // reversed buffer, on which the file's end is 0).
+    const span = audioSpan(clip, b.duration, from - s0, s1 - s0);
+    if (!span) return;
+    const offset = span.reverse ? b.duration - (span.start + span.duration) : span.start;
     const src = c.createBufferSource(), g = c.createGain();
     src.buffer = b;
+    src.playbackRate.value = span.speed;
     // Fades: linear ramps in clip time, starting from wherever in a fade playback begins.
     const { fadeIn, fadeOut } = fadesOf(clip, fps), t0 = base! + from, end = clip.start / fps + clip.length / fps;
     const env = (t: number) => Math.min(fadeIn ? (t - s0) / fadeIn : 1, fadeOut ? (end - t) / fadeOut : 1, 1);
@@ -113,7 +137,7 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
       g.gain.linearRampToValueAtTime(0, base! + end);
     } else if (fadeOut) g.gain.linearRampToValueAtTime(0, base! + end);
     src.connect(g).connect(c.destination);
-    src.start(t0, offset, Math.min(s1 - from, b.duration - offset));
+    src.start(t0, offset, span.duration);
     sources.push(src);
   });
   return true;

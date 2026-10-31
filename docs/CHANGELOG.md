@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Sound follows clip speed and reverse (2026-10-31)
+
+A slowed, sped-up or reversed video clip used to keep its sound at 1× forwards. Now its linked audio clip takes the same speed and direction (and setting them on the sound sets the picture), tape-style: the pitch drops as it slows and rises as it speeds up, in playback (Web Audio's playback rate; a reversed copy of the buffer) and in exports (ffmpeg `asetrate` and `areverse`), so what you hear while editing is what the file gets. Audio-only clips have the same controls in a new **Audio clip** panel on the Clip tab (gain, speed, reverse) when the clip is selected, and show their speed at their tail. `audio.setClip {speed, reverse}` is the command; `audioSpan` works out the stretch of the file a window plays. Hold/loop/ping-pong past the end are picture-only: the sound stops at the file's end.
+
 ## Sends, returns and the mixer (2026-10-31)
 
 Inserts, phase 2. **+ Return** on the timeline bar adds a **return track** (Ableton's) on top of the comp: it has no clips; its picture is the tracks under it that **send** to it, each at its send level (the track's picture after its own insert), summed, then through the return's own insert, then blended like any track. So one effect can sit on a return and several tracks can feed it at different amounts, the way a reverb send works, and a track's send to a datamosh or feedback return gives the "wet" version a life of its own over the dry one. A return only hears the tracks under it (compositing order is the signal flow). Sends live in the **Mixer** (the Mixer button on the timeline bar: every track as a channel strip with name, blend, opacity fader, sends, mute, solo, insert and freeze) and in the Clip tab's **Sends** panel under the track insert. `track.addReturn`, `track.send {to, level}` are the commands; removing a return removes its sends; clips can't go on a return. Returns freeze like any track.

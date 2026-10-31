@@ -3,6 +3,7 @@
 import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_TYPES, type Clip, type ClipSource, type Track, type TransitionType } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { locateClip, locateTrack, type Project } from './model';
+import { linkedSounds, setTime } from './audio';
 
 const def = (d: CommandDef) => {
   COMMANDS[d.name] = d;
@@ -117,8 +118,11 @@ def({
     const { clip } = locateClip(p, a.clip as string);
     if (a.disabled !== undefined) clip.disabled = (a.disabled as boolean) || undefined;
     if (a.color !== undefined) clip.color = a.color === 'none' ? undefined : (a.color as string);
-    if (a.speed !== undefined) { if (a.speed === 1) delete clip.speed; else clip.speed = a.speed as number; }
-    if (a.reverse !== undefined) { if (a.reverse) clip.reverse = true; else delete clip.reverse; }
+    if (a.speed !== undefined || a.reverse !== undefined) {
+      setTime(clip, a);
+      // The clip's sound follows its picture (tape-style: the pitch moves with the speed).
+      for (const k of linkedSounds(p, clip)) setTime(k, a);
+    }
     if (a.end !== undefined) { if (a.end === 'hold') delete clip.end; else clip.end = a.end as Clip['end']; }
   },
 });

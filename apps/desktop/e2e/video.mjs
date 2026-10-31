@@ -71,6 +71,26 @@ try {
   await rendered(page);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage.startsWith('url'), null, { timeout: 30000 });
 
+  // Retime: the picture clip's speed reaches its linked sound (badge on the audio clip); reversing the sound from
+  // its own panel reaches the picture; both back to normal after.
+  const ids = await page.evaluate(() => { const c = window.__moshpitState().project.comps[0]; return { pic: c.tracks[0].clips[0].id, snd: c.audio[0].clips[0].id }; });
+  const times = () => page.evaluate(() => { const c = window.__moshpitState().project.comps[0]; return [c.tracks[0].clips[0], c.audio[0].clips[0]].map((k) => [k.speed ?? 1, !!k.reverse]); });
+  await page.locator('.clip').first().click({ position: { x: 20, y: 10 } });
+  await page.click('[role="tab"] >> text=Clip');
+  await page.locator(`#speed-${ids.pic}`).fill('-1');
+  assert.deepEqual(await times(), [[0.5, false], [0.5, false]], 'the sound takes the picture\'s speed');
+  await page.waitForSelector('.aclip[data-time="0.5×"]');
+  await page.locator(`[data-aclip="${ids.snd}"]`).click({ position: { x: 20, y: 10 } });
+  await page.check(`#arev-${ids.snd}`);
+  assert.deepEqual(await times(), [[0.5, true], [0.5, true]], 'the picture takes the sound\'s direction');
+  await page.waitForSelector('.aclip[data-time="◀ 0.5×"]');
+  await rendered(page);
+  await page.uncheck(`#arev-${ids.snd}`);
+  await page.locator(`#aspeed-${ids.snd}`).fill('0');
+  assert.deepEqual(await times(), [[1, false], [1, false]]);
+  await page.locator('.clip').first().click({ position: { x: 20, y: 10 } });
+  await page.waitForSelector('.fx[data-fx="noise"]');
+
   // Scrub: the playhead moves and the frame renders.
   const box = await page.locator('.ruler').boundingBox();
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);

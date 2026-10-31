@@ -173,6 +173,10 @@ export interface AudioClip {
   fadeOut?: number;
   /** Shared with the media clip whose sound this is: they move, trim, split and delete together. */
   link?: string;
+  /** Playback speed (1 is normal), tape-style: the pitch moves with it. A linked picture clip's speed sets it. */
+  speed?: number;
+  /** Play the sound backwards (from the end of the file back to the in-point). */
+  reverse?: boolean;
 }
 
 /** An audio track: stems, a mix, or a video's sound. Tracks are mixed for playback and export. */

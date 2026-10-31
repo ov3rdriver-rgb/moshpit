@@ -45,7 +45,13 @@ export function volume(p: AudioInput): string {
 function audioMix(pieces: AudioInput[], seconds: number, codec: string[]): string[] {
   const chains = pieces.map((p, i) => {
     const ms = Math.max(0, Math.round(p.at * 1000));
-    return `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,${volume(p)},adelay=${ms}:all=1[a${i}]`;
+    // Reverse and retime first (tape-style: the sample rate is re-labelled, so the pitch moves with the speed,
+    // as the Web Audio playback does), then the fades run in output time.
+    const time = [
+      ...(p.reverse ? ['areverse'] : []),
+      ...(p.speed && p.speed !== 1 ? [`asetrate=${Math.round(48000 * p.speed)}`, 'aresample=48000'] : []),
+    ];
+    return `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,${[...time, volume(p)].join(',')},adelay=${ms}:all=1[a${i}]`;
   });
   const mix = `${pieces.map((_, i) => `[a${i}]`).join('')}amix=inputs=${pieces.length}:normalize=0:duration=longest,apad,atrim=end=${seconds.toFixed(6)}[aout]`;
   return ['-filter_complex', [...chains, mix].join(';'), '-map', '0:v', '-map', '[aout]', ...codec];

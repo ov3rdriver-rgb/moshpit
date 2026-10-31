@@ -970,6 +970,8 @@ textarea.txt{resize:vertical;font:inherit;padding:4px 6px;color:var(--fg);line-h
 /* A transition from the clip before: a hatched band over the head of the clip it plays on. */
 .clip .trans{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,211,107,.35) 0 4px,rgba(255,211,107,.08) 4px 8px);border-right:2px solid #ffd36b;pointer-events:none;overflow:hidden}
 .clip .trans i{position:absolute;left:3px;bottom:2px;font-style:normal;font-family:var(--mono);font-size:9px;color:#ffd36b;white-space:nowrap}
+/* An audio clip's speed and direction, at its tail. */
+.aclip[data-time]::after{content:attr(data-time);position:absolute;right:3px;bottom:2px;font-family:var(--mono);font-size:9px;color:#9ddcff;background:rgba(0,0,0,.45);padding:0 3px;border-radius:3px;pointer-events:none}
 /* Takes: which of the clip's kept seeds it is on, at its tail. */
 .clip .tk{position:absolute;right:3px;bottom:2px;font-style:normal;font-family:var(--mono);font-size:9px;color:#c9b6ff;background:rgba(0,0,0,.45);padding:0 3px;border-radius:3px;pointer-events:none}
 .takelist{display:flex;flex-wrap:wrap;gap:4px;padding:4px 8px 8px}

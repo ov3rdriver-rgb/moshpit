@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  audibleClips, barBeat, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, audioSpan, barBeat, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -349,6 +349,29 @@ describe('automation', () => {
     // A trigger can step a clip's takes.
     const tr = run(p, ['trigger.add', { comp: p.mainComp, trigger: { action: 'take', clip: id } }]).p;
     expect(main(tr).triggers![0]).toMatchObject({ action: 'take', clip: id });
+  });
+
+  it('clip speed and reverse reach the linked sound and back, and audioSpan picks the stretch of the file to play', () => {
+    const { p: p0 } = setup();
+    const id = firstClip(p0).id;
+    const r = run(p0, ['media.add', { item: VID }], ['audio.addTrack', { comp: p0.mainComp }]);
+    const at = r.results[1] as string;
+    const r2 = run(r.p, ['audio.addClip', { track: at, start: 0, media: 'vid', length: 60 }]);
+    const aid = r2.results[0] as string;
+    let p = run(r2.p, ['clip.link', { clip: id, audio: aid }], ['clip.set', { clip: id, speed: 0.5, reverse: true }]).p;
+    const sound = (q: Project) => main(q).audio[0].clips[0];
+    expect(sound(p)).toMatchObject({ speed: 0.5, reverse: true });
+    p = run(p, ['audio.setClip', { clip: aid, speed: 1, reverse: false }]).p;
+    expect('speed' in firstClip(p) || 'reverse' in firstClip(p) || 'speed' in sound(p) || 'reverse' in sound(p)).toBe(false);
+    p = run(p, ['clip.unlink', { clip: id }], ['clip.set', { clip: id, speed: 2 }]).p;
+    expect(sound(p).speed).toBeUndefined();
+    // Forward: the in-point plus clip time at speed, cut at the file's end. Reversed: from the end back, cut at the in-point.
+    expect(audioSpan({ in: 1, speed: 2 }, 10, 0.5, 2)).toEqual({ start: 2, duration: 3, speed: 2, reverse: false });
+    expect(audioSpan({ in: 1 }, 10, 8, 12)).toEqual({ start: 9, duration: 1, speed: 1, reverse: false });
+    expect(audioSpan({ in: 1 }, 10, 9, 12)).toBeNull();
+    expect(audioSpan({ in: 1, reverse: true }, 10, 0, 2)).toEqual({ start: 8, duration: 2, speed: 1, reverse: true });
+    expect(audioSpan({ in: 1, speed: 0.5, reverse: true }, 10, 16, 20)).toEqual({ start: 1, duration: 1, speed: 0.5, reverse: true });
+    expect(audioSpan({ in: 1, reverse: true }, 10, 9.5, 12)).toBeNull();
   });
 
   it('returns and sends: a return goes on top with no clips, sends are 0–1 to a return of the comp, and leave with it', () => {

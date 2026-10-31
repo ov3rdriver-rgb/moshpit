@@ -234,7 +234,7 @@ function ClipTime() {
     <section className="panel cliptime">
       <div className="ph"><h2>Time</h2><span className="aux">how the sources play</span></div>
       <div className="params">
-        <div className="prm" title="Playback speed of the sources: below 1 slows (frames repeat, no blending), above 1 skips. The clip's own length doesn't change">
+        <div className="prm" title="Playback speed of the sources: below 1 slows (frames repeat, no blending), above 1 skips. The clip's own length doesn't change. Linked sound follows, tape-style (its pitch moves with the speed)">
           <label htmlFor={`speed-${clip.id}`}>Speed</label>
           <input
             type="range" id={`speed-${clip.id}`} min={-2} max={4} step={0.05} value={Math.log2(speed)}
@@ -293,6 +293,39 @@ function TransitionPanel() {
             <output>{tr.length} f · {(tr.length / comp.fps).toFixed(2)} s</output>
           </div>
         )}
+      </div>
+    </section>
+  );
+}
+
+/** A selected audio clip: gain, speed and direction (a linked picture clip shares the speed and direction). */
+function AudioClipPanel() {
+  const clip = useApp((s) => (s.audioClipId ? currentComp(s).audio.flatMap((t) => t.clips).find((k) => k.id === s.audioClipId) ?? null : null));
+  const name = useApp((s) => (clip ? s.project.media.find((m) => m.id === clip.media)?.name : undefined));
+  if (!clip) return null;
+  const set = (o: Record<string, unknown>, gesture?: string) => tryRun('audio.setClip', { clip: clip.id, ...o }, gesture);
+  const speed = clip.speed ?? 1;
+  return (
+    <section className="panel audioclip">
+      <div className="ph"><h2>Audio clip</h2><span className="aux">{name ?? 'missing'}{clip.link ? ' · linked to its picture' : ''}</span></div>
+      <div className="params">
+        <div className="prm" title="The clip's own volume (linear; the track's volume is on its header)">
+          <label htmlFor={`again-${clip.id}`}>Gain</label>
+          <input type="range" id={`again-${clip.id}`} min={0} max={2} step={0.01} value={clip.gain} onChange={(e) => set({ gain: +e.target.value }, `again:${clip.id}`)} onPointerUp={() => actions.endGesture()} onDoubleClick={() => set({ gain: 1 })} />
+          <output>{clip.gain.toFixed(2)}</output>
+        </div>
+        <div className="prm" title="Playback speed, tape-style: the pitch drops as it slows and rises as it speeds up. A linked picture clip follows">
+          <label htmlFor={`aspeed-${clip.id}`}>Speed</label>
+          <input
+            type="range" id={`aspeed-${clip.id}`} min={-2} max={4} step={0.05} value={Math.log2(speed)}
+            onChange={(e) => set({ speed: Math.round(2 ** +e.target.value * 100) / 100 }, `aspeed:${clip.id}`)} onPointerUp={() => actions.endGesture()} onDoubleClick={() => set({ speed: 1 })}
+          />
+          <output>{speed.toFixed(2)}×</output>
+        </div>
+        <div className="prm wide" title="Play the sound backwards (from the end of the file back to the in-point). A linked picture clip follows">
+          <label htmlFor={`arev-${clip.id}`}>Reverse</label>
+          <input type="checkbox" id={`arev-${clip.id}`} checked={!!clip.reverse} onChange={(e) => set({ reverse: e.target.checked })} />
+        </div>
       </div>
     </section>
   );
@@ -715,6 +748,7 @@ export function Rack() {
       </div>
       {tab === 'bin' && <MediaBin />}
       {tab === 'clip' && autoClip && <AutoClipPanel clip={autoClip} />}
+      {tab === 'clip' && <AudioClipPanel />}
       {tab === 'clip' && (
         <>
           <Sources />

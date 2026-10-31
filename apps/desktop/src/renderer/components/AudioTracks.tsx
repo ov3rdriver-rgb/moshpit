@@ -75,7 +75,8 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
       className={'aclip' + (selected ? ' sel' : '') + (clip.link ? ' linked' : '')}
       data-aclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${name} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade; right-click for BPM and key${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
+      title={`${name}${clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ''}${clip.reverse ? ' · reversed' : ''} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade; right-click for BPM and key${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
+      data-time={clip.speed || clip.reverse ? `${clip.reverse ? '◀ ' : ''}${clip.speed && clip.speed !== 1 ? `${clip.speed}×` : ''}`.trim() : undefined}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();

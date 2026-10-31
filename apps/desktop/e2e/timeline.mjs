@@ -335,6 +335,20 @@ try {
   await page.waitForSelector(`[data-clip="${b2}"] .trans[data-transition="bleed"]`);
   await page.locator(`#trl-${b1}`).fill('20');
   assert.equal((await transitionOf(b1)).length, 20);
+  // A wipe has a direction; dragging the band's edge on the timeline sets the length.
+  await page.selectOption(`#tr-${b1}`, 'wipe');
+  await page.selectOption(`#trd-${b1}`, 'up');
+  assert.deepEqual(await transitionOf(b1), { type: 'wipe', length: 20, dir: 'up' });
+  {
+    const zoomNow = await state(page, (s) => s.zoom);
+    const h = await page.locator(`[data-transition-handle="${b2}"]`).boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + 10 * zoomNow, h.y + h.height / 2, { steps: 5 });
+    await page.mouse.up();
+    assert.equal((await transitionOf(b1)).length, 30, 'the band drag lengthened the transition by 10 frames');
+  }
+  await page.selectOption(`#tr-${b1}`, 'bleed');
   // A frame inside the transition renders (a bleed re-renders back to the cut when scrubbed to cold).
   const b2start = (await clipsOf(page))[1].find((c) => c.id === b2).start;
   await page.evaluate((f) => window.__moshpitSet({ frame: f }), b2start + 2);
@@ -389,9 +403,10 @@ try {
   await page.keyboard.press('Control+T');
   assert.equal(await transitionOf(b1), null);
 
-  // Returns and the mixer: + Return puts a return on top and opens the mixer; a send slider on the video track's
+  // Returns and the mixer: + Return in the mixer puts a return on top; a send slider on the video track's
   // strip feeds it; the frame renders; deleting the return from its strip's row takes the send with it.
   const tracksBeforeReturn = await state(page, (s) => s.project.comps[0].tracks.length);
+  await page.click('#mixer');
   await page.click('#addReturn');
   const retId = await state(page, (s) => s.project.comps[0].tracks[0].id);
   assert.ok(await state(page, (s) => s.project.comps[0].tracks[0].return), 'the return is the top track');

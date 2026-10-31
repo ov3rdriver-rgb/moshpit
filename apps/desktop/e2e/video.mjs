@@ -79,15 +79,37 @@ try {
   await page.click('[role="tab"] >> text=Clip');
   await page.locator(`#speed-${ids.pic}`).fill('-1');
   assert.deepEqual(await times(), [[0.5, false], [0.5, false]], 'the sound takes the picture\'s speed');
-  await page.waitForSelector('.aclip[data-time="0.5×"]');
+  await page.waitForSelector('.aclip .tm:text-is("0.5×")');
   await page.locator(`[data-aclip="${ids.snd}"]`).click({ position: { x: 20, y: 10 } });
   await page.check(`#arev-${ids.snd}`);
   assert.deepEqual(await times(), [[0.5, true], [0.5, true]], 'the picture takes the sound\'s direction');
-  await page.waitForSelector('.aclip[data-time="◀ 0.5×"]');
+  await page.waitForSelector('.aclip .tm:text-is("◀ 0.5×")');
   await rendered(page);
   await page.uncheck(`#arev-${ids.snd}`);
   await page.locator(`#aspeed-${ids.snd}`).fill('0');
   assert.deepEqual(await times(), [[1, false], [1, false]]);
+  // The gain line: drag it up for more, double-click for 1×.
+  {
+    const gl = page.locator(`[data-gain="${ids.snd}"]`);
+    const g = await gl.boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 - 8, { steps: 4 });
+    await page.mouse.up();
+    const gain = () => page.evaluate(() => window.__moshpitState().project.comps[0].audio[0].clips[0].gain);
+    assert.ok((await gain()) > 1, `gain line raised the gain: ${await gain()}`);
+    await gl.dblclick();
+    assert.equal(await gain(), 1);
+  }
+  // View options: filmstrips and waveforms can be switched off and on.
+  await page.click('#showStrips');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage === 'none');
+  await page.click('#showStrips');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.clip')).backgroundImage.startsWith('url'));
+  await page.click('#showWaves');
+  await page.waitForFunction(() => document.querySelectorAll('.aclip canvas').length === 0);
+  await page.click('#showWaves');
+  await page.waitForFunction(() => document.querySelectorAll('.aclip canvas').length === 1);
   await page.locator('.clip').first().click({ position: { x: 20, y: 10 } });
   await page.waitForSelector('.fx[data-fx="noise"]');
 

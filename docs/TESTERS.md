@@ -39,11 +39,11 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - ✱ Cut a clip in two (**B**, or **Ctrl+K** at the playhead), select the first half and press **Ctrl+T**: a dissolve into the second. In the Clip tab under **Transition**, try **Mosh bleed** (a real broken-keyframe datamosh across the cut), **Stutter cut** and **Slit-scan wipe**, and drag the length.
 - Right-click a video clip → **Codec mosh** for a real broken-codec datamosh.
 - Select a clip and click **Variations**: six takes for that clip; click one to keep it. **Shift+R** steps through the takes you kept (the Clip tab's **Takes** panel lists them). A heavy track can be frozen with the **❄** on its header: it plays a rendered video while you work on the others, and any edit offers to unfreeze it.
-- **+ Return** adds a return track: put an effect on it (its fx button), open the **Mixer** (timeline bar) and turn up a track's send to it. The dry track plays on; the return shows the sent part through its effect.
+- Open the **Mixer** (timeline bar) and click **+ Return** for a return track: put an effect on it (its fx button) and turn up a track's send to it. The dry track plays on; the return shows the sent part through its effect.
 - Export an MP4.
 
 **Music** (the heart of it)
-- ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo (right-click the song for its BPM and key). Drag a clip's top corners to fade it in or out.
+- ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo (right-click the song for its BPM and key). Drag a clip's top corners to fade it in or out, and its gain line up or down for volume.
 - ✱ Right-click a slider → **Automate with a curve**. The curve appears as a lane under the track it drives (Ableton style); the bar above it has **+ setting…** for more. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve.
 - Right-click a slider → **Automate from audio**, so the slider follows the kick or the bass.
 - In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.

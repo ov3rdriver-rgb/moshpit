@@ -3,7 +3,7 @@ import { TriggersPanel } from './Triggers';
 import { ControlsPanel } from './Controls';
 import { PerformPanel } from './Perform';
 import { showNodes } from './Nodes';
-import { BASE_PARAMS, compDependsOn, FIT_KEYS, GENERATORS, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, resolveParams, TRANSITION_TYPES, TRANSITIONS, transitionTarget, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
+import { BASE_PARAMS, compDependsOn, FIT_KEYS, GENERATORS, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, resolveParams, TRANSITION_DIRS, TRANSITION_TYPES, TRANSITIONS, transitionDirected, transitionTarget, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { Fragment, useRef, useState } from 'react';
 import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, randomSeed, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
@@ -282,8 +282,16 @@ function TransitionPanel() {
             {TRANSITION_TYPES.map((t) => <option key={t} value={t}>{TRANSITIONS[t].label}</option>)}
           </select>
         </div>
+        {tr && transitionDirected(tr.type) && (
+          <div className="prm wide" title="Which way the edge travels across the picture">
+            <label htmlFor={`trd-${clip.id}`}>Direction</label>
+            <select id={`trd-${clip.id}`} value={tr.dir ?? 'right'} onChange={(e) => set({ dir: e.target.value })}>
+              {TRANSITION_DIRS.map((d) => <option key={d} value={d}>{d === 'right' ? 'left to right' : d === 'left' ? 'right to left' : d === 'down' ? 'top to bottom' : 'bottom to top'}</option>)}
+            </select>
+          </div>
+        )}
         {tr && (
-          <div className="prm" title="How many of the next clip's frames the transition takes">
+          <div className="prm" title="How many of the next clip's frames the transition takes (or drag the band's edge on the timeline)">
             <label htmlFor={`trl-${clip.id}`}>Length</label>
             <input
               type="range" id={`trl-${clip.id}`} min={1} max={max} step={1} value={Math.min(max, tr.length)}

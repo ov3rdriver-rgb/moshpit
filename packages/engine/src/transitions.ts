@@ -16,14 +16,21 @@ export interface Transition {
   type: TransitionType;
   /** Frames, from the cut. */
   length: number;
+  /** Wipe and slit-scan: which way the edge travels (default: left to right). */
+  dir?: TransitionDir;
 }
+
+export const TRANSITION_DIRS = ['right', 'left', 'down', 'up'] as const;
+export type TransitionDir = (typeof TRANSITION_DIRS)[number];
+/** Whether a transition type has a direction. */
+export const transitionDirected = (type: TransitionType) => type === 'wipe' || type === 'slitscan';
 
 export const TRANSITIONS: Record<TransitionType, { label: string; help: string }> = {
   dissolve: { label: 'Dissolve', help: 'A crossfade: the outgoing picture fades into the incoming one.' },
-  wipe: { label: 'Wipe', help: 'A soft edge sweeps left to right, revealing the incoming picture.' },
+  wipe: { label: 'Wipe', help: 'A soft edge sweeps across (pick the direction), revealing the incoming picture.' },
   bleed: { label: 'Mosh bleed', help: 'A datamosh across the cut: the incoming clip\'s motion drags the outgoing picture along, and fresh blocks of the new picture arrive until it has taken over. The real broken-keyframe look.' },
   stutter: { label: 'Stutter cut', help: 'The cut repeats: the two pictures alternate, the incoming one holding longer each time until it stays.' },
-  slitscan: { label: 'Slit-scan wipe', help: 'A slit sweeps left to right; each column freezes the incoming picture as the slit passes, so the new clip arrives smeared across time.' },
+  slitscan: { label: 'Slit-scan wipe', help: 'A slit sweeps across (pick the direction); each line freezes the incoming picture as the slit passes, so the new clip arrives smeared across time.' },
 };
 
 /** Transitions that build on their own previous frame (a host plays them in order, or re-renders back to the cut). */
@@ -49,13 +56,17 @@ export function renderTransition(tr: Transition, a: Frame | null, b: Frame | nul
       return makeFrame(W, H, out);
     }
     case 'wipe': {
-      // A soft edge a tenth of the width wide, fully across at the end.
-      const soft = Math.max(1, W * 0.1), edge = t * (W + soft) - soft;
-      const wgt = new Float32Array(W);
-      for (let x = 0; x < W; x++) wgt[x] = Math.max(0, Math.min(1, (edge + soft - x) / soft));
+      // A soft edge a tenth of the span wide, fully across at the end, travelling in the chosen direction.
+      const dir = tr.dir ?? 'right', vertical = dir === 'down' || dir === 'up', N = vertical ? H : W;
+      const soft = Math.max(1, N * 0.1), edge = t * (N + soft) - soft;
+      const wgt = new Float32Array(N);
+      for (let n = 0; n < N; n++) {
+        const m = dir === 'left' || dir === 'up' ? N - 1 - n : n;
+        wgt[n] = Math.max(0, Math.min(1, (edge + soft - m) / soft));
+      }
       for (let y = 0; y < H; y++)
         for (let x = 0; x < W; x++) {
-          const j = (y * W + x) * 4, w = wgt[x];
+          const j = (y * W + x) * 4, w = wgt[vertical ? y : x];
           out[j] = A[j] + (B[j] - A[j]) * w;
           out[j + 1] = A[j + 1] + (B[j + 1] - A[j + 1]) * w;
           out[j + 2] = A[j + 2] + (B[j + 2] - A[j + 2]) * w;
@@ -98,15 +109,23 @@ export function renderTransition(tr: Transition, a: Frame | null, b: Frame | nul
       return makeFrame(W, H, out);
     }
     case 'slitscan': {
-      // Columns the slit has passed keep what they froze; the slit's own columns take the new picture now.
+      // Lines the slit has passed keep what they froze; the slit's own lines take the new picture now; the rest
+      // is still the outgoing clip. The slit travels in the chosen direction.
       const from = prev && prev.width === W && prev.height === H ? prev : a;
-      const x0 = Math.floor((i / L) * W), x1 = Math.max(x0 + 1, Math.floor(t * W));
+      const dir = tr.dir ?? 'right', vertical = dir === 'down' || dir === 'up', N = vertical ? H : W;
+      const n0 = Math.floor((i / L) * N), n1 = Math.max(n0 + 1, Math.floor(t * N));
       const P = from.data;
-      for (let y = 0; y < H; y++) {
-        const r = y * W * 4;
-        out.set(P.subarray(r, r + x0 * 4), r);
-        out.set(B.subarray(r + x0 * 4, r + x1 * 4), r + x0 * 4);
-        out.set(A.subarray(r + x1 * 4, r + W * 4), r + x1 * 4);
+      // Which picture a line (column or row) index along the travel shows: passed, slit, or not yet.
+      const pick = (n: number) => { const m = dir === 'left' || dir === 'up' ? N - 1 - n : n; return m < n0 ? P : m < n1 ? B : A; };
+      if (vertical) for (let y = 0; y < H; y++) { const r = y * W * 4; out.set(pick(y).subarray(r, r + W * 4), r); }
+      else {
+        const cols: Uint8ClampedArray[] = [];
+        for (let x = 0; x < W; x++) cols.push(pick(x));
+        for (let y = 0; y < H; y++)
+          for (let x = 0; x < W; x++) {
+            const j = (y * W + x) * 4, S = cols[x];
+            out[j] = S[j]; out[j + 1] = S[j + 1]; out[j + 2] = S[j + 2]; out[j + 3] = S[j + 3];
+          }
       }
       return makeFrame(W, H, out);
     }

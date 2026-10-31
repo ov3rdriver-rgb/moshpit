@@ -1,6 +1,6 @@
 // Editor-style trims and edits (as on DaVinci Resolve's Edit page): ripple trim, roll, slide, nudge, replace,
 // clip enable and colour. Locked tracks refuse every edit.
-import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_TYPES, type Clip, type ClipSource, type Track, type TransitionType } from '@moshpit/engine';
+import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_DIRS, TRANSITION_TYPES, transitionDirected, type Clip, type ClipSource, type Track, type TransitionDir, type TransitionType } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { locateClip, locateTrack, type Project } from './model';
 import { linkedSounds, setTime } from './audio';
@@ -132,6 +132,7 @@ def({
   args: {
     clip: str('Clip id'), type: { type: 'enum', description: 'Transition (or "none" to remove it)', options: ['none', ...TRANSITION_TYPES] },
     length: int('Frames, from the cut (default: the current length, else half a second)', true, 1),
+    dir: { type: 'enum', description: 'Wipe and slit-scan: which way the edge travels', options: TRANSITION_DIRS, optional: true },
   },
   apply(p, a) {
     const { comp: c, clip } = locateClip(p, a.clip as string);
@@ -139,8 +140,10 @@ def({
       delete clip.transition;
       return;
     }
+    const type = a.type as TransitionType;
     const length = Math.min(MAX_TRANSITION, Math.max(1, (a.length as number | undefined) ?? clip.transition?.length ?? Math.round(c.fps / 2)));
-    clip.transition = { type: a.type as TransitionType, length };
+    const dir = ((a.dir as TransitionDir | undefined) ?? clip.transition?.dir);
+    clip.transition = { type, length, ...(dir && dir !== 'right' && transitionDirected(type) ? { dir } : {}) };
   },
 });
 def({

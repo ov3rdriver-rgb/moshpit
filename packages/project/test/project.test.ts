@@ -320,6 +320,14 @@ describe('automation', () => {
     const second = runCommand(p, 'clip.split', { clip: id, frame: firstClip(p).start + 10 }).project;
     expect(firstClip(second).transition).toBeUndefined();
     expect(main(second).tracks[0].clips[1].transition).toEqual({ type: 'bleed', length: 20 });
+    // A direction sticks to wipes and slit-scans only, and the default (left to right) is left out of the file.
+    p = run(p, ['clip.transition', { clip: id, type: 'wipe', dir: 'up' }]).p;
+    expect(firstClip(p).transition).toEqual({ type: 'wipe', length: 20, dir: 'up' });
+    p = run(p, ['clip.transition', { clip: id, type: 'slitscan' }]).p;
+    expect(firstClip(p).transition!.dir).toBe('up');
+    p = run(p, ['clip.transition', { clip: id, type: 'dissolve' }]).p;
+    expect('dir' in firstClip(p).transition!).toBe(false);
+    expect('dir' in run(p, ['clip.transition', { clip: id, type: 'wipe', dir: 'right' }]).p.comps[0].tracks[0].clips[0].transition!).toBe(false);
     p = run(p, ['clip.transition', { clip: id, type: 'none' }]).p;
     expect('transition' in firstClip(p)).toBe(false);
     expect(() => runCommand(run(p, ['track.set', { track, locked: true }]).p, 'clip.transition', { clip: id, type: 'wipe' })).toThrow();

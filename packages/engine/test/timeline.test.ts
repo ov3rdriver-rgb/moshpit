@@ -316,6 +316,28 @@ describe('transitions on edit points', () => {
     }
   });
 
+  test('wipes and slit-scans travel in the chosen direction', async () => {
+    const plain = pair(undefined);
+    const a = await render(plain, 'c', 9), b = await render(plain, 'c', 12);
+    const at = (type: 'wipe' | 'slitscan', dir: 'right' | 'left' | 'down' | 'up', f = 12) => render(pair({ type, length: 6, dir }), 'c', f);
+    for (const type of ['wipe', 'slitscan'] as const) {
+      const right = await at(type, 'right'), left = await at(type, 'left'), down = await at(type, 'down'), up = await at(type, 'up');
+      expect(diff(right, left), type).toBeGreaterThan(0.5);
+      expect(diff(down, up), type).toBeGreaterThan(0.5);
+      expect(diff(right, down), type).toBeGreaterThan(0.5);
+      expect((await at(type, 'up')).data).toEqual(up.data);
+      // Half-way through a left-to-right wipe the left edge is the new picture and the right edge the old.
+      const W = right.width, H = right.height, px = (fr: Frame, x: number, y: number) => fr.data[(y * W + x) * 4];
+      if (type === 'wipe') {
+        expect(px(right, 1, H >> 1)).toBe(px(b, 1, H >> 1));
+        expect(px(right, W - 2, H >> 1)).toBe(px(a, W - 2, H >> 1));
+        expect(px(left, W - 2, H >> 1)).toBe(px(b, W - 2, H >> 1));
+        expect(px(down, W >> 1, 1)).toBe(px(b, W >> 1, 1));
+        expect(px(up, W >> 1, H - 2)).toBe(px(b, W >> 1, H - 2));
+      }
+    }
+  });
+
   test('a transition with memory is the same cold as played in order', async () => {
     const t = pair({ type: 'bleed', length: 6 });
     const cold = await render(t, 'c', 13);

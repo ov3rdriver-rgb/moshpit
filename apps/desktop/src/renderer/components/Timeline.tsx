@@ -32,7 +32,7 @@ function sourceLabel(p: Project, clip: Clip) {
   return mark + sourceName(p, s) + (all.length > 1 ? ` +${all.length - 1}` : '');
 }
 
-type DragKind = 'move' | 'start' | 'end' | 'slip' | 'rippleStart' | 'rippleEnd' | 'rollStart' | 'rollEnd' | 'slide' | 'copy';
+type DragKind = 'move' | 'start' | 'end' | 'slip' | 'rippleStart' | 'rippleEnd' | 'rollStart' | 'rollEnd' | 'slide' | 'copy' | 'transition';
 type Drag = { kind: DragKind; clip: Clip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
 
 /**
@@ -72,7 +72,8 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
   const into = transitionInto(track, clip);
   // The filmstrip spans the whole video: scale it to the video's length in timeline pixels and slide it by the
   // in-point, so the clip shows the part of the video it plays (and trimming or slipping moves the pictures).
-  const stripStyle = strip && vid?.video
+  const showStrips = useApp((s) => s.showStrips);
+  const stripStyle = strip && vid?.video && showStrips
     ? {
         backgroundImage: `url(${strip})`, backgroundRepeat: 'no-repeat',
         backgroundSize: `${Math.max(1, vid.video.duration * fps * zoom)}px 100%`,
@@ -152,7 +153,11 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
         }
         const df = (e.clientX - d.x0) / store.getState().zoom, c = d.clip;
         try {
-          if (d.kind === 'move') {
+          if (d.kind === 'transition') {
+            // The band's edge sets the transition's length (on the clip before: `into.from`).
+            const from = into!.from, len = Math.max(1, Math.min(c.length, Math.round(into!.t.length + df)));
+            actions.runFrom(d.base, 'clip.transition', { clip: from.id, type: into!.t.type, length: len });
+          } else if (d.kind === 'move') {
             // Snap whichever edge lands nearer a target.
             const raw = Math.max(0, c.start + df), a = snapFrame(raw, c.id), b = snapFrame(raw + c.length, c.id) - c.length;
             const start = Math.max(0, Math.abs(a - raw) <= Math.abs(b - raw) ? a : b);
@@ -182,6 +187,7 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       onPointerUp={(e) => {
         const d = drag.current;
         drag.current = null;
+        if (d?.kind === 'transition') return actions.endGesture();
         if (d?.kind !== 'copy') return;
         const g = ghost;
         setGhost(null);
@@ -203,6 +209,15 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       {into && (
         <div className="trans" style={{ width: Math.max(4, Math.min(clip.length, into.t.length) * zoom) }} title={`${TRANSITIONS[into.t.type].label} from the clip before, ${into.t.length} frames`} data-transition={into.t.type}>
           <i>{TRANSITIONS[into.t.type].label}</i>
+          <b
+            className="th" title="Drag to set the transition's length" data-transition-handle={clip.id}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (track.locked) return;
+              drag.current = { kind: 'transition', clip, base: store.getState().project, x0: e.clientX, rows: [] };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+          />
         </div>
       )}
       {ghost && <div className="ghost" style={{ left: ghost.dx, width: Math.max(2, clip.length * zoom) }} />}
@@ -663,11 +678,11 @@ function CompBar() {
         <button type="button" className="btn mini" title="New track above the current one" onClick={addTrack}>+ Track</button>
         <button type="button" className="btn mini" title="New audio track (for a song, stems, or a video's sound)" onClick={addAudioTrack}>+ Audio</button>
         <button type="button" className="btn mini" title="A mosh clip over the tracks below (at the loop, or from the playhead)" onClick={addMoshClip}>+ Mosh</button>
-        <button type="button" className="btn mini" id="addReturn" title="A return track on top of the comp: it shows what the tracks under it send to it, through its own insert (a shared effect, like a reverb send). Set sends in the Mixer or the Clip tab" onClick={() => { const id = tryRun<string>('track.addReturn', { comp: comp.id }); if (id) store.setState({ trackId: id, trackSel: [id], mixer: true }); }}>+ Return</button>
         <MixerToggle />
         <button type="button" className="btn mini" title="Combine selected clips into a mosh clip (Ctrl/Cmd+G)" onClick={combineSelected}>Combine</button>
         <GroupButtons />
         <LanesToggle />
+        <ViewToggles />
         <button type="button" className="btn mini" title="Close the gap at the playhead" onClick={closeGap}>Close gap</button>
         <select aria-label="Track height" title="Track height" value={rowH} onChange={(e) => store.setState({ rowH: +e.target.value })}>
           <option value={32}>small</option>
@@ -859,11 +874,22 @@ function Overview({ comp }: { comp: Comp }) {
   );
 }
 
+/** View options: filmstrips on video clips and waveforms on audio clips (off is lighter on a long timeline). */
+function ViewToggles() {
+  const strips = useApp((s) => s.showStrips), waves = useApp((s) => s.showWaves);
+  return (
+    <>
+      <button type="button" id="showStrips" className={'btn mini icon' + (strips ? ' on' : '')} aria-pressed={strips} aria-label="Filmstrips" title="Filmstrips: draw video clips as a strip of their frames (off is lighter on a long timeline)" onClick={() => store.setState({ showStrips: !strips })}>🎞</button>
+      <button type="button" id="showWaves" className={'btn mini icon' + (waves ? ' on' : '')} aria-pressed={waves} aria-label="Waveforms" title="Waveforms: draw audio clips as their waveform (off is lighter on a long timeline)" onClick={() => store.setState({ showWaves: !waves })}>〰</button>
+    </>
+  );
+}
+
 /** The mixer view: every track as a channel strip with blend, opacity, sends, mute and solo. */
 function MixerToggle() {
   const on = useApp((s) => s.mixer);
   return (
-    <button type="button" id="mixer" className={'btn mini' + (on ? ' on' : '')} aria-pressed={on} title="Mixer: every track as a channel strip (blend, opacity, sends to the returns, mute, solo), above the timeline" onClick={() => store.setState({ mixer: !on })}>
+    <button type="button" id="mixer" className={'btn mini' + (on ? ' on' : '')} aria-pressed={on} title="Mixer: every track as a channel strip (blend, opacity, sends to the returns, mute, solo), above the timeline; + Return there adds a return track" onClick={() => store.setState({ mixer: !on })}>
       Mixer
     </button>
   );

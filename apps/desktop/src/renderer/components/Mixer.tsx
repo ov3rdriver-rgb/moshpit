@@ -61,7 +61,12 @@ export function Mixer() {
   return (
     <div className="mixer" role="region" aria-label="Mixer">
       {comp.tracks.map((t) => <Strip key={t.id} track={t} returns={returns} />)}
-      <button type="button" className="btn mini addret" title="A return track on top of the comp: send tracks to it with the send sliders, and put effects on its insert (a shared effect for several tracks, like a reverb send)" onClick={() => tryRun('track.addReturn', { comp: comp.id })}>+ Return</button>
+      <button
+        type="button" id="addReturn" className="btn mini addret" title="A return track on top of the comp: send tracks to it with the send sliders, and put effects on its insert (a shared effect for several tracks, like a reverb send)"
+        onClick={() => { const id = tryRun<string>('track.addReturn', { comp: comp.id }); if (id) store.setState({ trackId: id, trackSel: [id] }); }}
+      >
+        + Return
+      </button>
     </div>
   );
 }

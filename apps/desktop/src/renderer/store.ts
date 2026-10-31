@@ -24,7 +24,7 @@ const HISTORY_LIMIT = 200;
 
 const VIEW_KEY = 'moshpit.view';
 /** Remembered layout sizes, if any. */
-const VIEW: { panelH?: number; trackH?: Record<string, number>; rowH?: number; preview?: number; workers?: number } = (() => {
+const VIEW: { panelH?: number; trackH?: Record<string, number>; rowH?: number; preview?: number; workers?: number; showStrips?: boolean; showWaves?: boolean } = (() => {
   try {
     return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
   } catch {
@@ -108,6 +108,9 @@ export interface AppState {
   variations: boolean;
   /** The mixer view (every track as a channel strip) above the timeline. */
   mixer: boolean;
+  /** View options: filmstrips on video clips, waveforms on audio clips (remembered). */
+  showStrips: boolean;
+  showWaves: boolean;
   /** Playhead, in comp frames. */
   frame: number;
   playing: boolean;
@@ -199,6 +202,8 @@ export const createAppStore = (project = newProject()) =>
     dims: '',
     variations: false,
     mixer: false,
+    showStrips: VIEW.showStrips ?? true,
+    showWaves: VIEW.showWaves ?? true,
     preview: VIEW.preview ?? 960,
     workers: VIEW.workers ?? 0,
     times: {},
@@ -351,9 +356,9 @@ export const store = createAppStore();
 
 // Layout sizes are per-viewer conveniences: remembered in localStorage (which may be unavailable).
 store.subscribe((s, prev) => {
-  if (s.panelH === prev.panelH && s.trackH === prev.trackH && s.rowH === prev.rowH && s.preview === prev.preview && s.workers === prev.workers) return;
+  if (s.panelH === prev.panelH && s.trackH === prev.trackH && s.rowH === prev.rowH && s.preview === prev.preview && s.workers === prev.workers && s.showStrips === prev.showStrips && s.showWaves === prev.showWaves) return;
   try {
-    localStorage.setItem(VIEW_KEY, JSON.stringify({ panelH: s.panelH, trackH: s.trackH, rowH: s.rowH, preview: s.preview, workers: s.workers }));
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ panelH: s.panelH, trackH: s.trackH, rowH: s.rowH, preview: s.preview, workers: s.workers, showStrips: s.showStrips, showWaves: s.showWaves }));
   } catch {
     /* not remembered this time */
   }

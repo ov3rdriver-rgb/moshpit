@@ -60,7 +60,10 @@ function Waveform({ clip, width, height }: { clip: AudioClip; width: number; hei
   return <canvas ref={ref} className="wave" style={{ width, height }} />;
 }
 
-type Drag = { kind: 'move' | 'start' | 'end' | 'slip' | 'fadeIn' | 'fadeOut'; clip: AudioClip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] };
+type Drag = { kind: 'move' | 'start' | 'end' | 'slip' | 'fadeIn' | 'fadeOut' | 'gain'; clip: AudioClip; base: Project; x0: number; y0?: number; rows: { id: string; top: number; bottom: number }[] };
+
+/** Where the gain line sits in a clip of height `h`: 1× at the middle, 2× at the top, silence at the bottom. */
+const gainY = (gain: number, h: number) => Math.round((1 - Math.max(0, Math.min(2, gain)) / 2) * (h - 2)) + 1;
 
 function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: AudioTrack; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
@@ -69,6 +72,7 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
   const name = useApp((s) => s.project.media.find((m) => m.id === clip.media)?.name ?? 'missing');
   const drag = useRef<Drag | null>(null);
   const fps = useApp((s) => currentComp(s).fps);
+  const showWaves = useApp((s) => s.showWaves);
   const w = Math.max(2, clip.length * zoom);
   return (
     <div
@@ -76,7 +80,6 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
       data-aclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
       title={`${name}${clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ''}${clip.reverse ? ' · reversed' : ''} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade; right-click for BPM and key${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
-      data-time={clip.speed || clip.reverse ? `${clip.reverse ? '◀ ' : ''}${clip.speed && clip.speed !== 1 ? `${clip.speed}×` : ''}`.trim() : undefined}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -108,18 +111,35 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
           else if (d.kind === 'end') actions.runFrom(d.base, 'audio.trimClip', { clip: c.id, edge: 'end', frame: Math.max(c.start + 1, snapFrame(c.start + c.length + df, c.id)) });
           else if (d.kind === 'fadeIn') actions.runFrom(d.base, 'audio.setClip', { clip: c.id, fadeIn: Math.max(0, Math.min(c.length, Math.round((c.fadeIn ?? 0) + df))) });
           else if (d.kind === 'fadeOut') actions.runFrom(d.base, 'audio.setClip', { clip: c.id, fadeOut: Math.max(0, Math.min(c.length, Math.round((c.fadeOut ?? 0) - df))) });
-          else actions.runFrom(d.base, 'audio.setClip', { clip: c.id, in: Math.max(0, c.in - Math.round(df) / fps) });
+          else if (d.kind === 'gain') {
+            // The gain line: the clip's height spans silence to 2×, so dragging up by half the clip adds 1×.
+            const g = Math.max(0, Math.min(2, c.gain - ((e.clientY - (d.y0 ?? e.clientY)) / Math.max(1, rowH - 10)) * 2));
+            actions.runFrom(d.base, 'audio.setClip', { clip: c.id, gain: Math.round(g * 100) / 100 });
+          } else actions.runFrom(d.base, 'audio.setClip', { clip: c.id, in: Math.max(0, c.in - Math.round(df) / fps) });
         } catch (err) {
           setStatus(err instanceof Error ? err.message : String(err), 'err');
         }
       }}
       onPointerUp={() => {
-        if (drag.current?.kind === 'fadeIn' || drag.current?.kind === 'fadeOut') actions.endGesture();
+        if (drag.current?.kind === 'fadeIn' || drag.current?.kind === 'fadeOut' || drag.current?.kind === 'gain') actions.endGesture();
         drag.current = null;
       }}
     >
-      <Waveform clip={clip} width={w} height={rowH - 10} />
+      {showWaves && <Waveform clip={clip} width={w} height={rowH - 10} />}
       <span>{name}</span>
+      {(clip.speed && clip.speed !== 1) || clip.reverse ? <i className="tm">{`${clip.reverse ? '◀ ' : ''}${clip.speed && clip.speed !== 1 ? `${clip.speed}×` : ''}`.trim()}</i> : null}
+      <div
+        className="gl" data-gain={clip.id} style={{ top: gainY(clip.gain, rowH - 10) }}
+        title={`Gain line (${dB(clip.gain)}): drag up or down; double-click resets`}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          store.setState({ audioClipId: clip.id, selected: [], clipId: null });
+          drag.current = { kind: 'gain', clip, base: store.getState().project, x0: e.clientX, y0: e.clientY, rows: [] };
+          // Captured here (the moves bubble to the clip's handler), so the double-click reaches this line too.
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onDoubleClick={(e) => { e.stopPropagation(); tryRun('audio.setClip', { clip: clip.id, gain: 1 }); }}
+      />
       {(['fadeIn', 'fadeOut'] as const).map((k) => (
         <div
           key={k} className={'fh ' + k} data-fade={k}

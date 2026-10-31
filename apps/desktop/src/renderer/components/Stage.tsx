@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Tour, TourOffer } from './Tour';
 import { actions, currentComp, store, useApp } from '../store';
-import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, tryRun } from '../controller';
+import { attachMonitor, pickColour, randomSeed, renderVariation, setStatus, targetClip, tryRun } from '../controller';
 import { StaleRender } from '../render/pool';
 import { cancelExport, clearFinished } from '../exporter';
 import { Gizmo } from './Gizmo';
@@ -142,7 +142,10 @@ function Tile({ seed, roll }: { seed: number; roll: number }) {
       type="button"
       className="vtile"
       onClick={() => {
-        tryRun('comp.set', { comp: currentComp(store.getState()).id, seed });
+        // A take of the target clip (kept in its list), or the comp's seed when no clip is in play.
+        const clip = targetClip();
+        if (clip) tryRun('clip.take', { clip, seed });
+        else tryRun('comp.set', { comp: currentComp(store.getState()).id, seed });
         store.setState({ variations: false });
       }}
     >
@@ -156,10 +159,11 @@ function Variations() {
   const [roll, setRoll] = useState(0);
   // A fresh set of 6 seeds per roll; rendered in parallel across the worker pool.
   const [seeds, setSeeds] = useState(() => Array.from({ length: 6 }, randomSeed));
+  const takes = !!targetClip();
   return (
-    <div className="overlay" role="dialog" aria-label="Variations">
+    <div className="overlay" role="dialog" aria-label="Variations" data-takes={takes}>
       <div className="ph">
-        <h2>Variations · click one to keep its seed</h2>
+        <h2>{takes ? 'Takes · click one to keep it on the clip (Shift+R cycles them)' : 'Variations · click one to keep its seed'}</h2>
         <button type="button" className="btn" title="Close without changing the seed (Esc)" onClick={() => store.setState({ variations: false })}>
           Close
         </button>

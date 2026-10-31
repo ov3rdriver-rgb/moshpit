@@ -2,7 +2,7 @@
 // clip enable and colour. Locked tracks refuse every edit.
 import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_TYPES, type Clip, type ClipSource, type Track, type TransitionType } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
-import { locateClip, type Project } from './model';
+import { locateClip, locateTrack, type Project } from './model';
 
 const def = (d: CommandDef) => {
   COMMANDS[d.name] = d;
@@ -155,6 +155,54 @@ def({
     }
     if (clip.sources.length) clip.sources[0] = s;
     else clip.sources.push(s);
+  },
+});
+
+def({
+  name: 'clip.take',
+  description: 'Takes (seeds kept on a clip): pick a seed (it joins the takes), step to the next or previous take, forget one, or clear the clip back to the comp seed. Returns the seed the clip is on.',
+  args: {
+    clip: str('Clip id'), seed: int('Pick this seed for the clip (added to its takes)', true, 0), step: int('Cycle the takes: 1 is the next, -1 the previous', true),
+    forget: int('Drop this seed from the takes', true, 0), clear: bool('Back to the comp seed (the takes stay)', true),
+  },
+  apply(p, a) {
+    const { clip } = locateClip(p, a.clip as string);
+    const takes = clip.takes ?? [];
+    if (a.seed !== undefined) {
+      const s = a.seed as number;
+      if (!takes.includes(s)) takes.push(s);
+      clip.takes = takes;
+      clip.seed = s;
+    } else if (a.step !== undefined) {
+      if (!takes.length) throw new Error('This clip has no takes yet: audition some in Variations, or add one in the Clip tab.');
+      const n = takes.length, step = a.step as number;
+      // Off the list (on the comp seed), next is the first take and previous the last.
+      const at = clip.seed === undefined ? -1 : takes.indexOf(clip.seed), from = at < 0 ? (step > 0 ? -1 : 0) : at;
+      clip.seed = takes[(((from + step) % n) + n) % n];
+    } else if (a.forget !== undefined) {
+      clip.takes = takes.filter((s) => s !== a.forget);
+      if (!clip.takes.length) delete clip.takes;
+      if (clip.seed === a.forget) delete clip.seed;
+    } else if (a.clear) delete clip.seed;
+    else throw new Error('clip.take needs seed, step, forget or clear.');
+    return clip.seed;
+  },
+});
+
+def({
+  name: 'track.freeze',
+  description: 'Freeze a track: a rendered video of it (a media item already added) plays in place of its clips over comp frames [from, to), and edits to it are refused. Without media: unfreeze (the old video leaves the project).',
+  args: { track: str('Track id'), media: str('The rendered video media item', true), from: int('First comp frame it covers', true, 0), to: int('One past the last frame it covers', true, 1) },
+  apply(p, a) {
+    const { comp: c, track } = locateTrack(p, a.track as string);
+    const old = track.frozen?.media;
+    if (a.media) {
+      const m = p.media.find((x) => x.id === a.media);
+      if (!m?.video) throw new Error('A freeze needs a video media item.');
+      const from = (a.from as number) ?? 0;
+      track.frozen = { media: m.id, from, to: (a.to as number) ?? from + Math.max(1, Math.round(m.video.duration * c.fps)) };
+    } else delete track.frozen;
+    if (old && old !== a.media) p.media = p.media.filter((m) => m.id !== old);
   },
 });
 

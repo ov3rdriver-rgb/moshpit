@@ -4,7 +4,7 @@ import type { Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
 import { audibleClips, fadesOf, locateClip, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
-import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip } from './controller';
+import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip, tryRun } from './controller';
 import { registerVideo } from './media';
 import { playRange } from './player';
 import { actions, currentComp, store, type ExportFormatId, type ExportJob } from './store';
@@ -41,6 +41,10 @@ interface Task {
   out: string;
   audio: 'tracks' | 'video' | 'none';
   cancelled: boolean;
+  /** Render one track's own picture (a freeze) instead of the comp. */
+  onlyTrack?: string;
+  /** The word for a finished job in the status bar (default: Exported / Resampled). */
+  verb?: string;
   /** Runs after a successful encode. */
   then?: () => Promise<void>;
   /** Told how the job ended (undefined: done; else the error). */
@@ -112,6 +116,40 @@ export async function resampleRange(over?: { in: number; out: number }, modeOver
       },
     },
     `${basename(out)} (resample)`,
+    'resample',
+  );
+}
+
+/**
+ * Freeze a track (Ableton's): render its own picture over the span of its clips to a ProRes 4444 video in the
+ * app's cache, then play that in place of the clips. The track's mute, solo, blend and opacity stay live; its
+ * clips refuse edits until it is unfrozen (the snowflake again, or any edit, which asks).
+ */
+export async function freezeTrack(trackId: string) {
+  const s = store.getState(), comp = currentComp(s), track = comp.tracks.find((t) => t.id === trackId);
+  if (!track) return;
+  if (track.frozen) return tryRun('track.freeze', { track: trackId });
+  const clips = track.clips.filter((c) => !c.disabled);
+  if (!clips.length) return setStatus(`${track.name} has no clips to freeze.`, 'err');
+  const from = Math.min(...clips.map((c) => c.start)), to = Math.min(comp.frames, Math.max(...clips.map((c) => c.start + c.length)));
+  if (to <= from) return setStatus(`${track.name} has nothing inside the comp to freeze.`, 'err');
+  const out = await window.moshpit.resamplePath(`freeze-${track.name}-${from}-${to}`);
+  setStatus(`Freezing ${track.name}: ${to - from} frames…`, 'busy');
+  enqueue(
+    {
+      project: s.project, compId: comp.id, format: 'prores4444', long: comp.longSide, range: { in: from, out: to }, out, audio: 'none', onlyTrack: trackId, verb: 'Frozen',
+      then: async () => {
+        const [f] = await window.moshpit.readMedia([out]);
+        if (f?.kind !== 'video') throw new Error('The frozen video could not be read.');
+        const ref = { ...registerVideo(f), name: `${track.name} (frozen)`, origin: 'freeze' as const };
+        const key = `freeze:${ref.id}`;
+        actions.run('media.add', { item: ref }, key);
+        actions.run('track.freeze', { track: trackId, media: ref.id, from, to }, key);
+        actions.endGesture();
+        prepareVideo(ref);
+      },
+    },
+    track.name,
     'resample',
   );
 }
@@ -195,7 +233,8 @@ async function run(t: Task) {
         inflight.set(
           f,
           buildRequest(project, comp.id, f, t.long, false, (n) => feeds.get(n), depth && f !== t.range.in ? 1 : undefined)
-            .then((r) => {
+            .then((built) => {
+              const r = t.onlyTrack ? { ...built, onlyTrack: t.onlyTrack } : built;
               t1 = performance.now();
               st.buildMs += t1 - t0;
               if (!depth) return pool.render(r, 'batch', f);
@@ -229,7 +268,7 @@ async function run(t: Task) {
     await window.moshpit.exportEnd(id);
     await t.then?.();
     update(id, { state: 'done', done: job.frames });
-    setStatus(`${job.format === 'resample' ? 'Resampled' : 'Exported'} ${job.name}`);
+    setStatus(`${t.verb ?? (job.format === 'resample' ? 'Resampled' : 'Exported')} ${job.name}`);
     t.settle?.();
   } catch (e) {
     await window.moshpit.exportCancel(id).catch(() => {});

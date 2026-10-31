@@ -1,5 +1,5 @@
 // Triggers: events (audio onsets, beats, bars, markers) that act on the comp: reseed an effect, toggle or gate
-// it, cycle a clip through recipes, or resample a clip's output at the hit back into its sources.
+// it, cycle a clip through recipes or its takes, or resample a clip's output at the hit back into its sources.
 // Everything is worked out from the frame, so any frame renders the same on its own.
 import type { FeatureSampler } from './automation';
 import { applyRecipe, defaultStill, RECIPES } from './model';
@@ -10,7 +10,7 @@ import type { Comp, Marker, Tempo } from './timeline';
 /** 'midi note' and 'osc' fire live (the app applies their action as they arrive); renders don't see them. */
 export const TRIGGER_SOURCES = ['onset', 'beat', 'bar', 'marker', 'midi note', 'osc'] as const;
 export type TriggerSource = (typeof TRIGGER_SOURCES)[number];
-export const TRIGGER_ACTIONS = ['reseed', 'toggle', 'gate', 'recipe', 'resample'] as const;
+export const TRIGGER_ACTIONS = ['reseed', 'toggle', 'gate', 'recipe', 'resample', 'take'] as const;
 export type TriggerAction = (typeof TRIGGER_ACTIONS)[number];
 
 export interface Trigger {
@@ -31,7 +31,7 @@ export interface Trigger {
   action: TriggerAction;
   /** reseed / toggle / gate: the effect instance. */
   effect?: string;
-  /** recipe / resample: the clip. */
+  /** recipe / resample / take: the clip. */
   clip?: string;
   /** recipe: the recipes to step through, one per hit. */
   recipes?: string[];
@@ -74,11 +74,17 @@ export function applyTriggers(out: Comp, frame: number, tempo: Tempo, markers: M
   for (const tr of out.triggers ?? []) {
     if (!tr.on) continue;
     const hits = triggerHits(tr, out, frame, tempo, markers, s), n = hits.length;
-    if (tr.action === 'recipe' || tr.action === 'resample') {
+    if (tr.action === 'recipe' || tr.action === 'resample' || tr.action === 'take') {
       const clip = out.tracks.flatMap((t) => t.clips).find((k) => k.id === tr.clip);
       // Recipes replace a clip's chain: graph clips keep their graph.
       if (!clip || !n || (tr.action === 'recipe' && clip.graph)) continue;
-      if (tr.action === 'recipe') {
+      if (tr.action === 'take') {
+        // Each hit steps to the clip's next take, from the one it is on.
+        const takes = clip.takes ?? [];
+        if (!takes.length) continue;
+        const at = clip.seed === undefined ? -1 : takes.indexOf(clip.seed);
+        clip.seed = takes[(((at + n) % takes.length) + takes.length) % takes.length];
+      } else if (tr.action === 'recipe') {
         const list = (tr.recipes ?? []).filter((r) => r in RECIPES);
         if (!list.length) continue;
         const r = applyRecipe(defaultStill(), list[(n - 1) % list.length]);

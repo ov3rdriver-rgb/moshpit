@@ -22,6 +22,7 @@ import {
   importPreset,
   MAX_EXPORT,
   newProjectCmd,
+  nextTake,
   openProjectDialog,
   openProjectPath,
   reseed,
@@ -382,8 +383,11 @@ export function App() {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (e.key === 'r' || e.key === 'R') reseed();
-      else if (e.key === 's' || e.key === 'S') resample();
+      if (k === 'r') {
+        // R reseeds the comp; Shift+R steps the clip under the playhead (or selected) to its next take.
+        if (e.shiftKey) nextTake();
+        else reseed();
+      } else if (e.key === 's' || e.key === 'S') resample();
       else if (e.key === ' ') {
         // A focused button already treats Space as a click.
         if (e.target instanceof HTMLButtonElement) return;

@@ -5,7 +5,7 @@ import { PerformPanel } from './Perform';
 import { showNodes } from './Nodes';
 import { BASE_PARAMS, compDependsOn, FIT_KEYS, GENERATORS, KEY_MODES, NODE_BLENDS, EFFECT_HELP, EFFECT_LIST, EFFECTS, resolveParams, TRANSITION_TYPES, TRANSITIONS, transitionTarget, type EffectInstance, type ParamSchema, type SeedMode } from '@moshpit/engine';
 import { Fragment, useRef, useState } from 'react';
-import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, relink, setStatus, tryRun } from '../controller';
+import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, randomSeed, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
 import { AutoClipPanel, ModList } from './AutoPanel';
 import { MediaBin } from './MediaBin';
@@ -270,6 +270,36 @@ function TransitionPanel() {
             <output>{tr.length} f · {(tr.length / comp.fps).toFixed(2)} s</output>
           </div>
         )}
+      </div>
+    </section>
+  );
+}
+
+/** The clip's takes: seeds kept on it (from Variations, or New), one of which its effects run on. */
+function Takes() {
+  const clip = useApp(currentClip);
+  const compSeed = useApp((s) => currentComp(s).seed);
+  if (!clip) return null;
+  const takes = clip.takes ?? [], on = clip.seed;
+  const take = (o: Record<string, unknown>) => tryRun('clip.take', { clip: clip.id, ...o });
+  return (
+    <section className="panel takes">
+      <div className="ph">
+        <h2>Takes</h2>
+        <span className="aux">{on === undefined ? 'on the comp seed' : `seed ${on}`}</span>
+        <button type="button" className="btn mini" id="take-new" title="A new random take for this clip: kept in the list and picked" onClick={() => take({ seed: randomSeed() })}>New</button>
+        <button type="button" className="btn mini" id="take-audition" title="Audition six seeds for this clip side by side; click one to keep it (Variations)" onClick={() => store.setState({ variations: true })}>Audition…</button>
+      </div>
+      <div className="takelist" title="The clip's takes: click one to use it, Shift+R steps to the next, right-click forgets one. Takes change this clip's effects only; R still reseeds the whole comp">
+        <button type="button" className={'take' + (on === undefined ? ' on' : '')} data-take="comp" title={`The comp's seed (${compSeed}), as every clip without a take of its own`} onClick={() => take({ clear: true })}>comp</button>
+        {takes.map((s, i) => (
+          <button
+            type="button" key={s} className={'take' + (s === on ? ' on' : '')} data-take={s} title={`Take ${i + 1}: seed ${s}. Click to use it; right-click to forget it`}
+            onClick={() => take({ seed: s })} onContextMenu={(e) => { e.preventDefault(); take({ forget: s }); }}
+          >
+            {i + 1}
+          </button>
+        ))}
       </div>
     </section>
   );
@@ -669,6 +699,7 @@ export function Rack() {
           <Fit />
           <ClipTime />
           <TransitionPanel />
+          <Takes />
           <BaseMix />
           {clip && <Chain title="Effect chain" aux="runs top to bottom" target={clip.id} />}
           {clip?.graph && <GraphExtras owner={clip.id} />}

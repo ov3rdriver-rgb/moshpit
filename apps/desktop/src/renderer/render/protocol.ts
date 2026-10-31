@@ -31,6 +31,8 @@ export interface RenderRequest {
   shareHistory?: boolean;
   /** Render only up to each clip's first temporal effect and share that (the frame itself is discarded). */
   prerender?: boolean;
+  /** Return one track's own picture instead of the comp (a freeze render). */
+  onlyTrack?: string;
 }
 
 /** A cached stage on its way between workers: a frame under its stage key. */

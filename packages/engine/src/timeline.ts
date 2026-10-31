@@ -23,7 +23,7 @@ export interface VideoMeta {
   hasAudio: boolean;
 }
 
-export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh' | 'live' | 'generator';
+export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh' | 'live' | 'generator' | 'freeze';
 
 /** A generated picture (solid, gradient, text): drawn by the host from these settings (generators.ts). */
 export interface GeneratorSpec {
@@ -105,7 +105,14 @@ export interface Clip {
    * frames, with this clip playing on underneath. Nothing happens without a clip right after.
    */
   transition?: Transition;
+  /** The clip's own seed (absent: the comp's). Its effects' randomness follows it, nothing else does. */
+  seed?: number;
+  /** Takes: seeds kept for the clip (auditioned in Variations, picked here, or cycled with a key or a trigger). */
+  takes?: number[];
 }
+
+/** The seed a clip's effects run on: its own take, else the comp's. */
+export const clipSeed = (c: Pick<Comp, 'seed'>, k: Pick<Clip, 'seed'>) => k.seed ?? c.seed;
 
 /** Clip label colours (as in Resolve). */
 export const CLIP_COLORS = ['orange', 'apricot', 'yellow', 'lime', 'olive', 'green', 'teal', 'navy', 'blue', 'purple', 'violet', 'pink', 'tan', 'beige', 'brown', 'chocolate'] as const;
@@ -131,6 +138,12 @@ export interface Track {
    * the track's blend (a DAW's channel effects). Absent in older files (none).
    */
   chain?: EffectInstance[];
+  /**
+   * Frozen (Ableton's): the track's picture over comp frames [from, to) was rendered to `media` (a video with
+   * alpha), which plays in place of its clips, insert and transitions. Mute, solo, blend and opacity stay live.
+   * Edits to the track's clips are refused until it is unfrozen.
+   */
+  frozen?: { media: string; from: number; to: number };
 }
 
 /** A track's insert chain (an empty one when it has none). */
@@ -337,6 +350,15 @@ interface Visit {
 function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
   if (v.depth > 8) return;
   for (const tr of liveTracks(v.comp)) {
+    if (tr.frozen) {
+      // A frozen track plays its proxy video: one frame, no history.
+      const m = findMedia(t, tr.frozen.media);
+      if (m?.video && v.frame >= tr.frozen.from && v.frame < tr.frozen.to) {
+        const [w, h] = coverSize(m.width, m.height, v.W, v.H), index = videoFrameIndex(m, 0, v.frame - tr.frozen.from, v.comp.fps);
+        onVideo({ key: videoKey(m.id, index, w, h), media: m, index, fps: v.comp.fps, width: w, height: h });
+      }
+      continue;
+    }
     const clip = clipAt(tr, v.frame);
     if (!clip) continue;
     // Temporal effects (the clip's, and the track insert's) re-render the clip's earlier frames, so their video
@@ -463,6 +485,11 @@ export interface RenderOpts {
   memo?: Map<string, Promise<Frame | null>>;
   /** Render each clip's chain only up to its first temporal effect and share that stage (the output is discarded). */
   prerender?: boolean;
+  /**
+   * Return one track's picture (after its insert, before its blend) instead of the comp: the tracks below still
+   * render for clips that read them; nothing above it and no final chain. Freeze renders a track this way.
+   */
+  onlyTrack?: string;
 }
 
 /**
@@ -528,7 +555,7 @@ export async function renderComp(
     if (clip.graph) {
       // A graph clip: evaluate its graph (sources fetched like a clip's; stacks cached and with history).
       const env: GraphEnv = {
-        W, H, raster, seed: c.seed, notes, scope: `${depth}:${clipId}`, memo: graphMemo, cache: provider.cache, temporalSig: sig,
+        W, H, raster, seed: clipSeed(c, clip), notes, scope: `${depth}:${clipId}`, memo: graphMemo, cache: provider.cache, temporalSig: sig,
         local: (g) => g - clip.start,
         graphAt: (g) => {
           const k = (g === frame ? comp : at(g)).tracks.flatMap((tr) => tr.clips).find((x) => x.id === clipId);
@@ -587,7 +614,7 @@ export async function renderComp(
     // A media clip is its one source fitted to the frame, then its chain.
     const chain = cut === undefined ? clip.chain : clip.chain.slice(0, cut);
     const still: Still = {
-      version: 1, seed: c.seed, longSide: Math.max(W, H), aspect: `${W}:${H}`, background: c.background,
+      version: 1, seed: clipSeed(c, clip), longSide: Math.max(W, H), aspect: `${W}:${H}`, background: c.background,
       clip: { base: baseOf(clip), chain },
     };
     const history: ChainHistory = (i, n) => {
@@ -647,6 +674,14 @@ export async function renderComp(
    */
   const trackImage = async (trackId: string, f: number, cut: number | undefined, below: Frame | null): Promise<Frame | null> => {
     const c = f === frame ? comp : at(f), track = c.tracks.find((x) => x.id === trackId);
+    if (track?.frozen) {
+      // Frozen: the proxy video's frame is the whole picture (clips, transitions and insert baked in).
+      if (f < track.frozen.from || f >= track.frozen.to) return null;
+      const r = await fetchSource({ media: track.frozen.media }, c, f - track.frozen.from, f, null);
+      if (!r?.frame) return null;
+      // Rendered at the comp's size, so it lands as-is; anything else is covered onto the frame.
+      return r.frame.width === W && r.frame.height === H ? r.frame : fitSources([r.frame], W, H, raster)[0].frame;
+    }
     const clip = track && f >= 0 ? clipAt(track, f) : undefined;
     if (!track || !clip) return null;
     const into = transitionInto(track, clip), i = f - clip.start;
@@ -691,6 +726,8 @@ export async function renderComp(
   for (const track of liveTracks(comp).reverse()) {
     if (depth > 8) continue;
     const img = await trackImage(track.id, frame, undefined, acc);
+    // One track's own picture (a freeze render): nothing above it, no final chain.
+    if (opts.onlyTrack === track.id) return { frame: img ?? makeFrame(W, H), notes };
     const tc = trace.times ? now() : 0;
     if (img) acc = composite(acc, img, track, W, H, raster);
     if (trace.times) trace.times['_blend'] = (trace.times['_blend'] ?? 0) + now() - tc;

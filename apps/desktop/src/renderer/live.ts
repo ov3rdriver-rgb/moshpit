@@ -77,6 +77,11 @@ function fireTrigger(id: string) {
       if (list.length && clip) tryRun('recipe.apply', { clip, recipe: list[(Math.floor(n / Math.max(1, tr.every)) - 1) % list.length] });
       break;
     }
+    case 'take': {
+      const clip = tr.clip ?? targetClip();
+      if (clip) tryRun('clip.take', { clip, step: 1 });
+      break;
+    }
     case 'resample':
       setStatus('Resample triggers work in renders (on beats, bars, onsets or markers), not live.', 'err');
       break;

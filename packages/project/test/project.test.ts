@@ -325,6 +325,55 @@ describe('automation', () => {
     expect(() => runCommand(run(p, ['track.set', { track, locked: true }]).p, 'clip.transition', { clip: id, type: 'wipe' })).toThrow();
   });
 
+  it('clip.take: a pick joins the takes, step cycles them, forget drops one, clear goes back to the comp seed', () => {
+    const { p: p0 } = setup();
+    const id = firstClip(p0).id;
+    let p = run(p0, ['clip.take', { clip: id, seed: 7 }], ['clip.take', { clip: id, seed: 9 }], ['clip.take', { clip: id, seed: 9 }]).p;
+    expect(firstClip(p)).toMatchObject({ seed: 9, takes: [7, 9] });
+    expect(runCommand(p, 'clip.take', { clip: id, step: 1 }).result).toBe(7);
+    p = run(p, ['clip.take', { clip: id, step: -1 }]).p;
+    expect(firstClip(p).seed).toBe(7);
+    p = run(p, ['clip.take', { clip: id, clear: true }]).p;
+    expect('seed' in firstClip(p)).toBe(false);
+    expect(firstClip(p).takes).toEqual([7, 9]);
+    // From the comp seed, next is the first take and previous the last.
+    expect(runCommand(p, 'clip.take', { clip: id, step: 1 }).result).toBe(7);
+    expect(runCommand(p, 'clip.take', { clip: id, step: -1 }).result).toBe(9);
+    p = run(p, ['clip.take', { clip: id, seed: 7 }], ['clip.take', { clip: id, forget: 7 }]).p;
+    expect(firstClip(p).takes).toEqual([9]);
+    expect('seed' in firstClip(p)).toBe(false);
+    const none = run(p, ['clip.take', { clip: id, forget: 9 }]).p;
+    expect('takes' in firstClip(none)).toBe(false);
+    expect(() => runCommand(none, 'clip.take', { clip: id, step: 1 })).toThrow(/no takes/);
+    expect(() => runCommand(p, 'clip.take', { clip: id })).toThrow();
+    // A trigger can step a clip's takes.
+    const tr = run(p, ['trigger.add', { comp: p.mainComp, trigger: { action: 'take', clip: id } }]).p;
+    expect(main(tr).triggers![0]).toMatchObject({ action: 'take', clip: id });
+  });
+
+  it('track.freeze: the video stands in for the track, edits to it are refused until it thaws, its mixer stays live', () => {
+    const { p: p0, fx } = setup();
+    const id = firstClip(p0).id, track = main(p0).tracks[0].id;
+    const fz = { ...VID, id: 'fz', name: 'frozen', origin: 'freeze' as const };
+    let p = run(p0, ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz', from: 0, to: 100 }]).p;
+    expect(main(p).tracks[0].frozen).toEqual({ media: 'fz', from: 0, to: 100 });
+    expect(() => runCommand(p, 'clip.move', { clip: id, start: 5 })).toThrow(/frozen/);
+    expect(() => runCommand(p, 'clip.take', { clip: id, seed: 3 })).toThrow(/frozen/);
+    expect(() => runCommand(p, 'param.set', { effect: fx.id, key: 'rx', value: 1 })).toThrow(/frozen/);
+    expect(() => runCommand(p, 'clip.addMedia', { track, start: 50, source: { media: 'img' }, length: 5 })).toThrow(/frozen/);
+    expect(() => runCommand(p, 'track.set', { track, mute: true, opacity: 0.5 })).not.toThrow();
+    expect(() => runCommand(p, 'comp.set', { comp: p.mainComp, seed: 9 })).not.toThrow();
+    // Unfreeze: the video leaves the project and edits work again.
+    p = run(p, ['track.freeze', { track }]).p;
+    expect(main(p).tracks[0].frozen).toBeUndefined();
+    expect(p.media.some((m) => m.id === 'fz')).toBe(false);
+    expect(() => runCommand(p, 'clip.move', { clip: id, start: 5 })).not.toThrow();
+    // The span defaults to the video's length at the comp rate; a non-video can't freeze a track.
+    p = run(p, ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz' }]).p;
+    expect(main(p).tracks[0].frozen).toEqual({ media: 'fz', from: 0, to: 4 * main(p).fps });
+    expect(() => runCommand(p, 'track.freeze', { track, media: 'img' })).toThrow(/video/);
+  });
+
   it('clip envelopes: automation of a clip\'s own effect moves, splits, copies and goes with the clip; trims leave it', () => {
     const { p: p0, track, fx } = setup();
     const clipId = firstClip(p0).id;

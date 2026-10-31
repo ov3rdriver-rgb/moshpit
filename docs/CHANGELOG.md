@@ -325,6 +325,13 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Takes and Freeze (2026-10-31)
+
+Step 6 of the timeline plan, the last of the editing steps.
+
+- **Takes.** A clip keeps a list of seeds. With a clip selected (or under the playhead), **Variations** auditions six takes for that clip; clicking one keeps it on the clip and picks it (the comp seed is untouched, so the other clips keep their look). The Clip tab's **Takes** panel lists them: click one to use it, right-click to forget it, **New** adds a random one, **comp** goes back to the comp seed. **Shift+R** steps the clip to its next take (R still reseeds the whole comp), and a **take** trigger (Comp tab → Triggers) steps it on beats, bars, onsets, markers, MIDI notes or OSC, so a live set can flip a clip's look on the downbeat. A clip on a take shows `2/3` at its tail. Stored as `clip.seed` and `clip.takes`; `clip.take {seed | step | forget | clear}` is the command. Old files are unchanged (no take means the comp seed, as before).
+- **Freeze** (Ableton's). The **❄** on a track header renders the track's own picture, over the span of its clips, to a ProRes 4444 video in the app cache and plays that in place of the clips, transitions and insert: a heavy track costs one video decode while you work on the others. Mute, solo, blend and opacity stay live; the clips sit greyed under a frost. Any edit to a frozen track (a move, a slider, a take…) asks whether to unfreeze; **❄** again unfreezes; the video leaves the project either way. Frozen tracks save and reopen (the video is copied next to the project like a resample), and exports play the frozen video too, so freeze what you are happy with. `track.freeze {media, from, to}` is the command; the render goes through the export queue with a new `onlyTrack` option, so clips that read the tracks below still see them.
+
 ## Text uses the installed fonts (2026-10-31)
 
 The Text generator's **Font** was a fixed list of nine names. It is now any font on the machine: the box lists the installed families (Chromium's Local Font Access, granted by the main process) and shows the chosen one in its own face; a name can also be typed, including a comma-separated stack. Family names are quoted for the canvas (`fontFamily`), so names with spaces work. Old files keep working: the stored name was already a string.

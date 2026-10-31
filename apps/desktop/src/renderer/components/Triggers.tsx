@@ -10,6 +10,7 @@ const ACTION_TIP: Record<string, string> = {
   gate: 'Gate: the effect is on for a few frames after each hit, off otherwise',
   recipe: 'Recipe: each hit loads the next recipe into the clip',
   resample: 'Resample: each hit feeds the clip\'s output back into itself as a source',
+  take: 'Take: each hit steps the clip to its next take (its kept seeds, from the Clip tab)',
 };
 const SOURCE_TIP: Record<string, string> = {
   onset: 'Onsets: hits detected in an audio track (kicks, snares, plucks)',
@@ -42,7 +43,7 @@ export function TriggersPanel() {
       </div>
       {!triggers.length && <p className="hint">No triggers. Add one to reseed, gate or switch things on the beat or on onsets.</p>}
       {triggers.map((t) => {
-        const needsClip = t.action === 'recipe' || t.action === 'resample';
+        const needsClip = t.action === 'recipe' || t.action === 'resample' || t.action === 'take';
         return (
           <div key={t.id} className={'trig' + (t.on ? '' : ' off')} data-trigger={t.id}>
             <div className="trig-row">

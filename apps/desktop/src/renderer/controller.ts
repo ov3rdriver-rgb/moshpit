@@ -1,6 +1,6 @@
 // Glue between the store, the render pool and the main process: rendering, media, files, presets.
 import { compSize as engineCompSize, defaults, exportPresetV1, framesNeeded, GENERATORS, generatorHash, type Comp, type MediaItem, type Still, type VideoNeed, graphHistory, historyNeeded, carriesState } from '@moshpit/engine';
-import { fromFile, locateClip, newProject, toFile, type Project } from '@moshpit/project';
+import { fromFile, frozenTrackOf, locateClip, newProject, toFile, type Project } from '@moshpit/project';
 import type { EmbeddedMedia, MoshpitApi, PickedFile } from '../shared/api';
 import { basename, dirname, relative, resolve } from '../shared/paths';
 import { audioData, prepareAudio } from './audio';
@@ -30,11 +30,19 @@ export const setStatus = (text: string, kind: StatusKind = '') => store.setState
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const randomSeed = () => Math.floor(Math.random() * 999999);
 
-/** Run a command, reporting a rejection in the status bar instead of throwing. */
+/**
+ * Run a command, reporting a rejection in the status bar instead of throwing. An edit to a frozen track asks
+ * whether to unfreeze it (Ableton's); on yes the track thaws and the edit goes through.
+ */
 export function tryRun<T = unknown>(name: string, args: Record<string, unknown>, key: string | null = null): T | undefined {
   try {
     return actions.run<T>(name, args, key);
   } catch (e) {
+    const frozen = frozenTrackOf(store.getState().project, name, args);
+    if (frozen && window.confirm(`${frozen.name} is frozen: its rendered video plays instead of its clips. Unfreeze it and make the edit?`)) {
+      actions.run('track.freeze', { track: frozen.id }, key);
+      return tryRun(name, args, key);
+    }
     setStatus(errMsg(e), 'err');
     return undefined;
   }
@@ -210,11 +218,25 @@ export function reseed() {
   tryRun('comp.set', { comp: currentComp(store.getState()).id, seed: randomSeed() });
 }
 
-/** Render one variation tile of the current comp and frame at a given seed. */
+/**
+ * Render one variation tile of the current comp and frame at a given seed: a take of the target clip (its own
+ * seed), or, with no clip to take, the comp's seed.
+ */
 export function renderVariation(seed: number) {
-  const s = store.getState(), comp = currentComp(s);
-  const p = { ...s.project, comps: s.project.comps.map((c) => (c.id === comp.id ? { ...c, seed } : c)) };
+  const s = store.getState(), comp = currentComp(s), clip = targetClip();
+  const withSeed = (c: Comp): Comp =>
+    clip ? { ...c, tracks: c.tracks.map((t) => ({ ...t, clips: t.clips.map((k) => (k.id === clip ? { ...k, seed } : k)) })) } : { ...c, seed };
+  const p = { ...s.project, comps: s.project.comps.map((c) => (c.id === comp.id ? withSeed(c) : c)) };
   return render(p, comp.id, s.frame, Math.min(VARIATION_SIZE, comp.longSide), 'batch');
+}
+
+/** Shift+R: the target clip's next take (its previous with a negative step). Without takes, the comp reseeds. */
+export function nextTake(step = 1) {
+  const s = store.getState(), id = targetClip();
+  const clip = id ? locateClip(s.project, id).clip : null;
+  if (!clip?.takes?.length) return reseed();
+  const seed = tryRun<number>('clip.take', { clip: clip.id, step });
+  if (seed !== undefined) setStatus(`Take ${clip.takes.indexOf(seed) + 1} of ${clip.takes.length} (seed ${seed})`);
 }
 
 /** The clip resample and source edits apply to: the selected clip, else the top clip under the playhead. */

@@ -53,7 +53,7 @@ export function MediaBin() {
         ))}
       </div>
       <div className="binlist">
-        {project.media.map((m) => {
+        {project.media.filter((m) => m.origin !== 'freeze').map((m) => {
           const ok = isAvailable(m);
           return (
             <div

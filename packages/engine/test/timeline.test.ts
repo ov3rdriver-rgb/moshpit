@@ -379,6 +379,49 @@ describe('track inserts', () => {
   });
 });
 
+describe('takes and freeze', () => {
+  test('a clip take is its own seed: it renders as the comp would at that seed and leaves other clips alone', async () => {
+    const with_ = (seed?: number, compSeed = 4417) =>
+      timeline([comp('c', [track('t', [{ ...clip('k', 0, 20, [{ media: 'a' }]), seed }, clip('k2', 0, 20, [{ media: 'b' }])])], { seed: compSeed })]);
+    const base = await render(with_(), 'c', 3), taken = await render(with_(99), 'c', 3);
+    expect(taken.data).not.toEqual(base.data);
+    // The clip on a take renders as it would with the comp at that seed (the comp seed means nothing to it).
+    expect((await render(with_(99, 1), 'c', 3)).data).toEqual(taken.data);
+    expect(taken.data).toEqual((await render(with_(undefined, 99), 'c', 3)).data);
+  });
+
+  test('a take trigger steps the clip through its takes, one per hit, worked out from the frame', () => {
+    const k = { ...clip('k', 0, 20, [{ media: 'a' }]), takes: [11, 22, 33], seed: 22 };
+    const triggers = [{ id: 'tr', on: true, source: 'beat' as const, every: 1, chance: 1, action: 'take' as const, clip: 'k' }];
+    const t = timeline([comp('c', [track('t', [k])], { triggers })]);
+    // 120 bpm at 10 fps: a hit every 5 frames; from take 22 the first hit steps to 33, then 11, 22, 33.
+    const seedAt = (f: number) => applyAutomation(t.comps[0], f, {}, t.tempo, undefined, t.markers).tracks[0].clips[0].seed;
+    expect([0, 4, 5, 10, 15].map(seedAt)).toEqual([33, 33, 11, 22, 33]);
+    expect(seedAt(10)).toBe(seedAt(10));
+  });
+
+  test('a frozen track plays its video in place of its clips; a freeze render is the track alone', async () => {
+    const top = (over: Partial<Track> = {}) => track('top', [clip('k', 0, 20, [{ media: 'a' }])], over);
+    const bottom = track('bottom', [clip('k2', 0, 20, [{ media: 'b' }], [])]);
+    const t = timeline([comp('c', [top({ frozen: { media: 'v', from: 2, to: 12 } }), bottom], { aspect: '16:9' })]);
+    // Inside the span the frozen video's frame (local frame 3 at frame 5) is all the track asks for and shows.
+    const need = framesNeeded(t, 'c', 5);
+    expect(need.map((n) => [n.media.id, n.index])).toEqual([['v', 3]]);
+    const v = img(need[0].width, need[0].height, 5);
+    expect((await render(t, 'c', 5, provider({ [need[0].key]: v }))).data).toEqual(v.data);
+    // Outside it the track is empty, so the bottom track shows through.
+    expect(framesNeeded(t, 'c', 15)).toEqual([]);
+    const bottomOnly = await render(timeline([comp('c', [bottom], { aspect: '16:9' })]), 'c', 15);
+    expect((await render(t, 'c', 15)).data).toEqual(bottomOnly.data);
+    // onlyTrack: the track's own picture, before its blend and opacity, with nothing above and no final chain.
+    const mixed = timeline([comp('c', [top({ blend: 'difference', opacity: 0.5 }), bottom], { aspect: '16:9' })]);
+    const alone = await render(timeline([comp('c', [top()], { aspect: '16:9' })]), 'c', 0);
+    const only = (await renderComp(mixed, 'c', 0, offscreenRaster, provider(), undefined, 0, { onlyTrack: 'top' })).frame;
+    expect(only.data).toEqual(alone.data);
+    expect((await render(mixed, 'c', 0)).data).not.toEqual(alone.data);
+  });
+});
+
 describe("Moshpit's own recipes", () => {
   const ours = ['Moving datamosh', 'Kaleido tunnel', 'Slit-scan drift', 'Stutter cut', 'VHS melt', 'Motion map'];
   for (const name of ours)

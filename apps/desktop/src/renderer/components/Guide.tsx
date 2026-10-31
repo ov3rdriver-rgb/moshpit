@@ -6,7 +6,7 @@ const SECTIONS: [string, string[]][] = [
     'Drop images, video or audio anywhere (or File → Add Media). They go in the Media bin.',
     'Drag from the bin onto a track. Click a clip to edit it in the rack on the left: its sources, base mix and effect chain.',
     'Add effects with "+ Add effect…" at the bottom of the chain; the ↑↓ buttons reorder them. Recipes (top bar) load a whole look.',
-    'R reseeds, S resamples the frame back into the sources, Variations shows six seeds. Export from the top bar.',
+    'R reseeds, S resamples the frame back into the sources, Variations auditions six takes for the clip (Shift+R cycles the ones you kept). Export from the top bar.',
   ]],
   ['Make a still move', [
     'Every slider has a ∿ button: an LFO that sweeps it (sine, saw, step, noise…) in tempo (1/16 to 8 bars), per clip or per second.',
@@ -16,7 +16,8 @@ const SECTIONS: [string, string[]][] = [
   ['Music', [
     'Put songs or stems on audio tracks (+ Audio). Detect finds the tempo; snapping follows beats and bars.',
     'Right-click a slider → Automate: draw a curve, or follow an audio track (level, bands, onsets).',
-    'Triggers (Comp tab) fire on beats, bars, onsets or markers: reseed, toggle, gate, switch recipes, resample.',
+    'Triggers (Comp tab) fire on beats, bars, onsets or markers: reseed, toggle, gate, switch recipes or takes, resample.',
+    'The ❄ on a track header freezes it: a rendered video plays instead of its clips while you work on the others.',
   ]],
   ['Go deeper', [
     'Right-click a video clip → Codec mosh: a real broken-codec datamosh, or one clip’s motion spliced onto another.',

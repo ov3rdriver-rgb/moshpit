@@ -5,7 +5,7 @@ import { comp, locateClip, locateEffect, uid, type Project } from './model';
 
 const json = (description: string, shape: string, optional = false): ArgSpec => ({ type: 'json', description, shape, optional });
 const str = (description: string, optional = false): ArgSpec => ({ type: 'string', description, optional });
-const SHAPE = '{on?, source?: "onset"|"beat"|"bar"|"marker", track?, every?, chance?, action?: "reseed"|"toggle"|"gate"|"recipe"|"resample", effect?, clip?, recipes?: string[], hold?}';
+const SHAPE = '{on?, source?: "onset"|"beat"|"bar"|"marker", track?, every?, chance?, action?: "reseed"|"toggle"|"gate"|"recipe"|"resample"|"take", effect?, clip?, recipes?: string[], hold?}';
 
 function locateTrigger(p: Project, id: string) {
   for (const c of p.comps) {
@@ -29,7 +29,7 @@ function clean(p: Project, t: Trigger): Trigger {
     if (t.channel !== undefined && t.channel !== null) out.channel = Math.max(1, Math.min(16, Math.round(Number(t.channel))));
   }
   if (t.source === 'osc') out.address = typeof t.address === 'string' && t.address.startsWith('/') ? t.address : '/moshpit/hit';
-  if (t.action === 'recipe' || t.action === 'resample') {
+  if (t.action === 'recipe' || t.action === 'resample' || t.action === 'take') {
     if (t.clip) {
       locateClip(p, t.clip);
       out.clip = t.clip;
@@ -47,7 +47,7 @@ function clean(p: Project, t: Trigger): Trigger {
 
 COMMANDS['trigger.add'] = {
   name: 'trigger.add',
-  description: 'Add a trigger to a comp: on onsets, beats, bars or markers, reseed/toggle/gate an effect, step a clip through recipes, or resample a clip.',
+  description: 'Add a trigger to a comp: on onsets, beats, bars or markers, reseed/toggle/gate an effect, step a clip through recipes or its takes, or resample a clip.',
   args: { comp: str('Comp id'), trigger: json('Trigger settings', SHAPE, true) },
   apply(p, a) {
     const c = comp(p, a.comp as string), id = uid('trg');

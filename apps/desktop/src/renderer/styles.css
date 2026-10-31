@@ -791,6 +791,10 @@ body {
 .clip.disabled::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(0,0,0,.45) 6px 9px);pointer-events:none}
 .clip.locked,.lane.locked{cursor:not-allowed}
 .lane.locked{background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(255,255,255,.025) 10px 12px)}
+/* A frozen track: its rendered video plays, so the clips sit greyed under a frost. */
+.lane.frozen{background:repeating-linear-gradient(135deg,rgba(150,220,255,.06) 0 10px,rgba(150,220,255,.14) 10px 12px)}
+.clip.frozen{filter:saturate(.3) brightness(.8);cursor:not-allowed}
+.tb.frz.on{color:#9ddcff;border-color:#9ddcff}
 .clip.tool-blade{cursor:crosshair}
 .clip.tool-trim{cursor:col-resize}
 .tools .tool{min-width:30px;font-size:14px}
@@ -947,6 +951,11 @@ textarea.txt{resize:vertical;font:inherit;padding:4px 6px;color:var(--fg);line-h
 /* A transition from the clip before: a hatched band over the head of the clip it plays on. */
 .clip .trans{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,211,107,.35) 0 4px,rgba(255,211,107,.08) 4px 8px);border-right:2px solid #ffd36b;pointer-events:none;overflow:hidden}
 .clip .trans i{position:absolute;left:3px;bottom:2px;font-style:normal;font-family:var(--mono);font-size:9px;color:#ffd36b;white-space:nowrap}
+/* Takes: which of the clip's kept seeds it is on, at its tail. */
+.clip .tk{position:absolute;right:3px;bottom:2px;font-style:normal;font-family:var(--mono);font-size:9px;color:#c9b6ff;background:rgba(0,0,0,.45);padding:0 3px;border-radius:3px;pointer-events:none}
+.takelist{display:flex;flex-wrap:wrap;gap:4px;padding:4px 8px 8px}
+.take{font-family:var(--mono);font-size:11px;min-width:26px;height:22px;padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel2);color:var(--fg);cursor:pointer}
+.take.on{border-color:#c9b6ff;color:#c9b6ff;background:rgba(201,182,255,.12)}
 /* Sections on the ruler: named bands you click to loop. */
 .section{position:absolute;top:0;height:11px;background:rgba(255,255,255,.18);border-left:2px solid rgba(255,255,255,.5);border-radius:0 0 3px 0;cursor:pointer;overflow:hidden;z-index:1}
 .section span{position:absolute;left:4px;top:0;font-family:var(--mono);font-size:8px;line-height:11px;color:#fff;white-space:nowrap;text-shadow:0 0 2px #000}

@@ -3,6 +3,7 @@ import { sourcesOf, TRACK_BLENDS, TRANSITIONS, transitionInto, type Clip, type C
 import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
+import { freezeTrack } from '../exporter';
 import { BIN_MIME, sourceName } from '../names';
 import { automate, deleteAutoClip, targetTrack, trackTargets } from '../automate';
 import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
@@ -82,12 +83,12 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
     <div
       className={
         'clip' + (clip.kind === 'mosh' ? ' mosh' : '') + (group ? ' group' : '') + (selected ? ' sel' : '') + (primary ? ' primary' : '') +
-        (clip.disabled ? ' disabled' : '') + (track.locked ? ' locked' : '') + (clip.link ? ' linked' : '') + ` tool-${tool}`
+        (clip.disabled ? ' disabled' : '') + (track.locked ? ' locked' : '') + (track.frozen ? ' frozen' : '') + (clip.link ? ' linked' : '') + ` tool-${tool}`
       }
       data-clip={clip.id}
       data-color={clip.color}
       style={{ left: clip.start * zoom, width: Math.max(2, clip.length * zoom), ...stripStyle }}
-      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.link ? ' · linked to its sound (Ctrl+L unlinks)' : ''}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}`}
+      title={`${sourceLabel(project, clip)} · ${clip.start}–${clip.start + clip.length}${clip.link ? ' · linked to its sound (Ctrl+L unlinks)' : ''}${clip.disabled ? ' · disabled (D)' : ''}${track.locked ? ' · track locked' : ''}${track.frozen ? ' · track frozen (❄ on the header unfreezes)' : ''}${clip.takes?.length ? ` · ${clip.takes.length} takes` : ''}`}
       onDoubleClick={() => group && store.setState((s) => ({ collapsedGroups: { ...s.collapsedGroups, [track.id]: !s.collapsedGroups[track.id] } }))}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -194,6 +195,11 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       }}
     >
       <span>{sourceLabel(project, clip)}</span>
+      {clip.takes?.length ? (
+        <i className="tk" title={`${clip.takes.length} takes; on ${clip.seed === undefined ? 'the comp seed' : `take ${clip.takes.indexOf(clip.seed) + 1}`} (Shift+R cycles)`}>
+          {clip.seed === undefined || !clip.takes.includes(clip.seed) ? '–' : clip.takes.indexOf(clip.seed) + 1}/{clip.takes.length}
+        </i>
+      ) : null}
       {into && (
         <div className="trans" style={{ width: Math.max(4, Math.min(clip.length, into.t.length) * zoom) }} title={`${TRANSITIONS[into.t.type].label} from the clip before, ${into.t.length} frames`} data-transition={into.t.type}>
           <i>{TRANSITIONS[into.t.type].label}</i>
@@ -262,13 +268,22 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
             onPointerUp={() => actions.endGesture()}
           />
           <button type="button" className={'tb' + (track.locked ? ' on' : '')} aria-pressed={!!track.locked} title="Lock: no edits on this track (it still renders)" onClick={() => tryRun('track.set', { track: track.id, locked: !track.locked })}>{track.locked ? '🔒' : '🔓'}</button>
+          {!group && (
+            <button
+              type="button" className={'tb frz' + (track.frozen ? ' on' : '')} aria-pressed={!!track.frozen} data-freeze={track.id}
+              title={track.frozen ? 'Frozen: a rendered video of this track plays instead of its clips, so it costs nothing while you work on the others. Click to unfreeze (an edit asks too)' : 'Freeze: render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live'}
+              onClick={() => void freezeTrack(track.id)}
+            >
+              ❄
+            </button>
+          )}
           <button type="button" className="tb" title="Move up" disabled={index === 0} onClick={() => tryRun('track.move', { track: track.id, delta: -1 })}>↑</button>
           <button type="button" className="tb" title="Move down" disabled={index === count - 1} onClick={() => tryRun('track.move', { track: track.id, delta: 1 })}>↓</button>
           <button type="button" className="tb" title="Delete track" disabled={count <= 1} onClick={() => tryRun('track.remove', { track: track.id })}>✕</button>
         </div>
       </div>
       <div
-        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '')} data-track={track.id} data-comp={compId} style={{ width: frames * zoom }}
+        className={'lane' + (over ? ' over' : '') + (track.locked ? ' locked' : '') + (track.frozen ? ' frozen' : '')} data-track={track.id} data-comp={compId} style={{ width: frames * zoom }}
         onPointerDown={(e) => {
           // Clicking empty lane: deselect, make this the current track and move the playhead.
           actions.selectClip(null);

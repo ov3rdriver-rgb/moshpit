@@ -84,7 +84,7 @@ async function render(req: RenderRequest) {
           fetchStage: (key) => needStage(key),
         }
       : {}),
-  }, req.longSide, 0, { prerender: !!req.prerender });
+  }, req.longSide, 0, { prerender: !!req.prerender, onlyTrack: req.onlyTrack });
   const bg = req.timeline.comps.find((c) => c.id === req.comp)?.background ?? 'transparent';
   const tf = performance.now();
   const out = req.flatten ? flatten(frame, bg) : frame;

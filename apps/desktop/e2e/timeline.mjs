@@ -344,6 +344,51 @@ try {
   assert.equal(await transitionOf(b1), null, 'Ctrl+T removes the transition it finds');
   assert.equal(await page.locator(`[data-clip="${b2}"] .trans`).count(), 0);
 
+  // Takes: New keeps a seed on the clip and picks it (a badge on the clip); Shift+R steps round them; the comp
+  // button goes back to the comp seed and keeps the list.
+  await page.click('[role="tab"] >> text=Clip');
+  await page.click('#take-new');
+  await page.click('#take-new');
+  const takesOf = (id) => page.evaluate((cid) => { const c = window.__moshpitState().project.comps[0].tracks[1].clips.find((k) => k.id === cid); return { seed: c.seed, takes: c.takes ?? [] }; }, id);
+  let tk = await takesOf(b1);
+  assert.equal(tk.takes.length, 2, 'two takes kept');
+  assert.equal(tk.seed, tk.takes[1], 'the newest take is picked');
+  await page.waitForSelector(`[data-clip="${b1}"] .tk:text-is("2/2")`);
+  await rendered(page);
+  await page.keyboard.press('Shift+R');
+  tk = await takesOf(b1);
+  assert.equal(tk.seed, tk.takes[0], 'Shift+R steps to the next take, round the list');
+  await page.click('.takelist [data-take="comp"]');
+  tk = await takesOf(b1);
+  assert.equal(tk.seed, undefined, 'back on the comp seed');
+  assert.equal(tk.takes.length, 2, 'the takes stay');
+
+  // Freeze: the track renders to a video that plays instead of its clips; an edit asks to unfreeze.
+  const frozenTrack = await state(page, (s) => s.project.comps[0].tracks[1].id);
+  const frozenOf = (tid) => page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).frozen ?? null, tid);
+  await page.click(`[data-freeze="${frozenTrack}"]`);
+  await page.waitForFunction((t) => !!window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t)?.frozen, frozenTrack, { timeout: 120000 });
+  const fz = await frozenOf(frozenTrack);
+  const fzMedia = await page.evaluate((id) => window.__moshpitState().project.media.find((m) => m.id === id), fz.media);
+  assert.equal(fzMedia.origin, 'freeze');
+  assert.ok(fzMedia.video, 'the freeze is a video');
+  assert.equal(await page.locator(`.lane.frozen[data-track="${frozenTrack}"]`).count(), 1, 'the lane shows the frost');
+  await page.evaluate((f) => window.__moshpitSet({ frame: f }), fz.from + 1);
+  await rendered(page);
+  // Declining the question leaves it frozen; accepting thaws it, drops the video and makes the edit.
+  await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
+  page.once('dialog', (d) => d.dismiss());
+  await page.keyboard.press('Control+T');
+  assert.ok(await frozenOf(frozenTrack), 'still frozen after declining');
+  assert.equal(await transitionOf(b1), null);
+  page.once('dialog', (d) => d.accept());
+  await page.keyboard.press('Control+T');
+  await page.waitForFunction((t) => !window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).frozen, frozenTrack);
+  assert.deepEqual(await transitionOf(b1), { type: 'dissolve', length: 15 }, 'the edit went through after thawing');
+  assert.ok(!(await state(page, (s) => s.project.media.some((m) => m.origin === 'freeze'))), 'the frozen video left the project');
+  await page.keyboard.press('Control+T');
+  assert.equal(await transitionOf(b1), null);
+
   await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
   await page.keyboard.press('Control+C');
   await page.keyboard.press('End');

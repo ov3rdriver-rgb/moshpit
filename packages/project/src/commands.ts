@@ -59,11 +59,34 @@ function validate(d: CommandDef, args: Record<string, unknown>) {
   for (const k of Object.keys(args)) if (!(k in d.args)) throw new Error(`${d.name}: unknown argument "${k}".`);
 }
 
+/** Commands a frozen track still takes: its mixer settings, its place in the stack, and freezing itself. */
+const FROZEN_OK = new Set(['track.set', 'track.move', 'track.remove', 'track.freeze']);
+
+/**
+ * The frozen picture track a command would edit (by its clip, clips, effect, track or automation target), if
+ * any. Such an edit wouldn't show (the proxy video plays instead), so it is refused until the track is unfrozen.
+ */
+export function frozenTrackOf(p: Project, name: string, a: Record<string, unknown>): Track | undefined {
+  if (FROZEN_OK.has(name)) return undefined;
+  const tracks = p.comps.flatMap((c) => c.tracks).filter((t) => t.frozen);
+  if (!tracks.length) return undefined;
+  const ids = new Set<string>();
+  if (typeof a.clip === 'string') ids.add(a.clip);
+  if (Array.isArray(a.clips)) for (const id of a.clips) if (typeof id === 'string') ids.add(id);
+  const target = a.target as { effect?: string } | undefined;
+  const fx = typeof a.effect === 'string' ? a.effect : typeof target?.effect === 'string' ? target.effect : undefined;
+  return tracks.find((t) =>
+    t.id === a.track || t.clips.some((k) => ids.has(k.id) || (fx !== undefined && clipChains(k).some((ch) => ch.some((f) => f.id === fx)))) ||
+    (fx !== undefined && (t.chain ?? []).some((f) => f.id === fx)));
+}
+
 /** Run a command on a project: returns a new project (the input is untouched) and the command's result. */
 export function runCommand(p: Project, name: string, args: Record<string, unknown> = {}): { project: Project; result: unknown } {
   const d = COMMANDS[name];
   if (!d) throw new Error(`Unknown command "${name}".`);
   validate(d, args);
+  const frozen = frozenTrackOf(p, name, args);
+  if (frozen) throw new Error(`${frozen.name} is frozen.`);
   const draft = structuredClone(p);
   const result = d.apply(draft, args);
   for (const h of AFTER) h(p, draft, name);

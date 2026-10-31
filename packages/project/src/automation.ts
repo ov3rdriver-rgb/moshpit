@@ -1,7 +1,7 @@
 // Automation tracks and clips: curve clips play shared patterns (linked copies change together); audio clips
 // follow a feature of an audio track. Presets generate tempo-synced shapes.
 import {
-  AUDIO_FEATURES, compBases, compEffects, normalize, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
+  AUDIO_FEATURES, compBases, compEffects, GENERATORS, normalize, resolveParams, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
 } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { comp, uid, type Project } from './model';
@@ -72,7 +72,7 @@ export function presetPoints(preset: Preset, length: number, current = 0.5, seed
 }
 
 function checkTarget(p: Project, compId: string, t: AutoTarget) {
-  const d = targetDef(comp(p, compId), t);
+  const d = targetDef(comp(p, compId), t, p.media);
   if (!d) throw new Error('That automation target no longer exists in this comp.');
   if (!(d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool')) throw new Error(`${d.label} can't be automated.`);
   return d;
@@ -85,6 +85,10 @@ function currentValue(p: Project, compId: string, t: AutoTarget): number {
   if ('base' in t) {
     const k = compBases(c).find((x) => x.id === t.base);
     return normalize(d, (k?.base as Record<string, unknown>)?.[t.param]);
+  }
+  if ('media' in t) {
+    const g = p.media.find((m) => m.id === t.media)?.generator;
+    return g ? normalize(d, (resolveParams(GENERATORS[g.type]?.params ?? {}, g.params) as Record<string, unknown>)[t.param]) : 0;
   }
   const fx = compEffects(c).find((f) => f.id === t.effect);
   return normalize(d, fx?.params[t.param]);
@@ -149,7 +153,7 @@ def({
     'Add an automation clip driving a param. kind "curve" plays a new pattern (from a preset, cycling every `beats` beats; default: flat at the current value); kind "audio" follows an audio track. Returns its id.',
   args: {
     track: str('Automation track id'), start: int('First frame', false, 0), length: int('Length in frames', false, 1),
-    target: json('What it drives', '{effect:id, param} | {base:clipId, param} | {track:id, prop:"opacity"}'),
+    target: json('What it drives', '{effect:id, param} | {base:clipId, param} | {track:id, prop:"opacity"} | {media:generatorId, param}'),
     kind: { type: 'enum', description: 'curve or audio', options: ['curve', 'audio'] },
     preset: { type: 'enum', description: 'Curve preset', options: PRESETS, optional: true },
     beats: num('Preset cycle length in beats (default: the whole clip)', true, 0.0625),

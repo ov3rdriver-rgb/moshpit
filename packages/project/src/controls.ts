@@ -42,8 +42,12 @@ function cleanSource(s: ControlSource): ControlSource {
 /** Check a target exists and can be driven (numbers, enums, bools). */
 function checkTarget(p: Project, t: AutoTarget) {
   if ('effect' in t) locateEffect(p, t.effect);
-  const c = p.comps.find((x) => ('track' in t ? x.tracks.some((k) => k.id === t.track) : 'effect' in t ? compEffects(x).some((f) => f.id === t.effect) : x.tracks.some((k) => k.clips.some((cl) => cl.id === t.base || cl.graph?.nodes.some((n) => n.id === t.base)))));
-  const d = c && targetDef(c, t);
+  const c = p.comps.find((x) =>
+    'media' in t ? true
+    : 'track' in t ? x.tracks.some((k) => k.id === t.track)
+    : 'effect' in t ? compEffects(x).some((f) => f.id === t.effect)
+    : x.tracks.some((k) => k.clips.some((cl) => cl.id === t.base || cl.graph?.nodes.some((n) => n.id === t.base))));
+  const d = c && targetDef(c, t, p.media);
   if (!d || !['number', 'enum', 'bool'].includes(d.kind)) throw new Error('That setting can\'t be controlled (it must be a number, choice or switch).');
 }
 

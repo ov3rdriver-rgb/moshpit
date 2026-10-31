@@ -28,6 +28,7 @@ function valueOf(e: ControlEvent) {
 function write(t: AutoTarget, value: unknown, key: string) {
   if ('effect' in t) actions.run('param.set', { effect: t.effect, key: t.param, value }, key);
   else if ('base' in t) actions.run('base.set', { clip: t.base, key: t.param, value }, key);
+  else if ('media' in t) actions.run('media.set', { media: t.media, generator: { params: { [t.param]: value } } }, key);
   else actions.run('track.set', { track: t.track, opacity: value }, key);
 }
 const idle = new Map<string, ReturnType<typeof setTimeout>>();
@@ -100,7 +101,7 @@ export function handleControl(e: ControlEvent) {
   }
   for (const m of s.project.controls ?? []) {
     if (!same(m.source, source)) continue;
-    const comp = s.project.comps.find((c) => targetDef(c, m.target)), def = comp && targetDef(comp, m.target);
+    const comp = s.project.comps.find((c) => targetDef(c, m.target, s.project.media)), def = comp && targetDef(comp, m.target, s.project.media);
     if (!def) continue;
     const key = `ctl:${m.id}`;
     try {

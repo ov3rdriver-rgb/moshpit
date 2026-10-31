@@ -154,12 +154,11 @@ const automatable = (d: ParamDef) => d.kind === 'number' || d.kind === 'enum' ||
  */
 function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string; pickY?: string }) {
   const { target, k, def } = props;
-  // Generator settings aren't automatable (yet): a plain control.
-  const auto: AutoTarget | null = 'effect' in target ? { effect: target.effect, param: k } : 'base' in target ? { base: target.base, param: k } : null;
+  const auto: AutoTarget | null = 'effect' in target ? { effect: target.effect, param: k } : 'base' in target ? { base: target.base, param: k } : { media: target.media, param: k };
   const curves = useApp((s) => !!auto && clipsFor(currentComp(s), auto).length > 0);
   const lfo = useApp((s) => {
     const comp = currentComp(s);
-    if ('media' in target) return undefined;
+    if ('media' in target) return s.project.media.find((m) => m.id === target.media)?.generator?.anim?.[k];
     if ('base' in target) return compBases(comp).find((b) => b.id === target.base)?.baseAnim?.[k];
     return compEffects(comp).find((f) => f.id === target.effect)?.anim?.[k];
   });
@@ -178,10 +177,10 @@ function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; va
       }}
     >
       <ParamControlInner {...props} />
-      {canAnimate && !('media' in target) && (
+      {canAnimate && (
         <button
           type="button" className={'wavebtn' + (lfo ? ' on' : '') + (open ? ' open' : '')} aria-pressed={!!lfo}
-          title={lfo ? `Animated (${lfo.shape}): click to show or hide the animator` : 'Animate: sweep this setting over time with an LFO'}
+          title={lfo ? `Animated (${lfo.shape}): click to show or hide the animator` : 'media' in target ? 'Animate: sweep this setting over time with an LFO (on comp time)' : 'Animate: sweep this setting over time with an LFO'}
           onClick={() => {
             if (!lfo) animate(target, k, {});
             setOpen(!lfo || !open);
@@ -190,7 +189,7 @@ function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; va
           ∿
         </button>
       )}
-      {lfo && open && !('media' in target) && <LfoPanel target={target} param={k} lfo={lfo} />}
+      {lfo && open && <LfoPanel target={target} param={k} lfo={lfo} />}
       {automated && (
         <span className="autobadge" title="Automated: this is its value at the playhead (right-click for automation)">
           ◆ {fmt(live)}

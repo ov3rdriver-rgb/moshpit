@@ -23,7 +23,7 @@ function ownerOf(p: Project, t: AutoTarget): Owner | null {
 
 /** The same target on another clip made from `from` (a split half or a duplicate): effects map by chain position, the base by clip id. */
 function retarget(t: AutoTarget, from: Clip, to: Clip): AutoTarget | null {
-  if ('track' in t) return null;
+  if ('track' in t || 'media' in t) return null;
   if ('base' in t) return t.base === from.id ? { base: to.id, param: t.param } : null;
   const i = from.chain.findIndex((f) => f.id === t.effect);
   return i >= 0 && to.chain[i] ? { effect: to.chain[i].id, param: t.param } : null;

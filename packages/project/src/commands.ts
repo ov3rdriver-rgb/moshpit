@@ -1,7 +1,7 @@
 // The command layer: every edit to a project is a named command with a typed argument schema.
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
-  applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, FIT_KEYS, generatorHash, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
+  applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, FIT_KEYS, generatorHash, GENERATORS, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
   clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type GeneratorSpec, type Lfo, type Marker, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
 import { chainOf, comp, locateClip, locateEffect, locateNode, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
@@ -803,7 +803,7 @@ def({
     if (a.generator !== undefined || a.width !== undefined || a.height !== undefined) {
       if (!m.generator) throw new Error('Only generators (solid, gradient, text) have settings.');
       const g = (a.generator ?? {}) as Partial<GeneratorSpec>;
-      m.generator = { type: g.type ?? m.generator.type, params: { ...m.generator.params, ...(g.params ?? {}) } };
+      m.generator = { ...m.generator, type: g.type ?? m.generator.type, params: { ...m.generator.params, ...(g.params ?? {}) } };
       if (a.width !== undefined) m.width = a.width as number;
       if (a.height !== undefined) m.height = a.height as number;
       m.hash = generatorHash(m.generator, m.width, m.height);
@@ -882,9 +882,9 @@ def({
 });
 def({
   name: 'param.animate',
-  description: 'Give a setting an LFO animator (sweeps it over time), change it, or remove it (lfo: null). Pass effect for an effect param, or clip for a base-mix param.',
+  description: 'Give a setting an LFO animator (sweeps it over time), change it, or remove it (lfo: null). Pass effect for an effect param, clip for a base-mix param, or media for a generator setting (comp time).',
   args: {
-    effect: str('Effect instance id', true), clip: str('Clip id (base-mix params)', true), param: str('Param key'),
+    effect: str('Effect instance id', true), clip: str('Clip id (base-mix params)', true), media: str('Generator media id', true), param: str('Param key'),
     lfo: json('Animator, merged over the current one or the defaults', '{shape?, rate?, sync?: "clip"|"beat"|"bar"|"second", min?, max?, phase?, chance?, from?, to?} | null'),
   },
   apply(p, a) {
@@ -898,7 +898,12 @@ def({
       schema = BASE_PARAMS as Record<string, ParamDef>;
       owner = (String(a.clip).startsWith('node_') ? locateNode(p, a.clip as string).node : locateClip(p, a.clip as string).clip) as unknown as { anim?: Record<string, Lfo> };
       field = 'baseAnim';
-    } else throw new Error('param.animate: pass effect or clip.');
+    } else if (a.media) {
+      const m = p.media.find((x) => x.id === a.media);
+      if (!m?.generator) throw new Error('Only generators (solid, gradient, text) have settings to animate.');
+      schema = GENERATORS[m.generator.type]?.params ?? {};
+      owner = m.generator;
+    } else throw new Error('param.animate: pass effect, clip or media.');
     const d = schema[key];
     if (!d) throw new Error(`No param "${key}".`);
     if (!d.animatable || !['number', 'enum', 'bool'].includes(d.kind)) throw new Error(`"${d.label}" can't be animated.`);

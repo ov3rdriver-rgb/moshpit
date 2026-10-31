@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Generators animate (2026-10-31)
+
+Solid, gradient and text settings were drawn once per edit; now they animate like any effect setting. Every number, choice and switch on a generator has the **∿** animator button and **right-click → Automate** (curves, or follow the audio), and they can be MIDI/OSC-mapped. Text size pulsing on the beat, a gradient angle sweeping, a background flashing on onsets: `{media, param}` is the new automation target, `param.animate {media}` the command, and the picture is drawn per frame from the resolved settings (`generatorAt`), with the hash following them so caches stay right. Animators on generators run on comp time ("clip" sync spans the comp, since a generator can sit in several clips). The lanes' "+ setting…" menu lists the generators a track's clips show. Text content and the font stay static.
+
 ## Sound follows clip speed and reverse (2026-10-31)
 
 A slowed, sped-up or reversed video clip used to keep its sound at 1× forwards. Now its linked audio clip takes the same speed and direction (and setting them on the sound sets the picture), tape-style: the pitch drops as it slows and rises as it speeds up, in playback (Web Audio's playback rate; a reversed copy of the buffer) and in exports (ffmpeg `asetrate` and `areverse`), so what you hear while editing is what the file gets. Audio-only clips have the same controls in a new **Audio clip** panel on the Clip tab (gain, speed, reverse) when the clip is selected, and show their speed at their tail. `audio.setClip {speed, reverse}` is the command; `audioSpan` works out the stretch of the file a window plays. Hold/loop/ping-pong past the end are picture-only: the sound stops at the file's end.

@@ -86,7 +86,7 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
   const linked = useApp((s) => (clip.pattern ? s.project.comps.reduce((n, c) => n + c.automation.reduce((m, t) => m + t.clips.filter((k) => k.pattern === clip.pattern).length, 0), 0) : 0));
   const label = useApp((s) => targetLabel(s.project, currentComp(s), clip.target));
   const range = useApp((s) => {
-    const d = targetDef(currentComp(s), clip.target);
+    const d = targetDef(currentComp(s), clip.target, s.project.media);
     return d?.kind === 'number' ? `${d.min} – ${d.max}` : d?.kind === 'enum' ? `${d.options[0]} – ${d.options[d.options.length - 1]}` : 'off – on';
   });
   const [sel, setSel] = useState<number | null>(null);

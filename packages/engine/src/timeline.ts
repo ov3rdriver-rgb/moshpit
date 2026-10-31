@@ -1,5 +1,5 @@
 // Timeline evaluation: which clips are live at a frame, what source frames they need, and the composite.
-import { applyAutomation, type AutoTrack, type FeatureSampler, type Pattern } from './automation';
+import { applyAutomation, generatorAt, type AutoTrack, type FeatureSampler, type Pattern } from './automation';
 import { BASE_PARAMS, FIT_KEYS, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
 import { RESAMPLE_DEPTH, type Trigger } from './triggers';
@@ -29,6 +29,8 @@ export type MediaOrigin = 'file' | 'sample' | 'resample' | 'mosh' | 'live' | 'ge
 export interface GeneratorSpec {
   type: string;
   params: Record<string, unknown>;
+  /** LFO animators on its settings, by param key (comp time). Curves target it with `{media, param}`. */
+  anim?: Record<string, Lfo>;
 }
 
 export interface MediaItem {
@@ -539,8 +541,10 @@ export async function renderComp(
     // The tracks under this one, composited so far (history frames reuse this frame's: an approximation).
     if ('below' in s) return { frame: below ?? makeFrame(W, H), key: null };
     if ('media' in s) {
-      const m = findMedia(t, s.media);
+      let m = findMedia(t, s.media);
       if (!m) return undefined;
+      // A generator is drawn from its settings as automated at this frame (its hash follows them).
+      if (m.generator) m = generatorAt(c, f, t.patterns ?? {}, t.tempo, m, provider.features);
       if (!m.video) return { frame: await provider.image(m), key: `${provider.cacheTag ?? ''}:${m.hash}` };
       const [w, h] = coverSize(m.width, m.height, W, H);
       const vk = videoKey(m.id, videoFrameIndex(m, s.in ?? 0, local, c.fps, time), w, h);

@@ -23,9 +23,9 @@ const SYNC_TIP: Record<string, string> = {
 
 /** Write one or more animator fields (slider drags merge into one undo step). */
 export function animate(target: ParamTarget, param: string, lfo: Partial<Lfo> | null, gesture = false) {
-  if ('media' in target) return; // generator settings have no animators
-  const where = 'effect' in target ? { effect: target.effect } : { clip: target.base };
-  const key = gesture ? `lfo:${'effect' in target ? target.effect : target.base}:${param}` : undefined;
+  const where = 'effect' in target ? { effect: target.effect } : 'media' in target ? { media: target.media } : { clip: target.base };
+  const owner = 'effect' in target ? target.effect : 'media' in target ? target.media : target.base;
+  const key = gesture ? `lfo:${owner}:${param}` : undefined;
   tryRun('param.animate', { ...where, param, lfo }, key);
   if (!gesture) actions.endGesture();
 }

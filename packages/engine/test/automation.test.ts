@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, BASE_PARAMS, defaultLfo, followFeature, lfoValue, makeSampler, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
-  type AutoClip, type Comp, type FeatureSampler, type Frame, type Pattern, type Timeline,
+  applyAutomation, BASE_PARAMS, defaultLfo, drawGenerator, followFeature, generatorAt, lfoValue, makeSampler, targetDef, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
+  type AutoClip, type Comp, type FeatureSampler, type Frame, type Lfo, type MediaItem, type Pattern, type Timeline,
 } from '../src';
 
 const tempo = { bpm: 120, offset: 0, beatsPerBar: 4 };
@@ -103,6 +103,52 @@ describe('audio-driven automation and musical seeds', () => {
     const r = (f: number) => renderComp(t, 'c', f, offscreenRaster, { image: async () => img, video: () => undefined }).then((o) => o.frame.data);
     expect(await r(0)).not.toEqual(await r(9));
     expect(await r(9)).toEqual(await r(9));
+  });
+});
+
+describe('animated generators', () => {
+  const gen = (anim?: Record<string, Lfo>): MediaItem => ({
+    id: 'g', name: 'g', hash: 'g0', width: 64, height: 64, origin: 'generator', generator: { type: 'gradient', params: { angle: 0 }, ...(anim ? { anim } : {}) },
+  });
+  const withGen = (m: MediaItem, auto: AutoClip[] = []): Timeline => {
+    const c = comp([], auto);
+    c.tracks[0].clips[0].sources = [{ media: 'g' }];
+    return { media: [m], comps: [c], tempo, markers: [], patterns: { p: ramp } };
+  };
+  // The host draws generators (as the worker does): the test's provider draws them on an OffscreenCanvas.
+  const provider = {
+    image: async (m: MediaItem) => {
+      const c = new OffscreenCanvas(m.width, m.height), x = c.getContext('2d', { willReadFrequently: true })!;
+      drawGenerator(x as never, m.width, m.height, m.generator!);
+      const d = x.getImageData(0, 0, m.width, m.height);
+      return { width: m.width, height: m.height, data: d.data } as Frame;
+    },
+    video: () => undefined,
+  };
+
+  test('a curve on a generator setting resolves per frame, with a hash to match', () => {
+    const t = withGen(gen(), [{ id: 'x', start: 0, length: 40, target: { media: 'g', param: 'angle' }, kind: 'curve', pattern: 'p' }]);
+    const at = (f: number) => generatorAt(t.comps[0], f, t.patterns, tempo, t.media[0]);
+    expect(at(0).generator!.params.angle).toBe(0);
+    expect(at(5).generator!.params.angle).toBe(180);
+    expect(at(5).hash).not.toBe(at(0).hash);
+    expect(at(5).hash).toBe(at(5).hash);
+    expect(at(99)).toBe(t.media[0]); // outside the clip: untouched
+    expect(targetDef(t.comps[0], { media: 'g', param: 'angle' }, t.media)?.label).toBe('Angle°');
+    expect(targetDef(t.comps[0], { media: 'g', param: 'angle' })).toBeNull();
+  });
+
+  test('an LFO on a generator setting runs on comp time and reaches the picture', async () => {
+    const lfo = { ...defaultLfo(), shape: 'saw' as const, sync: 'clip' as const };
+    const t = withGen(gen({ angle: lfo }));
+    const r = (f: number) => renderComp(t, 'c', f, offscreenRaster, provider).then((o) => o.frame.data);
+    expect(await r(0)).not.toEqual(await r(10));
+    expect(await r(10)).toEqual(await r(10));
+    // A curve wins over the LFO; nothing driving it leaves the item alone.
+    const both = withGen(gen({ angle: lfo }), [{ id: 'x', start: 0, length: 40, target: { media: 'g', param: 'angle' }, kind: 'curve', pattern: 'p' }]);
+    expect(generatorAt(both.comps[0], 5, both.patterns, tempo, both.media[0]).generator!.params.angle).toBe(180);
+    const plain = gen();
+    expect(generatorAt(t.comps[0], 5, {}, tempo, plain)).toBe(plain);
   });
 });
 

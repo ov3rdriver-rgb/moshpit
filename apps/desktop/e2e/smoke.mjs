@@ -128,6 +128,12 @@ try {
     await page.waitForFunction(() => window.__moshpitState().project.media.find((m) => m.generator).generator.params.font === 'monospace');
     await rendered(page);
     assert.notEqual(await monitorHash(), impact, 'the chosen font reaches the render');
+    // Generator settings animate like any other: the wave button on Size puts an LFO on the generator, and the
+    // automated badge shows the value at the playhead.
+    await page.click('.panel.gen .pwrap:has(input[id$="-size"]) .wavebtn');
+    await page.waitForFunction(() => !!window.__moshpitState().project.media.find((m) => m.generator)?.generator.anim?.size);
+    await page.waitForSelector('.panel.gen .pwrap.automated .autobadge');
+    await rendered(page);
     // Undo back past the generator (the edits above are one step each once their gestures end).
     await page.keyboard.press('Tab');
     for (let i = 0; i < 6 && (await page.evaluate(() => window.__moshpitState().project.media.some((m) => m.generator))); i++) {

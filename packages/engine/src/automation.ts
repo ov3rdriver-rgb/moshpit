@@ -5,9 +5,11 @@ import { BASE_PARAMS } from './basemix';
 import type { SeedMode } from './model';
 import type { NumberParam, ParamDef } from './params';
 import { clipChains, compBases, compEffects, graphChains } from './graph';
+import { generatorHash, GENERATORS } from './generators';
 import { lfoValue, type Lfo, type LfoTime } from './lfo';
+import { resolveParams } from './params';
 import { EFFECTS } from './registry';
-import type { Comp, Marker, Tempo } from './timeline';
+import type { Comp, GeneratorSpec, Marker, MediaItem, Tempo } from './timeline';
 import { applyTriggers } from './triggers';
 
 // Present in every engine host (workers, Electron, Chromium, Node); the engine lib has no DOM types.
@@ -34,11 +36,12 @@ export interface Pattern {
   points: CurvePoint[];
 }
 
-/** What an automation clip drives. */
+/** What an automation clip drives: an effect param, a base-mix param, a track's opacity, or a generator's setting. */
 export type AutoTarget =
   | { effect: string; param: string }
   | { base: string; param: string }
-  | { track: string; prop: 'opacity' };
+  | { track: string; prop: 'opacity' }
+  | { media: string; param: string };
 
 export const AUDIO_FEATURES = ['level', 'onsets', 'flux', 'sub', 'bass', 'low mid', 'mid', 'upper mid', 'presence', 'brilliance', 'air'] as const;
 export type AudioFeature = (typeof AUDIO_FEATURES)[number];
@@ -131,10 +134,17 @@ export function followFeature(s: FeatureSampler, d: AudioDrive, seconds: number)
 
 // ---------- resolving ----------
 
-/** The param definition an automation target drives (null if it's gone). */
-export function targetDef(comp: Comp, t: AutoTarget): ParamDef | null {
+/**
+ * The param definition an automation target drives (null if it's gone). A generator target needs the media
+ * list (generators are media items, not part of a comp).
+ */
+export function targetDef(comp: Comp, t: AutoTarget, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): ParamDef | null {
   if ('track' in t) return { kind: 'number', label: 'Opacity', min: 0, max: 1, step: 0.01, default: 1, animatable: true };
   if ('base' in t) return (BASE_PARAMS as Record<string, ParamDef>)[t.param] ?? null;
+  if ('media' in t) {
+    const g = media?.find((m) => m.id === t.media)?.generator;
+    return g ? (GENERATORS[g.type]?.params[t.param] ?? null) : null;
+  }
   const fx = compEffects(comp).find((f) => f.id === t.effect);
   return fx ? (EFFECTS[fx.type]?.params[t.param] ?? null) : null;
 }
@@ -159,7 +169,47 @@ export function normalize(def: ParamDef, value: unknown): number {
   return 0;
 }
 
-const targetKey = (t: AutoTarget) => ('track' in t ? `track:${t.track}` : 'base' in t ? `base:${t.base}:${t.param}` : `fx:${t.effect}:${t.param}`);
+const targetKey = (t: AutoTarget) =>
+  'track' in t ? `track:${t.track}` : 'base' in t ? `base:${t.base}:${t.param}` : 'media' in t ? `gen:${t.media}:${t.param}` : `fx:${t.effect}:${t.param}`;
+
+/**
+ * A generator media item as it is at a comp frame: its automation clips in this comp (curves set, audio adds)
+ * and its own LFO animators (comp time; "clip" sync runs over the comp) resolved into its settings, with the
+ * hash to match, so the host draws and caches that frame's picture. The same item back when nothing drives it.
+ */
+export function generatorAt(comp: Comp, frame: number, patterns: Record<string, Pattern>, tempo: Tempo, m: MediaItem, sampler?: FeatureSampler): MediaItem {
+  const g = m.generator, def = g && GENERATORS[g.type];
+  if (!g || !def) return m;
+  const seconds = frame / comp.fps;
+  const sets = new Map<string, number>(), adds = new Map<string, number>();
+  for (const tr of comp.automation ?? []) {
+    if (tr.mute) continue;
+    for (const c of tr.clips) {
+      if (!('media' in c.target) || c.target.media !== m.id || frame < c.start || frame >= c.start + c.length) continue;
+      const p = c.target.param;
+      if (c.kind === 'curve') {
+        const pat = c.pattern ? patterns[c.pattern] : undefined;
+        if (pat) sets.set(p, patternValue(pat, clipPatternFrame(c, pat, frame)));
+      } else if (c.audio && sampler) adds.set(p, (adds.get(p) ?? 0) + followFeature(sampler, c.audio, seconds) * c.audio.amount);
+    }
+  }
+  const time: LfoTime = { local: frame, length: comp.frames, fps: comp.fps, frame, tempo };
+  for (const [p, l] of Object.entries(g.anim ?? {})) {
+    if (sets.has(p)) continue;
+    const v = lfoValue(l, time, `${comp.seed}:gen:${m.id}:${p}`);
+    if (v !== null) sets.set(p, v);
+  }
+  if (!sets.size && !adds.size) return m;
+  const params = { ...g.params }, current = resolveParams(def.params, g.params) as Record<string, unknown>;
+  for (const p of new Set([...sets.keys(), ...adds.keys()])) {
+    const d = def.params[p];
+    if (!d || !(d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool')) continue;
+    const base = sets.has(p) ? sets.get(p)! : normalize(d, current[p]);
+    params[p] = denormalize(d, base + (adds.get(p) ?? 0));
+  }
+  const spec: GeneratorSpec = { ...g, params };
+  return { ...m, generator: spec, hash: generatorHash(spec, m.width, m.height) };
+}
 
 /** Seed index for the musical seed modes, from comp time. */
 function musicalSeed(mode: SeedMode, seconds: number, tempo: Tempo, s: FeatureSampler | undefined, comp: Comp): number | null {
@@ -242,10 +292,11 @@ export function applyAutomation(
       if (t) t.opacity = write(t.opacity) as number;
     } else if ('base' in target) {
       for (const b of compBases(out)) if (b.id === target.base) (b.base as Record<string, unknown>)[target.param] = write((b.base as Record<string, unknown>)[target.param]);
-    } else {
+    } else if ('effect' in target) {
       for (const fx of compEffects(out))
         if (fx.id === target.effect) fx.params[target.param] = write(fx.params[target.param]);
     }
+    // Generator targets are resolved where the generator is drawn (generatorAt), not here.
   }
   if (anySeed) {
     for (const fx of compEffects(out)) {

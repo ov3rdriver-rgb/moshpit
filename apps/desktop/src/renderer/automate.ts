@@ -1,6 +1,6 @@
 // Automation helpers for the UI: naming targets, creating clips from a slider, and live values while playing.
 import {
-  clipChains, compBases, compEffects, applyAutomation, EFFECTS, makeSampler, targetDef, type AutoTarget, type Comp } from '@moshpit/engine';
+  clipChains, compBases, compEffects, applyAutomation, EFFECTS, generatorAt, GENERATORS, makeSampler, resolveParams, targetDef, type AutoTarget, type Comp } from '@moshpit/engine';
 import type { Project } from '@moshpit/project';
 import { audioData } from './audio';
 import { setStatus, tryRun } from './controller';
@@ -9,7 +9,8 @@ import { actions, currentComp, store } from './store';
 /** A human name for what an automation clip drives, e.g. "RGB split › Red X" or "Track 2 › opacity". */
 export function targetLabel(p: Project, comp: Comp, t: AutoTarget): string {
   if ('track' in t) return `${comp.tracks.find((x) => x.id === t.track)?.name ?? 'missing track'} › opacity`;
-  const d = targetDef(comp, t);
+  const d = targetDef(comp, t, p.media);
+  if ('media' in t) return `${p.media.find((m) => m.id === t.media)?.name ?? 'missing generator'} › ${d?.label ?? t.param}`;
   if ('base' in t) return `Base mix › ${d?.label ?? t.param}`;
   const fx = compEffects(comp).find((f) => f.id === t.effect);
   return fx ? `${EFFECTS[fx.type]?.label ?? fx.type} › ${d?.label ?? t.param}` : `missing effect › ${t.param}`;
@@ -25,13 +26,23 @@ export function targetTrack(comp: Comp, t: AutoTarget): string | null {
     for (const k of tr.clips) {
       if ('base' in t && (k.id === t.base || k.graph?.nodes.some((n) => n.id === t.base))) return tr.id;
       if ('effect' in t && clipChains(k).some((ch) => ch.some((f) => f.id === t.effect))) return tr.id;
+      if ('media' in t && k.sources.some((s) => 'media' in s && s.media === t.media)) return tr.id;
     }
   }
   return null;
 }
 
+/** The animatable settings of a generator, as targets. */
+function generatorTargets(p: Project, mediaId: string, where: string): { label: string; target: AutoTarget }[] {
+  const m = p.media.find((x) => x.id === mediaId), def = m?.generator && GENERATORS[m.generator.type];
+  if (!m || !def) return [];
+  return Object.entries(def.params)
+    .filter(([, d]) => d.animatable && (d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool'))
+    .map(([param, d]) => ({ label: `${where}${m.name} › ${d.label}`, target: { media: m.id, param } as AutoTarget }));
+}
+
 /** Everything on a picture track that can be automated, for a "+ setting" menu: opacity, the insert's params, its clips' params. */
-export function trackTargets(comp: Comp, trackId: string): { label: string; target: AutoTarget }[] {
+export function trackTargets(comp: Comp, trackId: string, p: Project = store.getState().project): { label: string; target: AutoTarget }[] {
   const tr = comp.tracks.find((x) => x.id === trackId);
   if (!tr) return [];
   const out: { label: string; target: AutoTarget }[] = [{ label: 'Track › opacity', target: { track: tr.id, prop: 'opacity' } }];
@@ -45,6 +56,8 @@ export function trackTargets(comp: Comp, trackId: string): { label: string; targ
     for (const fx of clipChains(k).flat()) out.push(...params(fx, where));
     if (k.kind === 'mosh') out.push({ label: `${where}Base mix › Pieces`, target: { base: k.id, param: 'count' } }, { label: `${where}Fit › Scale`, target: { base: k.id, param: 'scale' } });
     else out.push({ label: `${where}Fit › Scale`, target: { base: k.id, param: 'scale' } }, { label: `${where}Fit › Position X`, target: { base: k.id, param: 'px' } });
+    // Generators the clip shows (text, colours…): their settings animate on comp time.
+    for (const s of k.sources) if ('media' in s) out.push(...generatorTargets(p, s.media, where));
   });
   return out;
 }
@@ -53,6 +66,7 @@ export function trackTargets(comp: Comp, trackId: string): { label: string; targ
 function clipOf(comp: Comp, t: AutoTarget) {
   if ('base' in t) return compBases(comp).find((b) => b.id === t.base)?.clip;
   if ('effect' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => clipChains(k).some((ch) => ch.some((f) => f.id === t.effect)));
+  if ('media' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => k.sources.some((s) => 'media' in s && s.media === t.media));
   return undefined;
 }
 
@@ -89,6 +103,11 @@ export function clipsFor(comp: Comp, t: AutoTarget) {
 export function liveValue(p: Project, comp: Comp, frame: number, t: AutoTarget): unknown {
   const sampler = makeSampler(p.comps, p.media, (h) => audioData(h)?.analysis);
   const c = applyAutomation(comp, frame, p.patterns, p.tempo, sampler);
+  if ('media' in t) {
+    const m = p.media.find((x) => x.id === t.media);
+    const g = m && generatorAt(c, frame, p.patterns, p.tempo, m, sampler).generator;
+    return g ? (resolveParams(GENERATORS[g.type]?.params ?? {}, g.params) as Record<string, unknown>)[t.param] : undefined;
+  }
   if ('track' in t) return c.tracks.find((x) => x.id === t.track)?.opacity;
   if ('base' in t) return (compBases(c).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
   return compEffects(c).find((f) => f.id === t.effect)?.params[t.param];

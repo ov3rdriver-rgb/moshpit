@@ -25,7 +25,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 **Stills**
 - ✱ Drop a few of your own images on the window. Try the **recipes** (top bar), press **R** to reseed, and click **Variations** to see six takes at once.
 - Add effects from **+ Add effect…** at the bottom of the chain and push the sliders hard. New this build: Lens, Splitter, Smear, Stretch, Melt, Shake, Glitch blocks, Strobe, ASCII, Colour, Glow, Blur, Solarize, Duotone, Dither and Edges.
-- **Fit** (Clip tab) places the picture: contain, scale, rotate, and **Handles** to drag it around in the monitor. Media tab → **New** makes a solid, gradient or text layer; the text's **Font** box lists every font on your machine.
+- **Fit** (Clip tab) places the picture: contain, scale, rotate, and **Handles** to drag it around in the monitor. Media tab → **New** makes a solid, gradient or text layer; the text's **Font** box lists every font on your machine, and its size, position and colours animate (∿) or automate like any slider.
 - The **fx** button on a track header is the track's insert: effects there run on every clip of the track, like a DAW channel.
 - ✱ **Export** a PNG at 4K or 8K. Does it look like the preview?
 - **Track** (in the effect list): follow a face or a colour, then hold it still, centre it or punch in. Make the clip a mosh clip, add a Text from the Media tab as a second source, and tick **Pin a source to it** to have the text ride on the face.

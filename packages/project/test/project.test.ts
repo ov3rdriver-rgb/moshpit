@@ -351,6 +351,26 @@ describe('automation', () => {
     expect(main(tr).triggers![0]).toMatchObject({ action: 'take', clip: id });
   });
 
+  it('generator settings take LFO animators and automation clips, and edits keep the animators', () => {
+    const { p: p0 } = setup();
+    const g = { id: 'gen', name: 'Text', hash: 'g', width: 64, height: 64, origin: 'generator' as const, generator: { type: 'text', params: { size: 100 } } };
+    let p = run(p0, ['media.add', { item: g }], ['param.animate', { media: 'gen', param: 'size', lfo: { shape: 'saw' } }]).p;
+    const gen = (q: Project) => q.media.find((m) => m.id === 'gen')!.generator!;
+    expect(gen(p).anim?.size).toMatchObject({ shape: 'saw' });
+    p = run(p, ['media.set', { media: 'gen', generator: { params: { size: 120 } } }]).p;
+    expect(gen(p)).toMatchObject({ params: { size: 120 }, anim: { size: { shape: 'saw' } } });
+    expect(() => runCommand(p, 'param.animate', { media: 'gen', param: 'text', lfo: {} })).toThrow(/can't be animated/);
+    expect(() => runCommand(p, 'param.animate', { media: 'img', param: 'size', lfo: {} })).toThrow(/generators/);
+    p = run(p, ['param.animate', { media: 'gen', param: 'size', lfo: null }]).p;
+    expect('anim' in gen(p)).toBe(false);
+    const r = run(p, ['auto.addTrack', { comp: p.mainComp }]);
+    const added = run(r.p, ['auto.addClip', { track: r.results[0] as string, start: 0, length: 30, target: { media: 'gen', param: 'size' }, kind: 'curve', preset: 'flat' }]);
+    const clip = main(added.p).automation.flatMap((t) => t.clips).find((k) => k.id === added.results[0])!;
+    // A flat curve starts at the slider's value: 120 of 8–600.
+    expect(added.p.patterns[clip.pattern!].points[0].v).toBeCloseTo((120 - 8) / (600 - 8), 3);
+    expect(() => runCommand(r.p, 'auto.addClip', { track: r.results[0] as string, start: 0, length: 30, target: { media: 'gen', param: 'text' }, kind: 'curve' })).toThrow();
+  });
+
   it('clip speed and reverse reach the linked sound and back, and audioSpan picks the stretch of the file to play', () => {
     const { p: p0 } = setup();
     const id = firstClip(p0).id;

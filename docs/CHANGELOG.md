@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Text uses the installed fonts (2026-10-31)
+
+The Text generator's **Font** was a fixed list of nine names. It is now any font on the machine: the box lists the installed families (Chromium's Local Font Access, granted by the main process) and shows the chosen one in its own face; a name can also be typed, including a comma-separated stack. Family names are quoted for the canvas (`fontFamily`), so names with spaces work. Old files keep working: the stored name was already a string.
+
 ## Transitions on edit points (2026-10-30)
 
 Step 5 of the timeline plan. A cut can now be a **transition**: select the clip before it and press **Ctrl/Cmd+T** (or right-click → Transition into next clip) for a dissolve, then pick the kind and length in the Clip tab under **Transition**: **Dissolve**, **Wipe**, **Mosh bleed** (the incoming clip's motion drags the outgoing picture along and fresh blocks of the new picture arrive until it has taken over: the broken-keyframe look, done the way a decoder does it, with the new picture's blocks matched in the old one at the cut), **Stutter cut** (the two pictures alternate, the new one holding longer each time) and **Slit-scan wipe** (a slit sweeps across, freezing the new picture column by column). The transition plays over the incoming clip's first frames while the outgoing clip plays on underneath, so neither clip's timing moves (DECISIONS.md); it shows as a hatched band on the head of the clip it plays on. Ctrl+T on a clip that already has one removes it; a split leaves the transition with the half that touches the next clip. `clip.transition {type, length}` is the command; the sound isn't crossfaded (use the audio clips' fades).

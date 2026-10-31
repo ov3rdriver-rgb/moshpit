@@ -60,27 +60,22 @@ export const gradient = define({
   },
 });
 
+const GENERIC_FONTS = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace']);
+/** A font name as CSS wants it: family names quoted (a comma-separated stack is passed through), generics bare. */
+export function fontFamily(name: string) {
+  const n = name.trim() || 'sans-serif';
+  if (n.includes(',') || n.startsWith('"') || n.startsWith("'")) return n;
+  return GENERIC_FONTS.has(n.toLowerCase()) ? n.toLowerCase() : `"${n.replace(/"/g, '')}"`;
+}
+
 /** Text on a transparent (or coloured) background. Lines break on newlines. */
 export const textGen = define({
   type: 'text',
   label: 'Text',
   params: {
     text: text('Text', 'MOSHPIT', { multiline: true }),
-    font: enumP(
-      'Font',
-      [
-        'sans-serif',
-        'serif',
-        'monospace',
-        'Impact',
-        'Arial Black',
-        'Georgia',
-        'Courier New',
-        'Verdana',
-        'Times New Roman',
-      ],
-      'Impact',
-    ),
+    // Any installed font by name (the host offers the installed ones as completions).
+    font: text('Font', 'Impact', { suggest: 'fonts' }),
     size: num('Size', 8, 600, 160, 1),
     weight: enumP('Weight', ['normal', 'bold'], 'normal'),
     color: color('Colour', '#ffffff'),
@@ -102,7 +97,7 @@ export const textGen = define({
     const size = Math.max(1, p.size * k),
       lines = p.text.split('\n'),
       lh = size * p.spacing;
-    x.font = `${p.weight} ${size}px ${/\s/.test(p.font) ? `"${p.font}"` : p.font}`;
+    x.font = `${p.weight} ${size}px ${fontFamily(p.font)}`;
     x.fillStyle = p.color;
     x.textAlign = p.align;
     x.textBaseline = 'middle';

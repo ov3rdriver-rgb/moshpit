@@ -34,6 +34,7 @@ import {
 import { addMarker, combineSelected, copySelected, deleteSelectedClip, duplicateSelected, groupSelectedTracks, pasteClip, splitAtPlayhead } from './components/Timeline';
 import { consolidateSelected, EXPORT_FORMATS, queueExport } from './exporter';
 import { seek, setLoop, shuttle, step, togglePlay } from './player';
+import { loadFonts } from './fonts';
 import { actions, currentComp, store, useApp, type ExportFormatId } from './store';
 
 /** Which chain card each recipe opens, matching the prototype. */
@@ -302,6 +303,7 @@ export function App() {
   useEffect(() => {
     collectErrors();
     boot();
+    void loadFonts();
     // Command-line mode (a hidden window): run the job instead of waiting for the user.
     void window.moshpit.cliJob().then((job) => job && runCliJob(job));
     const offControl = listenForControl();

@@ -18,6 +18,23 @@ function setValue(t: ParamTarget, key: string, value: unknown) {
   else tryRun('base.set', { clip: t.base, key, value }, `base:${t.base}:${key}`);
 }
 
+/** A font name, typed or picked from the machine's installed fonts; the box shows the font itself. */
+function FontInput({ id, tip, value, set }: { id: string; tip: string; value: string; set: (v: string) => void }) {
+  const fonts = useApp((s) => s.fonts);
+  return (
+    <>
+      <input
+        type="text" className="txt font" id={id} list={`${id}-list`} title={tip + (fonts.length ? ` (${fonts.length} installed fonts to pick from)` : '')} value={value}
+        style={{ fontFamily: value ? `"${value.replace(/"/g, '')}"` : undefined }}
+        onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()}
+      />
+      <datalist id={`${id}-list`}>
+        {fonts.map((f) => <option key={f} value={f} />)}
+      </datalist>
+    </>
+  );
+}
+
 function ParamControlInner({ target, k, def, value, help, pickY }: { target: ParamTarget; k: string; def: ParamDef; value: unknown; help?: string; pickY?: string }) {
   const scope = 'effect' in target ? target.effect : 'media' in target ? `gen-${target.media}` : `base-${target.base}`;
   const id = `${scope}-${k}`;
@@ -111,6 +128,8 @@ function ParamControlInner({ target, k, def, value, help, pickY }: { target: Par
           {label}
           {def.multiline ? (
             <textarea className="txt" id={id} title={tip + ' (Enter for a new line)'} rows={Math.min(6, Math.max(2, String(value).split('\n').length))} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
+          ) : def.suggest === 'fonts' ? (
+            <FontInput id={id} tip={tip} value={value as string} set={set} />
           ) : (
             <input type="text" className="txt" id={id} title={tip} value={value as string} onChange={(e) => set(e.target.value)} onBlur={() => actions.endGesture()} />
           )}

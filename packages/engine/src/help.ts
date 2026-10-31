@@ -80,7 +80,7 @@ export const PARAM_HELP: Record<string, Record<string, string>> = {
     mid: 'Where the halfway colour sits between the two ends.',
   },
   'gen:text': {
-    text: 'The words. Enter starts a new line.', font: 'The typeface (system fonts; Impact and Arial Black are the posters).',
+    text: 'The words. Enter starts a new line.', font: 'Any font installed on this machine, by name: type it, or pick from the list. Impact and Arial Black are the posters.',
     size: 'Letter height, at 1024 px; scales with the comp size.', weight: 'Regular or bold.',
     color: 'The colour of the letters.', align: 'Which side of the position the lines hang from.',
     x: 'Position across the frame.', y: 'Position down the frame.',

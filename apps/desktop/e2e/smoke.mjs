@@ -113,8 +113,27 @@ try {
     await page.fill('.panel.gen textarea', 'HELLO\nWORLD');
     await page.waitForFunction((h) => window.__moshpitState().project.media.find((m) => m.generator).hash !== h, hash0);
     await rendered(page);
-    await menu(app, 'undo');
-    await menu(app, 'undo');
+    // The font is any installed font: the machine's fonts are listed, and a different one renders differently
+    // (in the worker, which draws the generator).
+    await page.waitForFunction(() => window.__moshpitState().fonts.length > 5, null, { timeout: 10000 });
+    assert.ok(await page.locator('.panel.gen datalist option').count() > 5, 'installed fonts offered for the Text font');
+    const monitorHash = () => page.evaluate(() => {
+      const c = document.getElementById('out'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let h = 0;
+      for (let i = 0; i < d.length; i += 4) h = (h * 31 + d[i] + d[i + 3]) | 0;
+      return h;
+    });
+    const impact = await monitorHash();
+    await page.fill('.panel.gen input.font', 'monospace');
+    await page.waitForFunction(() => window.__moshpitState().project.media.find((m) => m.generator).generator.params.font === 'monospace');
+    await rendered(page);
+    assert.notEqual(await monitorHash(), impact, 'the chosen font reaches the render');
+    // Undo back past the generator (the edits above are one step each once their gestures end).
+    await page.keyboard.press('Tab');
+    for (let i = 0; i < 6 && (await page.evaluate(() => window.__moshpitState().project.media.some((m) => m.generator))); i++) {
+      await menu(app, 'undo');
+      await page.waitForTimeout(300);
+    }
     await page.waitForFunction(() => !window.__moshpitState().project.media.some((m) => m.generator));
     await rendered(page);
   }

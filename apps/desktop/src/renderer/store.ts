@@ -86,6 +86,8 @@ export interface AppState {
   autoLanes: boolean;
   /** The timeline pages along to keep the playhead in view while playing. */
   follow: boolean;
+  /** The fonts installed on this machine (family names), for the Text generator's completions. */
+  fonts: string[];
   /** Tracks whose automation lanes are folded away. */
   autoFold: Record<string, boolean>;
   /** Comps opened into from a group clip, outermost first: the way back up, with where you were. */
@@ -165,6 +167,7 @@ const fresh = (project: Project) => ({
   autoLanes: true,
   autoFold: {} as Record<string, boolean>,
   follow: true,
+  fonts: [] as string[],
   frame: 0, playing: false, loop: null, picking: null,
 });
 

@@ -1,7 +1,7 @@
 // Clip fit (where a source lands in the frame) and generators (pictures drawn from settings).
 import { describe, expect, it } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
-import { drawGenerator, fitIsCover, fitRect, fitSources, generatorHash, makeFrame, type Frame } from '../src';
+import { drawGenerator, fitIsCover, fitRect, fitSources, fontFamily, generatorHash, makeFrame, type Frame } from '../src';
 
 /** A 40×20 frame: red left half, blue right half, opaque. */
 function halves(): Frame {
@@ -101,6 +101,14 @@ describe('generators', () => {
     for (let i = 3; i < text.data.length; i += 4) if (text.data[i]) inked++;
     expect(inked).toBeGreaterThan(200);
     expect(inked).toBeLessThan(128 * 64);
+    // The font is any name: family names are quoted for CSS, generics and stacks pass through, and a named
+    // font draws differently from the generic fallback (the host's canvas has the system fonts).
+    expect(fontFamily('Arial Black')).toBe('"Arial Black"');
+    expect(fontFamily(' Serif ')).toBe('serif');
+    expect(fontFamily('Impact, sans-serif')).toBe('Impact, sans-serif');
+    expect(fontFamily('')).toBe('sans-serif');
+    const mono = draw({ type: 'text', params: { text: 'MM', size: 400, color: '#ffffff', font: 'monospace' } }, 128, 64);
+    expect(mono.data).not.toEqual(text.data);
     const a = generatorHash({ type: 'solid', params: { color: '#00ff00' } }, 64, 32);
     expect(a).toBe(generatorHash({ type: 'solid', params: { color: '#00ff00', alpha: 1 } }, 64, 32));
     expect(a).not.toBe(generatorHash({ type: 'solid', params: { color: '#00ff01' } }, 64, 32));

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type MenuItemConstructorOptions } from 'electron';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -95,7 +95,18 @@ async function showLicences() {
   if (r.response === 3) void shell.openPath(join(app.isPackaged ? join(process.resourcesPath, 'licenses') : join(app.getAppPath(), 'resources/licenses'), 'texture-bridge-THIRD-PARTY-NOTICES.txt'));
 }
 
+/**
+ * The page's permissions: everything Electron grants by default, plus a note that the installed fonts (the Text
+ * generator's list) are allowed without a prompt.
+ */
+function allowPermissions() {
+  const s = session.defaultSession;
+  s.setPermissionCheckHandler(() => true);
+  s.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
+}
+
 function createWindow() {
+  allowPermissions();
   win = new BrowserWindow({
     width: 1440,
     height: 900,

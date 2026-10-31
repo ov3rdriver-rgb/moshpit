@@ -275,7 +275,7 @@ function TransitionPanel() {
     <section className="panel transition">
       <div className="ph"><h2>Transition</h2><span className="aux">{next ? 'into the next clip' : 'needs a clip right after this one'}</span></div>
       <div className="params">
-        <div className="prm wide" title={tr ? TRANSITIONS[tr.type].help : 'How this clip hands over to the clip that starts where it ends: it plays on underneath while the next clip arrives (Ctrl/Cmd+T adds a dissolve)'}>
+        <div className="prm wide" title={(tr ? TRANSITIONS[tr.type].help : 'How this clip hands over to the clip that starts where it ends: it plays on underneath while the next clip arrives (Ctrl/Cmd+T adds a dissolve)') + '. Linked sound crosses with it: the outgoing sound plays on under the band, fading out, while the next clip\'s fades in'}>
           <label htmlFor={`tr-${clip.id}`}>Kind</label>
           <select id={`tr-${clip.id}`} value={tr?.type ?? 'none'} onChange={(e) => set({ type: e.target.value })}>
             <option value="none">none (a cut)</option>

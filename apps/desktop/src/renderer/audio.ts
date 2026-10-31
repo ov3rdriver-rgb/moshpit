@@ -1,7 +1,7 @@
 // Audio in the renderer: decoded buffers per media item, analysis and peaks, and a Web Audio mix of a comp's
 // audio tracks that plays in sync with the playhead (and drives the playback clock while it plays).
 import type { Comp, MediaItem } from '@moshpit/engine';
-import { audibleClips, audioSpan, fadesOf } from '@moshpit/project';
+import { audibleClips, audioFades, audioSpan } from '@moshpit/project';
 import type { AudioData } from '../shared/api';
 import { store } from './store';
 
@@ -100,7 +100,10 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
   let t = typeof at === 'function' ? at() : at;
   const mine = ++session;
   const p = store.getState().project, fps = comp.fps;
-  const clips = audibleClips(comp).filter(({ clip }) => (clip.start + clip.length) / fps > t && clip.start / fps < until);
+  // Each clip with its fades and how far it plays on past its end (across a transition on its picture).
+  const clips = audibleClips(comp)
+    .map((a) => ({ ...a, fades: audioFades(p, comp, a.clip) }))
+    .filter(({ clip, fades }) => (clip.start + clip.length) / fps + fades.tail > t && clip.start / fps < until);
   if (!clips.length) return false;
   const c = context();
   if (c.state !== 'running') await c.resume();
@@ -113,10 +116,10 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
   if (typeof at === 'function') t = at();
   const now = c.currentTime + LEAD;
   base = now - t;
-  clips.forEach(({ clip, gain }, i) => {
+  clips.forEach(({ clip, gain, fades }, i) => {
     const b = bufs[i];
     if (!b || gain <= 0) return;
-    const s0 = clip.start / fps, s1 = Math.min((clip.start + clip.length) / fps, until);
+    const s0 = clip.start / fps, end = s0 + clip.length / fps + fades.tail, s1 = Math.min(end, until);
     const from = Math.max(t, s0);
     if (s1 <= from) return;
     // The stretch of the file this window plays, at the clip's speed and direction (a reversed clip plays the
@@ -128,7 +131,7 @@ export async function startAudio(comp: Comp, at: number | (() => number), until:
     src.buffer = b;
     src.playbackRate.value = span.speed;
     // Fades: linear ramps in clip time, starting from wherever in a fade playback begins.
-    const { fadeIn, fadeOut } = fadesOf(clip, fps), t0 = base! + from, end = clip.start / fps + clip.length / fps;
+    const { fadeIn, fadeOut } = fades, t0 = base! + from;
     const env = (t: number) => Math.min(fadeIn ? (t - s0) / fadeIn : 1, fadeOut ? (end - t) / fadeOut : 1, 1);
     g.gain.setValueAtTime(gain * Math.max(0, env(from)), t0);
     if (fadeIn && s0 + fadeIn > from) g.gain.linearRampToValueAtTime(gain * env(s0 + fadeIn), base! + s0 + fadeIn);

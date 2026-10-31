@@ -2,7 +2,7 @@
 // Also resamples a range into a new media item (a ProRes 4444 file) the same way.
 import type { Clip, Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
-import { audibleClips, audioSpan, fadesOf, locateClip, type Project } from '@moshpit/project';
+import { audibleClips, audioFades, audioSpan, locateClip, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
 import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip, tryRun } from './controller';
 import { registerVideo } from './media';
@@ -20,10 +20,11 @@ function mixdown(p: Project, comp: Comp, range: { in: number; out: number }): Au
   const fps = comp.fps, r0 = range.in / fps, r1 = range.out / fps;
   return audibleClips(comp).flatMap(({ clip, gain }) => {
     const m = p.media.find((x) => x.id === clip.media);
-    const s0 = clip.start / fps, s1 = (clip.start + clip.length) / fps;
+    // A clip plays on past its end under a transition on its picture (its fades then cross with the picture's).
+    const { fadeIn, fadeOut, tail } = audioFades(p, comp, clip);
+    const s0 = clip.start / fps, s1 = (clip.start + clip.length) / fps + tail;
     const from = Math.max(r0, s0), to = Math.min(r1, s1);
     if (!m?.path || to <= from) return [];
-    const { fadeIn, fadeOut } = fadesOf(clip, fps);
     const span = audioSpan(clip, m.audio?.duration ?? m.video?.duration ?? Infinity, from - s0, to - s0);
     if (!span) return [];
     return [{

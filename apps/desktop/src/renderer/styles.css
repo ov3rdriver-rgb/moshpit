@@ -975,6 +975,8 @@ textarea.txt{resize:vertical;font:inherit;padding:4px 6px;color:var(--fg);line-h
 /* The gain line (Ableton/Resolve): the clip's height spans silence to 2×, 1× in the middle. */
 .aclip .gl{position:absolute;left:0;right:0;height:5px;margin-top:-2px;background:linear-gradient(transparent 2px,rgba(255,255,255,.75) 2px,rgba(255,255,255,.75) 3px,transparent 3px);cursor:ns-resize;z-index:2;touch-action:none;opacity:.6}
 .aclip .gl:hover,.aclip.sel .gl{opacity:1}
+.aclip .xf{position:absolute;right:3px;top:2px;font-style:normal;font-size:11px;line-height:11px;color:#ffd36b;background:rgba(0,0,0,.45);padding:0 3px;border-radius:3px;pointer-events:auto;cursor:help}
+.aclip.xf{border-right-style:dashed}
 /* The transition band's edge: drag to set its length. */
 .clip .trans .th{position:absolute;right:-3px;top:0;bottom:0;width:7px;cursor:ew-resize;pointer-events:auto;touch-action:none}
 /* Takes: which of the clip's kept seeds it is on, at its tail. */

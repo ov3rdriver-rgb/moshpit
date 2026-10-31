@@ -1,5 +1,5 @@
 // Audio tracks and clips: stems, mixes and videos' sound, placed in time. Same command layer as everything else.
-import type { AudioClip, AudioTrack } from '@moshpit/engine';
+import { transitionInto, transitionTarget, type AudioClip, type AudioTrack, type Comp } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { comp, uid, type Project } from './model';
 
@@ -232,6 +232,28 @@ export function audioSpan(clip: Pick<AudioClip, 'in' | 'speed' | 'reverse'>, fil
 export function fadesOf(clip: AudioClip, fps: number) {
   const f = (n: number | undefined) => Math.min(clip.length, Math.max(0, n ?? 0)) / fps;
   return { fadeIn: f(clip.fadeIn), fadeOut: f(clip.fadeOut) };
+}
+
+/**
+ * The fades an audio clip plays with, in seconds, and how far it plays on past its end (`tail`). Its own fades,
+ * except across a transition on the picture clip it is linked to: there the sound crosses with the picture. The
+ * outgoing sound plays on under the band for the transition's length, fading out over it, and the incoming sound
+ * fades in over it; at that edge the crossfade stands in for the clip's own fade.
+ */
+export function audioFades(p: Project, c: Comp, clip: AudioClip) {
+  const fps = c.fps;
+  let { fadeIn, fadeOut } = fadesOf(clip, fps), tail = 0;
+  for (const k of linkedPictures(p, clip)) {
+    const track = c.tracks.find((t) => t.clips.includes(k));
+    if (!track || k.disabled) continue;
+    if (k.transition && transitionTarget(track, k) && clip.start + clip.length === k.start + k.length) {
+      tail = k.transition.length / fps;
+      fadeOut = tail;
+    }
+    const into = transitionInto(track, k);
+    if (into && clip.start === k.start) fadeIn = into.t.length / fps;
+  }
+  return { fadeIn, fadeOut, tail };
 }
 
 /** Audio clips that sound (unmuted, solo-respecting tracks), with their effective gain. */

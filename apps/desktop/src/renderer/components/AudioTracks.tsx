@@ -1,8 +1,8 @@
 // Audio tracks on the timeline: stems, mixes and videos' sound, with waveforms. Drag to move, edges to trim,
 // Alt-drag to slip; drop audio (or a video, for its sound) from the bin or your files onto a lane.
 import type { AudioClip, AudioTrack } from '@moshpit/engine';
-import { snap, type Project } from '@moshpit/project';
-import { useEffect, useRef, useState } from 'react';
+import { audioFades, snap, type Project } from '@moshpit/project';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { audioData } from '../audio';
 import { addBrowserFiles, placeAudio, setStatus, tryRun } from '../controller';
 import { BIN_MIME } from '../names';
@@ -20,18 +20,33 @@ function snapFrame(frame: number, ignore: string | null) {
   return snap(frame, { mode: s.snap, comp, tempo: s.project.tempo, markers: s.project.markers, playhead: s.frame, edges, tolerance: 8 / s.zoom });
 }
 
+/** The fades a clip plays with, in frames: `fi` in, `fo` out, and `tail` frames it plays on past its end (across a transition). */
+type Fades = { fi: number; fo: number; tail: number };
+
 /** The fade envelope (0–1) at a clip-local frame. */
-function envelope(clip: AudioClip, f: number) {
-  const fi = Math.min(clip.length, clip.fadeIn ?? 0), fo = Math.min(clip.length, clip.fadeOut ?? 0);
-  return Math.max(0, Math.min(1, fi ? f / fi : 1, fo ? (clip.length - f) / fo : 1));
+function envelope(clip: AudioClip, { fi, fo, tail }: Fades, f: number) {
+  return Math.max(0, Math.min(1, fi ? f / fi : 1, fo ? (clip.length + tail - f) / fo : 1));
+}
+
+/** The clip's fades as the player uses them (its own, or the crossfade of a transition on its picture). */
+function useFades(clip: AudioClip): Fades {
+  const key = useApp((s) => {
+    const c = currentComp(s), f = audioFades(s.project, c, clip);
+    return `${f.fadeIn * c.fps}:${f.fadeOut * c.fps}:${f.tail * c.fps}`;
+  });
+  return useMemo(() => {
+    const [fi, fo, tail] = key.split(':').map(Number);
+    return { fi, fo, tail };
+  }, [key]);
 }
 
 /** The waveform of the part of the audio this clip plays, shaped by its fades (the envelope drawn as a line). */
-function Waveform({ clip, width, height }: { clip: AudioClip; width: number; height: number }) {
+function Waveform({ clip, width, height, fades }: { clip: AudioClip; width: number; height: number; fades: Fades }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const media = useApp((s) => s.project.media.find((m) => m.id === clip.media));
   const ready = useApp((s) => (media ? !!s.audioReady[media.hash] : false));
   const fps = useApp((s) => currentComp(s).fps);
+  const { fi, fo, tail } = fades;
   useEffect(() => {
     const c = ref.current;
     const d = media && audioData(media.hash);
@@ -46,17 +61,17 @@ function Waveform({ clip, width, height }: { clip: AudioClip; width: number; hei
     for (let i = 0; i < w; i++) {
       let m = 0;
       for (let j = Math.floor(from + i * per); j < Math.floor(from + (i + 1) * per) + 1; j++) m = Math.max(m, d.peaks[j] ?? 0);
-      const a = (m / 255) * (h / 2) * clip.gain * envelope(clip, i * fpp);
+      const a = (m / 255) * (h / 2) * clip.gain * envelope(clip, fades, i * fpp);
       x.fillRect(i, h / 2 - a, 1, Math.max(1, a * 2));
     }
-    if (clip.fadeIn || clip.fadeOut) {
+    if (fi || fo) {
       x.strokeStyle = 'rgba(255, 255, 255, 0.7)';
       x.lineWidth = 1;
       x.beginPath();
-      for (let i = 0; i <= w; i++) x.lineTo(i, 1 + (1 - envelope(clip, i * fpp)) * (h - 2));
+      for (let i = 0; i <= w; i++) x.lineTo(i, 1 + (1 - envelope(clip, fades, i * fpp)) * (h - 2));
       x.stroke();
     }
-  }, [media, ready, clip.in, clip.length, clip.gain, clip.fadeIn, clip.fadeOut, width, height, fps]);
+  }, [media, ready, clip, fades, fi, fo, tail, width, height, fps]);
   return <canvas ref={ref} className="wave" style={{ width, height }} />;
 }
 
@@ -73,10 +88,11 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
   const drag = useRef<Drag | null>(null);
   const fps = useApp((s) => currentComp(s).fps);
   const showWaves = useApp((s) => s.showWaves);
+  const fades = useFades(clip);
   const w = Math.max(2, clip.length * zoom);
   return (
     <div
-      className={'aclip' + (selected ? ' sel' : '') + (clip.link ? ' linked' : '')}
+      className={'aclip' + (selected ? ' sel' : '') + (clip.link ? ' linked' : '') + (fades.tail ? ' xf' : '')}
       data-aclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
       title={`${name}${clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ''}${clip.reverse ? ' · reversed' : ''} · drag to move, edges to trim, Alt-drag to slip, the top corners to fade; right-click for BPM and key${clip.link ? ' · linked to its picture (Ctrl+L unlinks)' : ''}`}
@@ -125,8 +141,9 @@ function AudioClipView({ clip, track, rowsRef }: { clip: AudioClip; track: Audio
         drag.current = null;
       }}
     >
-      {showWaves && <Waveform clip={clip} width={w} height={rowH - 10} />}
+      {showWaves && <Waveform clip={clip} width={w} height={rowH - 10} fades={fades} />}
       <span>{name}</span>
+      {fades.tail ? <i className="xf" data-crossfade={clip.id} title={`Crossfade: the sound plays on ${(fades.tail / fps).toFixed(2)} s past the end under the transition on its picture, fading out as the next clip's sound fades in`}>⤳</i> : null}
       {(clip.speed && clip.speed !== 1) || clip.reverse ? <i className="tm">{`${clip.reverse ? '◀ ' : ''}${clip.speed && clip.speed !== 1 ? `${clip.speed}×` : ''}`.trim()}</i> : null}
       <div
         className="gl" data-gain={clip.id} style={{ top: gainY(clip.gain, rowH - 10) }}

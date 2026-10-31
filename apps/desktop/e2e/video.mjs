@@ -110,6 +110,20 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.aclip canvas').length === 0);
   await page.click('#showWaves');
   await page.waitForFunction(() => document.querySelectorAll('.aclip canvas').length === 1);
+  // A transition on linked clips crosses the sound too: split the clip, dissolve over the cut, and the outgoing
+  // sound wears the crossfade badge (it plays on under the band); undone, it goes.
+  {
+    const run = (name, args) => page.evaluate(([n, a]) => window.__moshpitRun(n, a), [name, args]);
+    await run('clip.split', { clip: ids.pic, frame: 45 });
+    await page.waitForFunction(() => document.querySelectorAll('.aclip').length === 2);
+    await run('clip.transition', { clip: ids.pic, type: 'dissolve', length: 10 });
+    await page.waitForSelector(`[data-crossfade="${ids.snd}"]`);
+    assert.equal(await page.locator('.aclip.xf').count(), 1, 'only the outgoing sound crosses');
+    await menu(app, 'undo');
+    await page.waitForFunction(() => document.querySelectorAll('.aclip.xf').length === 0);
+    await menu(app, 'undo');
+    await page.waitForFunction(() => document.querySelectorAll('.aclip').length === 1);
+  }
   await page.locator('.clip').first().click({ position: { x: 20, y: 10 } });
   await page.waitForSelector('.fx[data-fx="noise"]');
 

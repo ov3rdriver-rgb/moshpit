@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Sound crosses transitions (2026-10-31)
+
+A transition on a cut between linked clips now carries the sound across too. The outgoing clip's sound plays on under the band for the transition's length, fading out, while the incoming clip's sound fades in over it: an audio crossfade the length of the picture's, in Web Audio playback and in exports with the tracks' audio. No new data: `audioFades` works it out from the linked picture clip's transition, and at that edge the crossfade stands in for the clip's own fade. The outgoing sound clip shows a ⤳ badge and a dashed end on the timeline; the incoming one draws the fade-in. Nothing changes for unlinked sound or for cuts without a transition.
+
 ## Timeline small things (2026-10-31)
 
 Four of the plan's loose ends. **Wipe** and **Slit-scan wipe** have a **Direction** (left to right, right to left, top to bottom, bottom to top; `clip.transition {dir}`). The transition band on a clip's head has an edge you **drag to set the length**. Audio clips have a **gain line** (Ableton's, Resolve's): drag it up or down, double-click for 1×; the clip's height runs from silence to 2×. The timeline bar has **Strips** and **Waves** toggles for filmstrips on video clips and waveforms on audio clips (remembered between sessions; off is lighter on a long timeline). Also fixed: an audio clip with a speed badge had lost its right-edge trim zone.

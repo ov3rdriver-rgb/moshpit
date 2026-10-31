@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  audibleClips, audioSpan, barBeat, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, audioFades, audioSpan, barBeat, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -400,6 +400,30 @@ describe('automation', () => {
     expect(audioSpan({ in: 1, reverse: true }, 10, 0, 2)).toEqual({ start: 8, duration: 2, speed: 1, reverse: true });
     expect(audioSpan({ in: 1, speed: 0.5, reverse: true }, 10, 16, 20)).toEqual({ start: 1, duration: 1, speed: 0.5, reverse: true });
     expect(audioSpan({ in: 1, reverse: true }, 10, 9.5, 12)).toBeNull();
+  });
+
+  it('audioFades: linked sound crosses a transition on its picture (the outgoing plays on and fades out, the incoming fades in)', () => {
+    let { p } = run(newProject([IMG]), ['media.add', { item: VID }]);
+    const t = main(p).tracks[0].id;
+    const r = run(p, ['clip.addMedia', { track: t, start: 0, source: { media: 'vid' } }], ['audio.addTrack', { comp: p.mainComp }]);
+    const [v, at] = r.results as string[];
+    const len = locateClip(r.p, v).clip.length, fps = main(r.p).fps;
+    const a = run(r.p, ['audio.addClip', { track: at, start: 0, media: 'vid', length: len }]);
+    p = run(a.p, ['clip.link', { clip: v, audio: a.results[0] }], ['clip.split', { clip: v, frame: 30 }]).p;
+    const sounds = () => main(p).audio[0].clips.map((k) => audioFades(p, main(p), k));
+    const second = main(p).audio[0].clips[1];
+    // No transition: the clips' own fades, no tail.
+    p = run(p, ['audio.setClip', { clip: second.id, fadeIn: 6 }]).p;
+    expect(sounds()).toEqual([{ fadeIn: 0, fadeOut: 0, tail: 0 }, { fadeIn: 6 / fps, fadeOut: 0, tail: 0 }]);
+    // A 12-frame dissolve on the first picture clip: its sound plays 12 frames on, fading out over them; the next
+    // sound fades in over them instead of its own 6.
+    p = run(p, ['clip.transition', { clip: v, type: 'dissolve', length: 12 }]).p;
+    expect(sounds()).toEqual([{ fadeIn: 0, fadeOut: 12 / fps, tail: 12 / fps }, { fadeIn: 12 / fps, fadeOut: 0, tail: 0 }]);
+    // A disabled picture clip has no transition to cross; unlinked sound keeps its own fades.
+    const off = run(p, ['clip.set', { clip: v, disabled: true }]).p;
+    expect(audioFades(off, main(off), main(off).audio[0].clips[0]).tail).toBe(0);
+    p = run(p, ['clip.unlink', { clip: v }]).p;
+    expect(sounds()[0].tail).toBe(0);
   });
 
   it('returns and sends: a return goes on top with no clips, sends are 0–1 to a return of the comp, and leave with it', () => {

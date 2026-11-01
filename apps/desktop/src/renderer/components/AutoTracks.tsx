@@ -1,9 +1,9 @@
 // Automation tracks on the timeline: curve clips (drawn as their curve) and audio clips (follow an audio track).
 // Drag to move, edges to trim. A selected curve clip is edited in place: its points and segment handles live in the lane.
-import { patternValue, clipPatternFrame, targetDef, type AutoClip, type AutoTrack, type CurvePoint, type Pattern } from '@moshpit/engine';
+import { animatorValue, patternValue, clipPatternFrame, targetDef, type Animator, type AutoClip, type AutoTarget, type AutoTrack, type Comp, type CurvePoint, type Pattern } from '@moshpit/engine';
 import { drawSteps, framesPerBeat, snap, type Project } from '@moshpit/project';
-import { useRef, useState } from 'react';
-import { targetLabel, targetTrack } from '../automate';
+import { useMemo, useRef, useState } from 'react';
+import { clipOf, clipsFor, featureSampler, followerBase, followerPush, modulators, reach, targetLabel, targetTrack } from '../automate';
 import { setStatus, tryRun } from '../controller';
 import { RowGrip } from './Resize';
 import { actions, currentComp, store, useApp } from '../store';
@@ -46,20 +46,34 @@ function handles(clip: AutoClip, pattern: Pattern, zoom: number): Handle[] {
   return out;
 }
 
-/** The clip's curve over its own width; when it's being edited, with its points and segment handles. */
-function CurveView({ clip, pattern, width, height, sel, edit }: { clip: AutoClip; pattern: Pattern; width: number; height: number; sel: number | null; edit: boolean }) {
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/**
+ * The clip's curve over its own width; when it's being edited, with its points and segment handles. With
+ * `followers` (audio clips on the same setting), the band they can push the value through, around the curve.
+ */
+function CurveView({ clip, pattern, width, height, sel, edit, followers }: { clip: AutoClip; pattern: Pattern; width: number; height: number; sel: number | null; edit: boolean; followers: AutoClip[] }) {
   const zoom = useApp((s) => s.zoom);
   const top = edit ? HEAD : 2, bottom = height - (edit ? FOOT : 2);
   const y = (v: number) => top + (1 - v) * (bottom - top);
   const n = Math.max(2, Math.min(600, Math.round(width / 2)));
-  const pts: string[] = [];
+  const pts: string[] = [], up: string[] = [], down: string[] = [];
+  let banded = false;
   for (let i = 0; i <= n; i++) {
-    const f = clip.start + (i / n) * clip.length;
-    pts.push(`${((i / n) * width).toFixed(1)},${y(patternValue(pattern, clipPatternFrame(clip, pattern, f))).toFixed(1)}`);
+    const f = clip.start + (i / n) * clip.length, x = ((i / n) * width).toFixed(1);
+    const v = patternValue(pattern, clipPatternFrame(clip, pattern, f));
+    pts.push(`${x},${y(v).toFixed(1)}`);
+    if (followers.length) {
+      const r = reach(followers, f);
+      if (r) banded = true;
+      up.push(`${x},${y(clamp01(v + (r?.hi ?? 0))).toFixed(1)}`);
+      down.push(`${x},${y(clamp01(v + (r?.lo ?? 0))).toFixed(1)}`);
+    }
   }
   return (
     <svg className="curve" width={width} height={height}>
       {edit && <rect className="area" x={0} y={top} width={width} height={bottom - top} />}
+      {banded && <polygon className="band" points={[...up, ...down.reverse()].join(' ')} />}
       <polyline points={pts.join(' ')} />
       {edit &&
         handles(clip, pattern, zoom).map((h) =>
@@ -69,6 +83,40 @@ function CurveView({ clip, pattern, width, height, sel, edit }: { clip: AutoClip
             <circle key={`s${h.rep}:${h.i}`} cx={h.x} cy={y(h.v)} r={2.5} className={'seg ' + pattern.points[h.i].shape} data-seg={h.i} />
           ),
         )}
+    </svg>
+  );
+}
+
+/**
+ * An audio follower clip as a band: from what it adds to (the curve on the setting, else its animator, else the
+ * slider) up or down by its amount, with the envelope it really follows (once the audio is analysed) drawn inside.
+ */
+function FollowerView({ clip, width, height }: { clip: AutoClip; width: number; height: number }) {
+  // The base follows every edit (curves, the slider); the envelope only the follower and the audio under it.
+  const project = useApp((s) => s.project);
+  const comp = useApp(currentComp);
+  const ready = useApp((s) => Object.keys(s.audioReady).length);
+  const n = Math.max(2, Math.min(400, Math.round(width / 3)));
+  const frames = useMemo(() => Array.from({ length: n + 1 }, (_, i) => clip.start + (i / n) * clip.length), [n, clip.start, clip.length]);
+  const audioKey = JSON.stringify([clip.audio, comp.audio.map((t) => t.clips.map((k) => [k.start, k.length, k.media, k.in])), comp.fps]);
+  const envelope = useMemo(() => {
+    const s = featureSampler(project);
+    return frames.map((f) => followerPush(s, comp, clip, f));
+  }, [frames, audioKey, ready]); // the audio under the clip is what audioKey names
+  const amount = clip.audio?.amount ?? 0;
+  const y = (v: number) => 2 + (1 - v) * (height - 4);
+  const { animator } = modulators(project, comp, clip.target);
+  const up: string[] = [], down: string[] = [], line: string[] = [];
+  frames.forEach((f, i) => {
+    const x = ((i / n) * width).toFixed(1), base = followerBase(project, comp, clip.target, animator, f);
+    up.push(`${x},${y(clamp01(base + Math.max(0, amount))).toFixed(1)}`);
+    down.push(`${x},${y(clamp01(base + Math.min(0, amount))).toFixed(1)}`);
+    line.push(`${x},${y(clamp01(base + envelope[i])).toFixed(1)}`);
+  });
+  return (
+    <svg className="mod" width={width} height={height}>
+      <polygon className="band" points={[...up, ...down.reverse()].join(' ')} />
+      <polyline className="env" points={line.join(' ')} />
     </svg>
   );
 }
@@ -102,6 +150,9 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
   const [sel, setSel] = useState<number | null>(null);
   const drag = useRef<Drag | null>(null);
   const tool = useApp((s) => s.tool);
+  // Audio followers on the same setting (a string, so the selector is stable): they band the curve.
+  const followerKey = useApp((s) => (clip.kind === 'curve' ? modulators(s.project, currentComp(s), clip.target).followers.map((f) => `${f.id}:${f.start}:${f.length}:${f.audio!.amount}`).join('|') : ''));
+  const followers = useMemo(() => (followerKey ? modulators(store.getState().project, currentComp(store.getState()), clip.target).followers : []), [followerKey, clip.target]);
   const w = Math.max(2, clip.length * zoom), h = rowH - 8;
   const edit = selected && clip.kind === 'curve' && !!pattern;
   const pencil = tool === 'draw' && clip.kind === 'curve' && !!pattern;
@@ -158,7 +209,7 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
       className={'autoclip ' + clip.kind + (selected ? ' sel' : '') + (edit ? ' edit' : '') + ` tool-${tool}`}
       data-autoclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${label} · ${clip.kind === 'audio' ? `follows ${clip.audio?.feature}` : pencil ? 'pencil: drag to draw steps the size of the grid (Shift: frame by frame); Alt-drag moves the clip' : edit ? 'click to add a point, drag to move it, double-click or right-click to delete; drag a small dot to bend a segment, right-click it to change its shape; Shift: no snap; drag the name strip (or Alt-drag) to move the clip' : 'curve: click to edit it here'}${linked > 1 ? ` · linked ×${linked}` : ''}`}
+      title={`${label} · ${clip.kind === 'audio' ? `follows ${clip.audio?.feature}: the band is how far it can push the setting, the line what the music does` : pencil ? 'pencil: drag to draw steps the size of the grid (Shift: frame by frame); Alt-drag moves the clip' : edit ? 'click to add a point, drag to move it, double-click or right-click to delete; drag a small dot to bend a segment, right-click it to change its shape; Shift: no snap; drag the name strip (or Alt-drag) to move the clip' : 'curve: click to edit it here'}${linked > 1 ? ` · linked ×${linked}` : ''}`}
       onPointerDown={(e) => {
         // Any button: the lane behind would deselect the clip (and a right-click edits it).
         e.stopPropagation();
@@ -259,8 +310,8 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
         }
       }}
     >
-      {pattern && <CurveView clip={clip} pattern={pattern} width={w} height={h} sel={sel} edit={edit} />}
-      {clip.kind === 'audio' && <div className="autobars" />}
+      {pattern && <CurveView clip={clip} pattern={pattern} width={w} height={h} sel={sel} edit={edit} followers={followers} />}
+      {clip.kind === 'audio' && clip.audio && <FollowerView clip={clip} width={w} height={h} />}
       <span>
         {clip.kind === 'audio' ? `♪ ${clip.audio?.feature} → ` : linked > 1 ? `⧉${linked} ` : ''}
         {label}
@@ -296,6 +347,68 @@ export function AutoRow({ track, head, rowsRef, lane, clips }: { track: AutoTrac
       </div>
       <div className="lane autolane" data-autotrack={track.id} style={{ width: frames * zoom }} onPointerDown={() => store.setState({ autoClipId: null })}>
         {shown.map((c) => <AutoClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} />)}
+      </div>
+    </div>
+  );
+}
+
+/** Modulation rows start low: a band and a wave need less room than points to drag. */
+const MOD_H = 40;
+const modId = (t: AutoTarget) => 'mod:' + ('effect' in t ? `${t.effect}:${t.param}` : 'base' in t ? `${t.base}:${t.param}` : 'media' in t ? `${t.media}:${t.param}` : t.track);
+
+/**
+ * An LFO animator as a lane under its track (Ableton 12's modulation display): the sweep it covers as a band,
+ * its wave over the clip, and the stretches a curve clip overrides it dimmed. Read-only here: the ∿ on the
+ * setting edits it, and the edit button takes you there.
+ */
+export function ModRow({ animator: a, comp, head }: { animator: Animator; comp: Comp; head: number }) {
+  const zoom = useApp((s) => s.zoom);
+  const id = modId(a.target);
+  const rowH = useApp((s) => s.trackH[id] ?? Math.max(s.rowH, MOD_H));
+  const label = useApp((s) => targetLabel(s.project, currentComp(s), a.target));
+  const tempo = useApp((s) => s.project.tempo);
+  const overs = useApp((s) => clipsFor(currentComp(s), a.target).filter((x) => x.clip.kind === 'curve' && !x.track.mute).map((x) => `${x.clip.start}:${x.clip.length}`).join('|'));
+  const w = Math.max(2, a.length * zoom), h = rowH - 8;
+  const lo = Math.min(a.lfo.min, a.lfo.max), hi = Math.max(a.lfo.min, a.lfo.max);
+  const y = (v: number) => 2 + (1 - v) * (h - 4);
+  // The wave, sampled on whole frames (the random shapes change per frame), at most every other pixel.
+  const step = Math.max(1, Math.ceil(a.length / Math.max(2, w / 2)));
+  let d = '', pen = false;
+  for (let f = a.start; f < a.start + a.length; f += step) {
+    const v = animatorValue(a, comp, f, tempo);
+    if (v === null) {
+      pen = false;
+      continue;
+    }
+    d += `${pen ? 'L' : 'M'}${((f - a.start) * zoom).toFixed(1)},${y(v).toFixed(1)}`;
+    pen = true;
+  }
+  const x0 = a.lfo.from * w, x1 = a.lfo.to * w;
+  const edit = () => {
+    const s = store.getState(), c = currentComp(s), host = clipOf(c, a.target), tr = targetTrack(c, a.target);
+    if (host) store.setState({ trackSel: [], trackId: null, clipId: host.id, selected: [host.id], autoClipId: null, audioClipId: null, tab: 'clip' });
+    else if (tr) store.setState({ trackSel: [tr], trackId: tr, selected: [], clipId: null, autoClipId: null, audioClipId: null, tab: 'clip' });
+    setStatus(`${label}: the ∿ button next to the setting opens the animator (shape, speed, sweep)`);
+  };
+  return (
+    <div className="trow mod lane-row" style={{ height: rowH }} data-mod={id}>
+      <div className="thead" style={{ width: head }}>
+        <span className="laneglyph" aria-hidden="true">∿</span>
+        <span className="tname" title={`${label} is animated by an LFO (${a.lfo.shape}). The band is the sweep it covers; where a curve clip plays, the curve wins and the animator is dimmed.`}>{label}</span>
+        <RowGrip id={id} fallback={MOD_H} />
+        <div className="tctl">
+          <button type="button" className="tb wide" title="Edit the animator: selects what it's on, where the ∿ button opens its shape, speed and sweep" onClick={edit}>{a.lfo.shape} ✎</button>
+        </div>
+      </div>
+      <div className="lane autolane" style={{ width: comp.frames * zoom }}>
+        <svg className="mod" style={{ left: a.start * zoom }} width={w} height={h}>
+          <rect className="sweep" x={x0} y={y(hi)} width={Math.max(0, x1 - x0)} height={Math.max(1, y(lo) - y(hi))} />
+          <path className="wave" d={d} />
+          {overs.split('|').filter(Boolean).map((o) => {
+            const [start, length] = o.split(':').map(Number), x = Math.max(0, (start - a.start) * zoom), r = Math.min(w, (start + length - a.start) * zoom);
+            return r > x ? <rect key={o} className="over" x={x} y={0} width={r - x} height={h}><title>A curve clip sets this here: the animator is overridden</title></rect> : null;
+          })}
+        </svg>
       </div>
     </div>
   );

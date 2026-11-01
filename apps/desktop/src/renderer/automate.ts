@@ -1,6 +1,7 @@
 // Automation helpers for the UI: naming targets, creating clips from a slider, and live values while playing.
 import {
-  clipChains, compBases, compEffects, applyAutomation, EFFECTS, generatorAt, GENERATORS, makeSampler, resolveParams, targetDef, type AutoTarget, type Comp } from '@moshpit/engine';
+  animatorValue, clipChains, clipPatternFrame, compAnimators, compBases, compEffects, applyAutomation, EFFECTS, followFeature, generatorAt, GENERATORS, makeSampler, normalize, patternValue, resolveParams, targetDef, targetValue,
+  type Animator, type AutoClip, type AutoTarget, type Comp, type FeatureSampler } from '@moshpit/engine';
 import type { Project } from '@moshpit/project';
 import { audioData } from './audio';
 import { setStatus, tryRun } from './controller';
@@ -62,8 +63,61 @@ export function trackTargets(comp: Comp, trackId: string, p: Project = store.get
   return out;
 }
 
+// ---------- modulation, for the lanes ----------
+
+/**
+ * What the lanes draw as a band around a target's curve: the audio followers (unmuted) that add to it, and the
+ * LFO animator that sets it where no curve does. Followers push the value by up to their amount (0–1 of the
+ * range); `reach` sums the pushes of the ones live at a frame, below and above.
+ */
+export function modulators(p: Project, comp: Comp, t: AutoTarget) {
+  const followers = comp.automation.flatMap((tr) => (tr.mute ? [] : tr.clips.filter((c) => c.kind === 'audio' && c.audio && sameTarget(c.target, t))));
+  const animator = compAnimators(comp, p.media).find((a) => sameTarget(a.target, t)) ?? null;
+  return { followers, animator };
+}
+
+export function reach(followers: AutoClip[], frame: number): { lo: number; hi: number } | null {
+  let lo = 0, hi = 0, any = false;
+  for (const c of followers) {
+    if (frame < c.start || frame >= c.start + c.length) continue;
+    any = true;
+    const a = c.audio!.amount;
+    if (a < 0) lo += a;
+    else hi += a;
+  }
+  return any ? { lo, hi } : null;
+}
+
+/** The curve value (0–1) a target has at a frame: the last live curve clip on the lowest track, as the render picks it. */
+export function curveAt(p: Project, comp: Comp, t: AutoTarget, frame: number): number | null {
+  let v: number | null = null;
+  for (const tr of comp.automation) {
+    if (tr.mute) continue;
+    for (const c of tr.clips) {
+      if (c.kind !== 'curve' || !c.pattern || frame < c.start || frame >= c.start + c.length || !sameTarget(c.target, t)) continue;
+      const pat = p.patterns[c.pattern];
+      if (pat) v = patternValue(pat, clipPatternFrame(c, pat, frame));
+    }
+  }
+  return v;
+}
+
+/** What an audio follower adds to (0–1): the curve at the frame, else the animator, else the slider's own value. */
+export function followerBase(p: Project, comp: Comp, t: AutoTarget, animator: Animator | null, frame: number): number {
+  const curve = curveAt(p, comp, t, frame);
+  if (curve !== null) return curve;
+  const lfo = animator ? animatorValue(animator, comp, frame, p.tempo) : null;
+  if (lfo !== null) return lfo;
+  const def = targetDef(comp, t, p.media);
+  return def ? Math.max(0, Math.min(1, normalize(def, targetValue(comp, t, p.media)))) : 0;
+}
+
+/** A sampler over the project's analysed audio (silence where the analysis isn't in yet), and a follower's push through it. */
+export const featureSampler = (p: Project) => makeSampler(p.comps, p.media, (h) => audioData(h)?.analysis);
+export const followerPush = (s: FeatureSampler, comp: Comp, c: AutoClip, frame: number) => followFeature(s, c.audio!, frame / comp.fps) * c.audio!.amount;
+
 /** The picture clip a target lives in (for the clip's time range), if any. */
-function clipOf(comp: Comp, t: AutoTarget) {
+export function clipOf(comp: Comp, t: AutoTarget) {
   if ('base' in t) return compBases(comp).find((b) => b.id === t.base)?.clip;
   if ('effect' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => clipChains(k).some((ch) => ch.some((f) => f.id === t.effect)));
   if ('media' in t) return comp.tracks.flatMap((x) => x.clips).find((k) => k.sources.some((s) => 'media' in s && s.media === t.media));
@@ -101,7 +155,7 @@ export function clipsFor(comp: Comp, t: AutoTarget) {
 
 /** The target's value at the playhead with automation applied (for the live readout on automated sliders). */
 export function liveValue(p: Project, comp: Comp, frame: number, t: AutoTarget): unknown {
-  const sampler = makeSampler(p.comps, p.media, (h) => audioData(h)?.analysis);
+  const sampler = featureSampler(p);
   const c = applyAutomation(comp, frame, p.patterns, p.tempo, sampler);
   if ('media' in t) {
     const m = p.media.find((x) => x.id === t.media);

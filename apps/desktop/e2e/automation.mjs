@@ -189,6 +189,36 @@ try {
   console.log(`grain on a beat ${onBeat}, between beats ${offBeat}`);
   assert.ok(onBeat > offBeat + 0.1, 'audio automation follows the onsets');
 
+  // Modulation on the lanes: the follower draws as a band with the envelope it follows; an LFO animator gets a
+  // lane of its own, dimmed where a curve overrides it; a follower on a curve's setting bands the curve.
+  {
+    const track0 = await state(page, (s) => s.project.comps[0].tracks[0].id);
+    const lanes = page.locator(`.lanes[data-lanes="${track0}"]`);
+    await lanes.locator('.autoclip.audio svg.mod polygon.band').waitFor();
+    const env = await lanes.locator('.autoclip.audio svg.mod polyline.env').getAttribute('points');
+    const ys = env.split(' ').map((p) => +p.split(',')[1]);
+    assert.ok(Math.max(...ys) - Math.min(...ys) > 2, 'the envelope line moves with the clicks');
+    // ∿ on Grain: an LFO, and a modulation lane for it. Red X has a curve clip, so its lane would be overridden.
+    await grainRow.locator('..').locator('.wavebtn').click();
+    await lanes.locator('.trow.mod svg.mod path.wave').waitFor();
+    assert.equal(await lanes.locator('.trow.mod').count(), 1, 'one modulation lane for the animator');
+    assert.equal(await lanes.locator('.trow.mod svg.mod rect.over').count(), 0, 'nothing overrides it');
+    const grainFx = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((x) => x.type === 'noise').id);
+    await run(page, 'auto.addClip', { track: (await state(page, (s) => s.project.comps[0].automation[0].id)), start: 10, length: 20, target: { effect: grainFx, param: 'grain' }, kind: 'curve', preset: 'flat' });
+    await lanes.locator('.trow.mod svg.mod rect.over').waitFor();
+    await menu(app, 'undo');
+    await page.waitForFunction((t) => document.querySelectorAll(`.lanes[data-lanes="${t}"] .trow.mod rect.over`).length === 0, track0);
+    await run(page, 'param.animate', { effect: grainFx, param: 'grain', lfo: null });
+    await page.waitForFunction((t) => document.querySelectorAll(`.lanes[data-lanes="${t}"] .trow.mod`).length === 0, track0);
+    // A follower on Red X: its curve clip shows the band the follower can push it through.
+    await rx.click({ button: 'right' });
+    await page.click('.ctxmenu >> text=Automate from audio');
+    await page.waitForSelector('#adfeat');
+    await lanes.locator('.autoclip.curve svg.curve polygon.band').waitFor();
+    await menu(app, 'undo');
+    await page.waitForFunction((t) => document.querySelectorAll(`.lanes[data-lanes="${t}"] .autoclip.curve polygon.band`).length === 0, track0);
+  }
+
   // Musical seed mode: every beat.
   await noise.locator('select[id$="-seedmode"]').selectOption('everyBeat');
   assert.deepEqual(await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((x) => x.type === 'noise').seedMode), { kind: 'everyBeat' });

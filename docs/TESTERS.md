@@ -44,7 +44,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 
 **Music** (the heart of it)
 - ✱ Click **+ Audio**, drop a song on the new track, and click **Detect** to find the tempo (right-click the song for its BPM and key). Drag a clip's top corners to fade it in or out, and its gain line up or down for volume.
-- ✱ Right-click a slider → **Automate with a curve**. The curve appears as a lane under the track it drives (Ableton style); the bar above it has **+ setting…** for more. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve. Press **P** for the pencil and drag across the clip: it draws steps on the beat grid (16ths), Ableton style. **A** is the normal tool again.
+- ✱ Right-click a slider → **Automate with a curve**. The curve appears as a lane under the track it drives (Ableton style); the bar above it has **+ setting…** for more. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve. Press **P** for the pencil and drag across the clip: it draws steps on the beat grid (16ths), Ableton style. **A** is the normal tool again. A slider's ∿ animator shows up as a wave in its own lane under the track, and an audio follower draws as a band around the curve it pushes, so you can see what's drawn and what's modulated.
 - Right-click a slider → **Automate from audio**, so the slider follows the kick or the bass.
 - In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.
 - Export an MP4 with the soundtrack.

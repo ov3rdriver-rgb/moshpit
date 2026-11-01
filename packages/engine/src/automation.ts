@@ -172,6 +172,59 @@ export function normalize(def: ParamDef, value: unknown): number {
 const targetKey = (t: AutoTarget) =>
   'track' in t ? `track:${t.track}` : 'base' in t ? `base:${t.base}:${t.param}` : 'media' in t ? `gen:${t.media}:${t.param}` : `fx:${t.effect}:${t.param}`;
 
+/** A target's own value, before automation: what its slider is set to. */
+export function targetValue(comp: Comp, t: AutoTarget, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): unknown {
+  if ('track' in t) return comp.tracks.find((x) => x.id === t.track)?.opacity;
+  if ('base' in t) return (compBases(comp).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
+  if ('media' in t) {
+    const g = media?.find((m) => m.id === t.media)?.generator, def = g && GENERATORS[g.type];
+    return def ? (resolveParams(def.params, g.params) as Record<string, unknown>)[t.param] : undefined;
+  }
+  return compEffects(comp).find((f) => f.id === t.effect)?.params[t.param];
+}
+
+/**
+ * An LFO animator as a modulation source: what it drives, the comp frames it runs over (its clip's; the whole
+ * comp for inserts, the final chain and generators), which is also the time base its cycles count from, and the
+ * key prefix that makes its random shapes its own (the comp seed and the param complete it).
+ */
+export interface Animator {
+  target: AutoTarget;
+  lfo: Lfo;
+  start: number;
+  length: number;
+  key: string;
+}
+
+/** Every LFO animator in a comp, and the generators' (shown by its clips) when `media` is given. */
+export function compAnimators(comp: Comp, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): Animator[] {
+  const out: Animator[] = [];
+  const add = (mk: (param: string) => AutoTarget, anim: Record<string, Lfo> | undefined, start: number, length: number, key: string) => {
+    for (const [p, lfo] of Object.entries(anim ?? {})) out.push({ target: mk(p), lfo, start, length, key });
+  };
+  for (const tr of comp.tracks)
+    for (const c of tr.clips) {
+      add((param) => ({ base: c.id, param }), c.baseAnim, c.start, c.length, `base:${c.id}`);
+      for (const n of c.graph?.nodes ?? []) if (n.kind === 'mix') add((param) => ({ base: n.id, param }), n.baseAnim, c.start, c.length, `base:${n.id}`);
+      for (const fx of clipChains(c).flat()) add((param) => ({ effect: fx.id, param }), fx.anim, c.start, c.length, fx.seedKey ?? fx.id);
+    }
+  // Track inserts and the final chain run on comp time.
+  for (const fx of [...comp.tracks.flatMap((t) => t.chain ?? []), ...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])])
+    add((param) => ({ effect: fx.id, param }), fx.anim, 0, comp.frames, fx.seedKey ?? fx.id);
+  if (media) {
+    const shown = new Set(comp.tracks.flatMap((t) => t.clips.flatMap((c) => c.sources.flatMap((s) => ('media' in s ? [s.media] : [])))));
+    for (const m of media) if (shown.has(m.id)) add((param) => ({ media: m.id, param }), m.generator?.anim, 0, comp.frames, `gen:${m.id}`);
+  }
+  return out;
+}
+
+/** An animator's value (0–1 of the target's range) at a comp frame, or null outside its clip or its window. */
+export function animatorValue(a: Animator, comp: Comp, frame: number, tempo: Tempo): number | null {
+  if (frame < a.start || frame >= a.start + a.length) return null;
+  const time: LfoTime = { local: frame - a.start, length: a.length, fps: comp.fps, frame, tempo };
+  return lfoValue(a.lfo, time, `${comp.seed}:${a.key}:${'param' in a.target ? a.target.param : ''}`);
+}
+
 /**
  * A generator media item as it is at a comp frame: its automation clips in this comp (curves set, audio adds)
  * and its own LFO animators (comp time; "clip" sync runs over the comp) resolved into its settings, with the
@@ -250,27 +303,12 @@ export function applyAutomation(
     }
   }
   // LFO animators set a value where no curve clip does (curves win over LFOs; audio adds on top of both).
-  const lfoSet = (target: AutoTarget, anim: Record<string, Lfo> | undefined, param: string | null, time: LfoTime, key: string) => {
-    for (const [p, l] of Object.entries(anim ?? {})) {
-      if (param && p !== param) continue;
-      const t = 'base' in target ? { base: target.base, param: p } : 'effect' in target ? { effect: target.effect, param: p } : target;
-      const k = targetKey(t);
-      if (sets.has(k)) continue;
-      const v = lfoValue(l, time, `${comp.seed}:${key}:${p}`);
-      if (v !== null) sets.set(k, { target: t, v });
-    }
-  };
-  for (const tr of comp.tracks)
-    for (const c of tr.clips) {
-      if (frame < c.start || frame >= c.start + c.length) continue;
-      const time: LfoTime = { local: frame - c.start, length: c.length, fps: comp.fps, frame, tempo };
-      if (c.baseAnim) lfoSet({ base: c.id, param: '' }, c.baseAnim, null, time, `base:${c.id}`);
-      for (const n of c.graph?.nodes ?? []) if (n.kind === 'mix' && n.baseAnim) lfoSet({ base: n.id, param: '' }, n.baseAnim, null, time, `base:${n.id}`);
-      for (const fx of clipChains(c).flat()) if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, time, fx.seedKey ?? fx.id);
-    }
-  // Track inserts and the final chain run on comp time.
-  for (const fx of [...comp.tracks.flatMap((t) => t.chain ?? []), ...comp.finalChain, ...(comp.finalGraph ? graphChains(comp.finalGraph).flat() : [])])
-    if (fx.anim) lfoSet({ effect: fx.id, param: '' }, fx.anim, null, { local: frame, length: comp.frames, fps: comp.fps, frame, tempo }, fx.seedKey ?? fx.id);
+  for (const a of compAnimators(comp)) {
+    const k = targetKey(a.target);
+    if (sets.has(k)) continue;
+    const v = animatorValue(a, comp, frame, tempo);
+    if (v !== null) sets.set(k, { target: a.target, v });
+  }
 
   const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset'].includes(f.seedMode.kind));
   const anySeed = musical(compEffects(comp));

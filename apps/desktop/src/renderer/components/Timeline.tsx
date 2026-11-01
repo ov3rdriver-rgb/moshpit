@@ -1,5 +1,5 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
-import { sourcesOf, TRACK_BLENDS, TRANSITIONS, transitionInto, type Clip, type Comp, type Track } from '@moshpit/engine';
+import { compAnimators, sourcesOf, TRACK_BLENDS, TRANSITIONS, transitionInto, type Animator, type Clip, type Comp, type Track } from '@moshpit/engine';
 import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
@@ -7,7 +7,7 @@ import { freezeTrack } from '../exporter';
 import { BIN_MIME, sourceName } from '../names';
 import { automate, deleteAutoClip, targetTrack, trackTargets } from '../automate';
 import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
-import { AutoRow, AutoTracks } from './AutoTracks';
+import { AutoRow, AutoTracks, ModRow } from './AutoTracks';
 import { RowGrip, useTrackH } from './Resize';
 import { seek } from '../player';
 import { actions, currentComp, store, useApp, visibleTracks } from '../store';
@@ -784,13 +784,19 @@ function TrackLanes({ track, comp, rowsRef }: { track: Track; comp: Comp; rowsRe
     const c = s.project.comps.find((x) => x.id === comp.id);
     return c ? trackTargets(c, track.id).map((t) => `${t.label}\u0000${JSON.stringify(t.target)}`).join('\n') : '';
   });
-  if (!lanes || !owned) return null;
+  // LFO animators on this track's settings: modulation rows under the curves (a string, so the selector is stable).
+  const mods = useApp((s) => {
+    const c = s.project.comps.find((x) => x.id === comp.id);
+    return c && s.autoLanes ? compAnimators(c, s.project.media).filter((a) => targetTrack(c, a.target) === track.id).map((a) => JSON.stringify(a)).join('|') : '';
+  });
+  if (!lanes || (!owned && !mods)) return null;
   const live = comp.automation;
-  const rowsOf = owned.split('|').map((l) => {
+  const rowsOf = owned ? owned.split('|').map((l) => {
     const [id, ids] = l.split(':'), t = live.find((x) => x.id === id)!;
     const set = new Set(ids.split(','));
     return { track: t, clips: t.clips.filter((k) => set.has(k.id)) };
-  });
+  }) : [];
+  const animators: Animator[] = mods ? mods.split('|').map((j) => JSON.parse(j)) : [];
   return (
     <div className="lanes" data-lanes={track.id}>
       <div className="trow lanebar">
@@ -798,7 +804,7 @@ function TrackLanes({ track, comp, rowsRef }: { track: Track; comp: Comp; rowsRe
           <button type="button" className="tb fold" title={folded ? 'Show this track’s automation' : 'Hide this track’s automation (it still applies)'} onClick={() => store.setState((s) => ({ autoFold: { ...s.autoFold, [track.id]: !folded } }))}>
             {folded ? '▸' : '▾'}
           </button>
-          <span className="aux">automation · {rowsOf.length}</span>
+          <span className="aux">automation · {rowsOf.length + animators.length}</span>
           <select
             aria-label="Automate a setting" title="Add a curve for one of this track’s settings" value=""
             onChange={(e) => {
@@ -813,6 +819,7 @@ function TrackLanes({ track, comp, rowsRef }: { track: Track; comp: Comp; rowsRe
         <div className="lane lanebar-lane" />
       </div>
       {!folded && rowsOf.map((r) => <AutoRow key={r.track.id} track={r.track} head={HEAD} rowsRef={rowsRef} lane clips={r.clips} />)}
+      {!folded && animators.map((a) => <ModRow key={JSON.stringify(a.target)} animator={a} comp={comp} head={HEAD} />)}
     </div>
   );
 }

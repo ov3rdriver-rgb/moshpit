@@ -325,6 +325,13 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Modulation on the lanes (2026-11-01)
+
+- An LFO animator shows under its track as a modulation lane (Ableton 12's modulation display): the sweep it covers as a band, its wave on top, sampled exactly as the render reads it (`compAnimators` and `animatorValue` in the engine list every animator with its clip's span and time base, and `applyAutomation` now runs on that list). Where a curve clip on the same setting plays, the curve wins, and the lane is dimmed there. The lane is read-only; its edit button selects the clip or track the setting is on, where the ∿ opens the animator.
+- An audio follower clip draws as a band: from what it adds to (the curve on the setting, else the animator, else the slider) up or down by its amount, with the envelope it really follows (through the analysed audio, once that's in) as a line inside.
+- A curve clip whose setting also has a follower is banded by the follower's reach around the curve.
+- The automation e2e checks the follower's band and moving envelope, the animator lane and its override, and the band on a curve.
+
 ## The pencil (2026-11-01)
 
 Ableton's draw mode for automation. **P** (or the ✎ on the timeline bar) is the pencil: drag across a curve clip and it draws **hold steps the size of the grid**, so a filter sweep becomes a 16th-note stutter or a per-beat ladder with one stroke. The step is a 16th with snap on beats, a beat on bars, a frame otherwise or with Shift held. Fast strokes fill every step between, the curve under the stroke goes, the curve after it comes back in the shape it had, and a stroke is one undo step. **A** goes back to the selection tool; Alt-drag still moves the clip. `drawSteps` in the project package does the maths (unit-tested), the automation e2e draws a stroke.

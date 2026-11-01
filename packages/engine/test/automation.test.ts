@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, BASE_PARAMS, defaultLfo, drawGenerator, followFeature, generatorAt, lfoValue, makeSampler, targetDef, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
+  animatorValue, applyAutomation, BASE_PARAMS, compAnimators, defaultLfo, drawGenerator, followFeature, generatorAt, lfoValue, makeSampler, targetDef, targetValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
   type AutoClip, type Comp, type FeatureSampler, type Frame, type Lfo, type MediaItem, type Pattern, type Timeline,
 } from '../src';
 
@@ -183,6 +183,26 @@ describe('LFO animators', () => {
     expect(at(plain, 20)).toBe(0);
     const curve: AutoClip = { id: 'x', start: 0, length: 40, target: { effect: fx.id, param: 'rx' }, kind: 'curve', pattern: 'p' };
     expect(at(comp([fx], [curve]), 20)).toBe(120);
+  });
+
+  test('animators are listed with their span and time base, and read the same as the render', () => {
+    const fx = makeInstance('rgb');
+    fx.anim = { rx: { ...defaultLfo(), shape: 'saw' } };
+    const insert = makeInstance('rgb');
+    insert.anim = { ry: { ...defaultLfo(), shape: 'triangle', from: 0.5 } };
+    const c = comp([fx]);
+    c.tracks[0].chain = [insert];
+    c.tracks[0].clips[0].start = 10;
+    c.tracks[0].clips[0].length = 20;
+    const list = compAnimators(c);
+    expect(list.map((a) => [a.target, a.start, a.length])).toEqual([[{ effect: fx.id, param: 'rx' }, 10, 20], [{ effect: insert.id, param: 'ry' }, 0, 40]]);
+    // The clip's LFO counts from the clip start; outside the clip, or before the insert LFO's window, there's no value.
+    expect(animatorValue(list[0], c, 5, tempo)).toBeNull();
+    expect(animatorValue(list[0], c, 20, tempo)).toBeCloseTo(0.5);
+    expect(animatorValue(list[1], c, 10, tempo)).toBeNull();
+    expect(applyAutomation(c, 20, {}, tempo).tracks[0].clips[0].chain[0].params.rx).toBe(0);
+    expect(targetValue(c, { effect: fx.id, param: 'rx' })).toBe(fx.params.rx);
+    expect(targetValue(c, { track: 't', prop: 'opacity' })).toBe(1);
   });
 });
 

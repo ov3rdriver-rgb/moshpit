@@ -732,7 +732,18 @@ body {
 .autoclip svg.curve circle.seg.curve{fill:#ffd36b;opacity:.9}
 .autoclip .range{position:absolute;right:4px;top:2px;font:normal 9px var(--mono);color:#a99bc4;pointer-events:none}
 .autoclip.edit span{cursor:grab;pointer-events:auto}
-.autoclip .autobars{position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(62,224,255,.18) 0 2px,transparent 2px 7px);pointer-events:none}
+.autoclip svg.curve polygon.band{fill:rgba(62,224,255,.22);stroke:none}
+.autoclip svg.mod{position:absolute;left:0;top:5px;pointer-events:none}
+.autoclip svg.mod .band{fill:rgba(62,224,255,.2);stroke:none}
+.autoclip svg.mod .env{fill:none;stroke:#3ee0ff;stroke-width:1.2}
+.trow.mod .thead{padding-left:18px;border-left:2px solid #4a3a72;background:#15111f}
+.trow.mod .thead .tname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+.trow.mod .laneglyph{color:#ffd36b;font-size:10px;margin-right:2px;flex:none}
+.trow.mod .tb.wide{width:auto;padding:0 4px;white-space:nowrap}
+.trow.mod svg.mod{position:absolute;top:4px;pointer-events:none}
+.trow.mod svg.mod .sweep{fill:rgba(255,211,107,.12);stroke:none}
+.trow.mod svg.mod .wave{fill:none;stroke:#ffd36b;stroke-width:1.2}
+.trow.mod svg.mod .over{fill:rgba(13,11,20,.6);stroke:none;pointer-events:auto}
 .autoclip span{position:absolute;left:4px;top:2px;font-family:var(--mono);font-size:10px;background:rgba(0,0,0,.6);padding:0 4px;border-radius:2px;white-space:nowrap;pointer-events:none}
 .autoclip::before,.autoclip::after{content:'';position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize;z-index:1}
 .autoclip::before{left:0}.autoclip::after{right:0}

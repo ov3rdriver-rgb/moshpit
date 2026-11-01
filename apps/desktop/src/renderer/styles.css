@@ -958,6 +958,8 @@ body {
 .clip.group{background:#16222c;border-color:#3d5a72;cursor:default}
 .trow-name{display:flex;align-items:center;gap:3px;min-width:0}
 .trow-name .tname{flex:1}
+.tb.asel{flex:none;font-size:11px}
+.tb.asel.on{background:#2a4a5a;color:#9ddcff;border-color:#9ddcff}
 /* Seconds along the bottom of the ruler (bars and beats stay on top). */
 .tick.sec{top:13px;bottom:0;border-color:rgba(255,255,255,.14)}
 .tick.sec span{top:auto;bottom:0;left:2px;font-size:8px;opacity:.85}

@@ -184,11 +184,20 @@ function AudioRow({ track, head, rowsRef }: { track: AudioTrack; head: number; r
   return (
     <div className={'trow audio' + (track.mute ? ' muted' : '')} style={{ height: rowH }}>
       <div className="thead" style={{ width: head }}>
-        <input
-          className="tname" aria-label="Audio track name" title="Audio track name" value={track.name}
-          onChange={(e) => tryRun('audio.setTrack', { track: track.id, name: e.target.value }, `aname:${track.id}`)}
-          onBlur={() => actions.endGesture()}
-        />
+        <div className="trow-name">
+          <input
+            className="tname" aria-label="Audio track name" title="Audio track name" value={track.name}
+            onChange={(e) => tryRun('audio.setTrack', { track: track.id, name: e.target.value }, `aname:${track.id}`)}
+            onBlur={() => actions.endGesture()}
+          />
+          <button
+            type="button" className={'tb asel' + (track.autoSelect ? ' on' : '')} aria-pressed={!!track.autoSelect} data-autoselect={track.id}
+            title="Auto-select: ripple edits, inserts and the cut at the playhead (Ctrl+K) made on other tracks act on this track too, so the sound stays in sync with the picture. Off (the usual choice for a song): edits elsewhere leave it alone"
+            onClick={() => tryRun('audio.setTrack', { track: track.id, autoSelect: !track.autoSelect })}
+          >
+            ⇅
+          </button>
+        </div>
         <RowGrip id={track.id} />
         <div className="tctl">
           <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute this audio track" onClick={() => tryRun('audio.setTrack', { track: track.id, mute: !track.mute })}>M</button>

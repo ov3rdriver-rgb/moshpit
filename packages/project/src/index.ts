@@ -2,6 +2,7 @@ export * from './model';
 export * from './format';
 export * from './commands';
 export * from './editing';
+export * from './autoselect';
 export * from './audio';
 export * from './link';
 export * from './envelopes';

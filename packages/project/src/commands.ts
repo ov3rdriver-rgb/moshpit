@@ -2,9 +2,10 @@
 // The UI, undo history, and (from M7) the CLI, JSON-RPC and MCP adapters all go through `runCommand`.
 import {
   applyRecipe, BASE_PARAMS, compDependsOn, defaultLfo, defaultStill, EFFECTS, FIT_KEYS, generatorHash, GENERATORS, LFO_SHAPES, LFO_SYNCS, importPresetV1, makeInstance, RECIPES, resolveParams,
-  clipChains, TRACK_BLENDS, type Clip, type Graph, type ClipSource, type GeneratorSpec, type Lfo, type Marker, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
+  clipChains, TRACK_BLENDS, type Clip, type Comp, type Graph, type ClipSource, type GeneratorSpec, type Lfo, type Marker, type ParamDef, type EffectInstance, type MediaItem, type SeedMode, type Track,
 } from '@moshpit/engine';
 import { chainOf, comp, locateClip, locateEffect, locateNode, locateTrack, newClip, newComp, newTrack, uid, type Project } from './model';
+import { openRange, pictureOps, rippleOthers } from './autoselect';
 
 /** Argument types, chosen to map onto JSON Schema for the M7 adapters. */
 export type ArgSpec =
@@ -363,16 +364,18 @@ def({
 });
 def({
   name: 'track.set',
-  description: 'Set a track\'s name, blend, opacity, mute or solo.',
+  description: 'Set a track\'s name, blend, opacity, mute, solo, lock or auto-select (ripple edits, inserts and the cut at the playhead on other tracks act on it too).',
   args: {
     track: str('Track id'), name: str('Name', true),
     blend: { type: 'enum', description: 'Blend mode onto the tracks below', options: TRACK_BLENDS, optional: true },
     opacity: num('Opacity 0–1', true, 0, 1), mute: bool('Muted', true), solo: bool('Soloed', true), locked: bool('Locked against edits', true),
+    autoSelect: bool('Auto-select: follows ripple edits, inserts and the playhead cut made on other tracks', true),
   },
   apply(p, a) {
     const { track } = locateTrack(p, a.track as string);
     for (const k of ['name', 'blend', 'opacity', 'mute', 'solo', 'locked'] as const)
       if (a[k] !== undefined) (track as unknown as Record<string, unknown>)[k] = a[k];
+    if (a.autoSelect !== undefined) { if (a.autoSelect) track.autoSelect = true; else delete track.autoSelect; }
   },
 });
 def({
@@ -494,7 +497,7 @@ def({
 });
 
 /** Shift every source's in-point by `frames` comp frames (seconds for videos, frames for comps), never below 0. */
-function shiftIns(p: Project, sources: ClipSource[], frames: number, fps: number) {
+export function shiftIns(p: Project, sources: ClipSource[], frames: number, fps: number) {
   for (const s of sources) {
     if ('below' in s) continue;
     if ('media' in s) {
@@ -506,25 +509,17 @@ function shiftIns(p: Project, sources: ClipSource[], frames: number, fps: number
 
 // ---------- media clips, combine, break apart, duplicate, ripple ----------
 
-/** Make room at `start` on a track by pushing every clip at or after it right by `length` (insert edit). */
-function pushRight(track: Track, start: number, length: number) {
-  const tails: Clip[] = [];
-  for (const k of track.clips) {
-    if (k.start >= start) k.start += length;
-    else if (k.start + k.length > start) {
-      // A clip spanning the insert point is split around it.
-      const tail = { ...structuredClone(k), id: uid('clip'), start: start + length, length: k.start + k.length - start };
-      tail.chain = tail.chain.map((fx) => ({ ...fx, id: makeInstance(fx.type).id, seedKey: fx.seedKey ?? fx.id }));
-      k.length = start - k.start;
-      tails.push(tail);
-    }
-  }
-  track.clips.push(...tails);
-  track.clips.sort((x, y) => x.start - y.start);
+/**
+ * Make room at `start` on a track by pushing every clip at or after it right by `length` (the insert edit; a clip
+ * spanning the point is split around it). The comp's auto-selected tracks make the same room.
+ */
+function pushRight(p: Project, c: Comp, track: Track, start: number, length: number) {
+  openRange(track.clips, start, length, pictureOps(p, c.fps));
+  rippleOthers(p, c, track.id, start, length);
 }
 
 /** Copy a clip with fresh ids; its effects keep their seed keys, so the copy looks the same. */
-function cloneClip(k: Clip): Clip {
+export function cloneClip(k: Clip): Clip {
   const c = structuredClone(k);
   c.id = uid('clip');
   c.chain = c.chain.map((fx) => ({ ...fx, id: makeInstance(fx.type).id, seedKey: fx.seedKey ?? fx.id }));
@@ -561,7 +556,7 @@ def({
     adoptVideoTiming(p, c.id, [s]);
     const start = a.start as number;
     const length = (a.length as number) ?? mediaLength(p, [s], c.fps) ?? Math.max(1, c.frames - start);
-    if (a.insert) pushRight(track, start, length);
+    if (a.insert) pushRight(p, c, track, start, length);
     const clip = newClip(start, length, [s], 'media');
     track.clips.push(clip);
     settle(p, track.clips, clip.id, c.fps);
@@ -667,7 +662,7 @@ def({
     const k = cloneClip(a.clip as Clip);
     for (const s of k.sources) checkSource(p, c.id, s);
     k.start = a.start as number;
-    if (a.insert) pushRight(track, k.start, k.length);
+    if (a.insert) pushRight(p, c, track, k.start, k.length);
     track.clips.push(k);
     settle(p, track.clips, k.id, c.fps);
     growComp(c, k.start + k.length);
@@ -676,26 +671,28 @@ def({
 });
 def({
   name: 'clip.rippleDelete',
-  description: 'Delete a clip and pull every later clip on its track left to close the gap.',
+  description: 'Delete a clip and pull every later clip on its track left to close the gap. Auto-selected tracks lose the same frames.',
   args: { clip: str('Clip id') },
   apply(p, a) {
-    const { track, clip, index } = locateClip(p, a.clip as string);
+    const { comp: c, track, clip, index } = locateClip(p, a.clip as string);
     track.clips.splice(index, 1);
     for (const k of track.clips) if (k.start >= clip.start + clip.length) k.start -= clip.length;
+    rippleOthers(p, c, track.id, clip.start + clip.length, -clip.length);
   },
 });
 def({
   name: 'gap.close',
-  description: 'Close the empty gap on a track that contains a frame, pulling later clips left.',
+  description: 'Close the empty gap on a track that contains a frame, pulling later clips left. Auto-selected tracks lose the same frames.',
   args: { track: str('Track id'), frame: int('A frame inside the gap', false, 0) },
   apply(p, a) {
-    const { track } = locateTrack(p, a.track as string), f = a.frame as number;
+    const { comp: c, track } = locateTrack(p, a.track as string), f = a.frame as number;
     if (track.clips.some((k) => f >= k.start && f < k.start + k.length)) throw new Error('There is no gap at that frame.');
     const before = Math.max(0, ...track.clips.filter((k) => k.start + k.length <= f).map((k) => k.start + k.length));
     const after = track.clips.filter((k) => k.start > f);
     if (!after.length) throw new Error('Nothing after the gap to close it.');
     const gap = Math.min(...after.map((k) => k.start)) - before;
     for (const k of after) k.start -= gap;
+    rippleOthers(p, c, track.id, before + gap, -gap);
   },
 });
 

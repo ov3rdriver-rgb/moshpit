@@ -325,6 +325,14 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Auto-select on the headers (2026-11-01)
+
+- The ⇅ button by a track's name (picture and audio tracks) is Resolve's auto-select: a ripple edit made on another track acts on this one too, so it stays in sync. A ripple delete, a ripple trim that shortens, and closing a gap take the same frames out of it (what lies inside goes, what spans them is cut around them, what follows moves left); an insert edit and a trim that extends push its later clips right. Off by default, so nothing changes in old projects; the usual choice for a song is off.
+- Ctrl+K (Split) cuts the selected clip and every clip under the playhead on an auto-selected track, picture and sound, in one undo step. With nothing selected and no auto-select it still cuts the top clip.
+- `track.set` and `audio.setTrack` take `autoSelect`; `clip.rippleTrim`, `clip.rippleDelete`, `gap.close` and the insert edits (`clip.addMedia`, `clip.paste` with `insert`) ripple the auto-selected tracks (`rippleOthers` in the project package). Locked and frozen tracks never follow. Automation lanes don't move (clip envelopes follow their clips already; track automation stays absolute).
+- Fixed in passing: a clip split around an insert point kept its in-point on the tail, so the tail restarted the content; it now continues where it was.
+- Unit tests cover the ripple delete, trim, gap and insert across tracks; the editing e2e toggles the headers, ripple-deletes across them and cuts them all with Ctrl+K.
+
 ## Modulation on the lanes (2026-11-01)
 
 - An LFO animator shows under its track as a modulation lane (Ableton 12's modulation display): the sweep it covers as a band, its wave on top, sampled exactly as the render reads it (`compAnimators` and `animatorValue` in the engine list every animator with its clip's span and time base, and `applyAutomation` now runs on that list). Where a curve clip on the same setting plays, the curve wins, and the lane is dimmed there. The lane is read-only; its edit button selects the clip or track the setting is on, where the ∿ opens the animator.

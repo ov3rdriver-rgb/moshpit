@@ -134,6 +134,11 @@ export interface Track {
   solo: boolean;
   /** A locked track can't be edited (it still renders). */
   locked?: boolean;
+  /**
+   * Auto-select (as on Resolve's headers): ripple edits, inserts and the cut at the playhead on another track act on
+   * this one too, so it stays in sync. Absent: off (the track is left alone by edits on other tracks).
+   */
+  autoSelect?: boolean;
   clips: Clip[];
   /**
    * The track's insert: a chain every clip on the track passes through, after the clip's own chain and before
@@ -189,6 +194,8 @@ export interface AudioTrack {
   gain: number;
   mute: boolean;
   solo: boolean;
+  /** Auto-select: ripple edits, inserts and the cut at the playhead on other tracks act on this one too (see Track). */
+  autoSelect?: boolean;
   clips: AudioClip[];
 }
 

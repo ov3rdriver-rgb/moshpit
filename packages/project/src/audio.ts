@@ -82,11 +82,15 @@ def({
 });
 def({
   name: 'audio.setTrack',
-  description: 'Set an audio track\'s name, gain (linear, 1 = unchanged), mute or solo.',
-  args: { track: str('Audio track id'), name: str('Name', true), gain: num('Linear gain', true, 0, 4), mute: bool('Muted', true), solo: bool('Soloed', true) },
+  description: 'Set an audio track\'s name, gain (linear, 1 = unchanged), mute, solo or auto-select (ripple edits, inserts and the cut at the playhead on other tracks act on it too).',
+  args: {
+    track: str('Audio track id'), name: str('Name', true), gain: num('Linear gain', true, 0, 4), mute: bool('Muted', true), solo: bool('Soloed', true),
+    autoSelect: bool('Auto-select: follows ripple edits, inserts and the playhead cut made on other tracks', true),
+  },
   apply(p, a) {
     const { track } = locateAudioTrack(p, a.track as string);
     for (const k of ['name', 'gain', 'mute', 'solo'] as const) if (a[k] !== undefined) (track as unknown as Record<string, unknown>)[k] = a[k];
+    if (a.autoSelect !== undefined) { if (a.autoSelect) track.autoSelect = true; else delete track.autoSelect; }
   },
 });
 def({

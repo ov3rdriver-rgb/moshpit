@@ -22,7 +22,7 @@ const SECTIONS: [string, string[]][] = [
   ['Go deeper', [
     'Right-click a video clip → Codec mosh: a real broken-codec datamosh, or one clip’s motion spliced onto another.',
     'Nodes (tab over the monitor) wrap a clip in a graph: blend, key, delay and branch around its chain. Optional.',
-    'Timeline tools: A select, T trim (ripple, roll, slip, slide), B blade, P pencil (draws grid-sized steps on a curve clip). J/K/L shuttle, F9–F12 edit from the bin. Select tracks (click headers, Shift/Ctrl) and Ctrl+G groups them behind one clip you can put effects on; double-click it to edit inside.',
+    'Timeline tools: A select, T trim (ripple, roll, slip, slide), B blade, P pencil (draws grid-sized steps on a curve clip). J/K/L shuttle, F9–F12 edit from the bin. ⇅ on a header is auto-select: ripples, inserts and Ctrl+K on other tracks act on that track too. Select tracks (click headers, Shift/Ctrl) and Ctrl+G groups them behind one clip you can put effects on; double-click it to edit inside.',
   ]],
   ['Live', [
     'Comp tab → Perform: open the output on a second screen, add a camera, listen to a mic. Keys 1–6 switch recipes.',

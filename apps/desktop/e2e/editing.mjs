@@ -19,6 +19,7 @@ const app = await electron.launch({
 });
 const state = (page, fn) => page.evaluate(`(${fn})(window.__moshpitState())`);
 const run = (page, name, args) => page.evaluate(([n, a]) => window.__moshpitRun(n, a), [name, args]);
+const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), cmd);
 const t0 = Date.now();
 try {
   const page = await app.firstWindow();
@@ -113,6 +114,42 @@ try {
   await drag(b.x + b.width / 2, b.y + b.height / 2, 20 * zoom);
   assert.deepEqual(await spans(), before);
   await page.click('.thead button[title^="Lock"]');
+
+  // Auto-select (⇅ on the header): a second track and a song follow the ripple on the first; Ctrl+K cuts them all.
+  {
+    const spansOn = (i) => page.evaluate((i) => window.__moshpitState().project.comps[0].tracks[i].clips.map((k) => [k.start, k.length]), i);
+    const t2 = await run(page, 'track.add', { comp, index: 1, name: 'Under' });
+    await run(page, 'clip.addMedia', { track: t2, start: 0, source: { media: img }, length: 60 });
+    const song = await state(page, (s) => s.project.media.find((m) => m.audio)?.id);
+    const atrack = await run(page, 'audio.addTrack', { comp, name: 'Song' });
+    if (song) await run(page, 'audio.addClip', { track: atrack, start: 0, media: song, length: 60 });
+    await page.click(`[data-autoselect="${t2}"]`);
+    await page.click(`[data-autoselect="${atrack}"]`);
+    assert.deepEqual(await state(page, (s) => [s.project.comps[0].tracks[1].autoSelect, s.project.comps[0].audio[0].autoSelect]), [true, true]);
+    const beforeA = await spansOn(0);
+    // Shift+Delete ripple-deletes the second clip of the first track: the track under it loses the same frames.
+    const second = await state(page, (s) => s.project.comps[0].tracks[0].clips[1]);
+    await page.locator(`[data-clip="${second.id}"]`).click({ position: { x: 5, y: 10 } });
+    await page.keyboard.press('Shift+Delete');
+    assert.equal((await spansOn(0)).length, beforeA.length - 1);
+    assert.deepEqual(await spansOn(1), [[0, second.start], [second.start, 60 - second.start - second.length]]);
+    if (song) assert.deepEqual(await state(page, (s) => s.project.comps[0].audio[0].clips.map((k) => [k.start, k.length])), [[0, second.start], [second.start, 60 - second.start - second.length]]);
+    // Ctrl+K with nothing selected cuts every auto-selected track at the playhead, in one undo step.
+    await page.mouse.click(5, 5);
+    await run(page, 'track.set', { track, autoSelect: true });
+    // Frame 6 is inside the first clip of every track (the first track's starts at 4 after the nudges above).
+    await page.evaluate(() => window.__moshpitSet({ frame: 6 }));
+    const n0 = await state(page, (s) => [s.project.comps[0].tracks[0].clips.length, s.project.comps[0].tracks[1].clips.length, s.project.comps[0].audio[0].clips.length]);
+    await page.keyboard.press('Control+k');
+    assert.deepEqual(await state(page, (s) => [s.project.comps[0].tracks[0].clips.length, s.project.comps[0].tracks[1].clips.length, s.project.comps[0].audio[0].clips.length]), n0.map((n, i) => n + (i === 2 && !song ? 0 : 1)));
+    await menu(app, 'undo');
+    await page.waitForFunction((n) => window.__moshpitState().project.comps[0].tracks[0].clips.length === n, n0[0]);
+    assert.deepEqual(await state(page, (s) => [s.project.comps[0].tracks[0].clips.length, s.project.comps[0].tracks[1].clips.length, s.project.comps[0].audio[0].clips.length]), n0);
+    await run(page, 'track.set', { track, autoSelect: false });
+    await run(page, 'track.remove', { track: t2 });
+    await run(page, 'audio.removeTrack', { track: atrack });
+    await page.mouse.click(5, 5);
+  }
 
   // F9–F12 from the selected bin item.
   await page.click('[role="tab"] >> text=Media');

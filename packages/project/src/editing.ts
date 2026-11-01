@@ -4,6 +4,7 @@ import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_DIRS, TRANSITION_TYPES, transit
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { locateClip, locateTrack, type Project } from './model';
 import { linkedSounds, setTime } from './audio';
+import { rippleOthers } from './autoselect';
 
 const def = (d: CommandDef) => {
   COMMANDS[d.name] = d;
@@ -36,7 +37,7 @@ const neighbour = (t: Track, c: Clip, side: 'before' | 'after') =>
 
 def({
   name: 'clip.rippleTrim',
-  description: 'Trim a clip edge and ripple: later clips on the track move to close (or open) the difference. Trimming the head keeps the clip\'s position and moves its in-points.',
+  description: 'Trim a clip edge and ripple: later clips on the track move to close (or open) the difference, and auto-selected tracks lose or gain the same frames. Trimming the head keeps the clip\'s position and moves its in-points.',
   args: { clip: str('Clip id'), edge: { type: 'enum', description: 'Which edge', options: ['start', 'end'] }, frames: int('Frames to trim (positive shortens the clip)') },
   apply(p, a) {
     const { comp: c, track, clip } = locateClip(p, a.clip as string);
@@ -48,6 +49,7 @@ def({
     }
     clip.length -= d;
     for (const k of track.clips) if (k.id !== clip.id && k.start >= oldEnd) k.start -= d;
+    rippleOthers(p, c, track.id, oldEnd, -d);
   },
 });
 def({

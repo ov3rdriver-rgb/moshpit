@@ -262,7 +262,16 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
-        {/* The insert button sits by the name: the controls row is full, and spilling over the lane would catch clicks meant for it. */}
+        {/* Auto-select and the insert button sit by the name: the controls row is full, and spilling over the lane would catch clicks meant for it. */}
+        {!track.return && (
+          <button
+            type="button" className={'tb asel' + (track.autoSelect ? ' on' : '')} aria-pressed={!!track.autoSelect} data-autoselect={track.id}
+            title="Auto-select: ripple edits, inserts and the cut at the playhead (Ctrl+K) made on other tracks act on this track too, so it stays in sync with them. Off: edits elsewhere leave it alone"
+            onClick={() => tryRun('track.set', { track: track.id, autoSelect: !track.autoSelect })}
+          >
+            ⇅
+          </button>
+        )}
         <button
           type="button" className={'tb fxb' + (track.chain?.some((f) => f.on) ? ' on' : '')} data-insert={track.id}
           title={`Track insert: effects every clip on this track passes through (${track.chain?.length ?? 0}). Click to edit it on the Clip tab`}
@@ -437,28 +446,50 @@ function LoopRegion({ loop, zoom, frames }: { loop: { in: number; out: number };
 
 const framesPerBeatPx = (bpm: number, fps: number, zoom: number) => ((fps * 60) / bpm) * zoom;
 
-/** Split the selected clip (or the top clip) at the playhead. */
+/**
+ * Split at the playhead (Ctrl+K): the selected clip, plus every clip under the playhead on an auto-selected track
+ * (picture and sound), in one undo step. With nothing selected and no auto-select, the top clip.
+ */
 export function splitAtPlayhead() {
-  const s = store.getState(), comp = currentComp(s);
+  const s = store.getState(), comp = currentComp(s), f = s.frame;
+  const inside = (c: { start: number; length: number }) => f > c.start && f < c.start + c.length;
   // A selected automation or audio clip splits first.
-  const au = s.autoClipId && comp.automation.flatMap((t) => t.clips).find((c) => c.id === s.autoClipId && s.frame > c.start && s.frame < c.start + c.length);
+  const au = s.autoClipId && comp.automation.flatMap((t) => t.clips).find((c) => c.id === s.autoClipId && inside(c));
   if (au) {
-    const id = tryRun<string>('auto.splitClip', { clip: au.id, frame: s.frame });
+    const id = tryRun<string>('auto.splitClip', { clip: au.id, frame: f });
     if (id) store.setState({ autoClipId: id });
     return;
   }
-  const a = s.audioClipId && comp.audio.flatMap((t) => t.clips).find((c) => c.id === s.audioClipId && s.frame > c.start && s.frame < c.start + c.length);
+  const a = s.audioClipId && comp.audio.flatMap((t) => t.clips).find((c) => c.id === s.audioClipId && inside(c));
   if (a) {
-    const id = tryRun<string>('audio.splitClip', { clip: a.id, frame: s.frame });
+    const id = tryRun<string>('audio.splitClip', { clip: a.id, frame: f });
     if (id) store.setState({ audioClipId: id });
     return;
   }
-  const clip =
-    comp.tracks.flatMap((t) => t.clips).find((c) => c.id === s.clipId && s.frame > c.start && s.frame < c.start + c.length) ??
-    comp.tracks.map((t) => t.clips.find((c) => s.frame > c.start && s.frame < c.start + c.length)).find(Boolean);
-  if (!clip) return setStatus('Put the playhead inside a clip to split it.', 'err');
-  const id = tryRun<string>('clip.split', { clip: clip.id, frame: s.frame });
-  if (id) actions.selectClip(id);
+  const selected = comp.tracks.flatMap((t) => t.clips).find((c) => c.id === s.clipId && inside(c));
+  const pics = comp.tracks.filter((t) => t.autoSelect && !t.locked && !t.frozen).flatMap((t) => t.clips.filter(inside));
+  const snds = comp.audio.filter((t) => t.autoSelect).flatMap((t) => t.clips.filter(inside));
+  const ids = [...new Set([...(selected ? [selected.id] : []), ...pics.map((c) => c.id)])];
+  if (!ids.length && !snds.length) {
+    const top = comp.tracks.map((t) => t.clips.find(inside)).find(Boolean);
+    if (!top) return setStatus('Put the playhead inside a clip to split it.', 'err');
+    ids.push(top.id);
+  }
+  const key = `split:${f}:${Date.now()}`;
+  let first: string | undefined;
+  for (const id of ids) {
+    // A linked partner may already have been split along with its picture or sound: skip what the playhead no longer cuts.
+    const cur = currentComp(store.getState()).tracks.flatMap((t) => t.clips).find((c) => c.id === id);
+    if (!cur || !inside(cur)) continue;
+    const r = tryRun<string>('clip.split', { clip: id, frame: f }, key);
+    first ??= r;
+  }
+  for (const c of snds) {
+    const cur = currentComp(store.getState()).audio.flatMap((t) => t.clips).find((k) => k.id === c.id);
+    if (cur && inside(cur)) tryRun('audio.splitClip', { clip: c.id, frame: f }, key);
+  }
+  actions.endGesture();
+  if (first) actions.selectClip(first);
 }
 
 export function addMarker() {

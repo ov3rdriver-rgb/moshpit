@@ -640,6 +640,75 @@ describe('editor trims (Resolve style)', () => {
   });
 });
 
+describe('auto-select (Resolve)', () => {
+  const SONG = { id: 'song', name: 'song.wav', hash: 'qs', width: 0, height: 0, origin: 'file' as const, path: '/a/song.wav', audio: { duration: 8, sampleRate: 48000, channels: 2 } };
+  /**
+   * Track A (top): [0,10) [10,20) [20,30). Track B under it: one video clip [0,40) (in 0). A song [0,60) on an
+   * audio track. B and the song are auto-selected.
+   */
+  const setup = () => {
+    let p = newProject([IMG]);
+    p = run(p, ['media.add', { item: VID }], ['media.add', { item: SONG }], ['comp.set', { comp: p.mainComp, frames: 100, fps: 25 }]).p;
+    const a = main(p).tracks[0].id;
+    p = run(p, ['clip.remove', { clip: firstClip(p).id }]).p;
+    const r = run(p,
+      ['clip.addMedia', { track: a, start: 0, source: { media: 'img' }, length: 10 }],
+      ['clip.addMedia', { track: a, start: 10, source: { media: 'img' }, length: 10 }],
+      ['clip.addMedia', { track: a, start: 20, source: { media: 'img' }, length: 10 }],
+      ['track.add', { comp: p.mainComp, index: 1, name: 'B' }]);
+    p = r.p;
+    const ids = r.results.slice(0, 3) as string[], b = r.results[3] as string;
+    const r2 = run(p, ['clip.addMedia', { track: b, start: 0, source: { media: 'vid' }, length: 40 }], ['audio.addTrack', { comp: p.mainComp, name: 'Song' }]);
+    p = r2.p;
+    const vid = r2.results[0] as string, snd = r2.results[1] as string;
+    const r3 = run(p, ['audio.addClip', { track: snd, start: 0, media: 'song', length: 60 }], ['track.set', { track: b, autoSelect: true }], ['audio.setTrack', { track: snd, autoSelect: true }]);
+    return { p: r3.p, a, b, snd, ids, vid, song: r3.results[0] as string };
+  };
+  const spansOf = (p: Project, i: number) => main(p).tracks[i].clips.map((k) => [k.start, k.length]);
+  const sound = (p: Project) => main(p).audio[0].clips.map((k) => [k.start, k.length, +k.in.toFixed(2)]);
+
+  it('a ripple delete takes the same frames out of the auto-selected tracks, cutting what spans them', () => {
+    const { p, ids, vid } = setup();
+    const d = run(p, ['clip.rippleDelete', { clip: ids[1] }]).p;
+    expect(spansOf(d, 0)).toEqual([[0, 10], [10, 10]]);
+    // The video [0,40) loses frames 10–20: a head [0,10) and a tail that continues from its 20th frame (0.8 s in).
+    expect(spansOf(d, 1)).toEqual([[0, 10], [10, 20]]);
+    const tail = main(d).tracks[1].clips[1];
+    expect(tail.id).not.toBe(vid);
+    expect(inOf(tail, 0)).toBeCloseTo(0.8);
+    expect(sound(d)).toEqual([[0, 10, 0], [10, 40, 0.8]]);
+  });
+
+  it('a ripple trim and closing a gap do the same; extending opens the frames instead', () => {
+    const { p, a, ids } = setup();
+    const t = run(p, ['clip.rippleTrim', { clip: ids[2], edge: 'start', frames: 5 }]).p;
+    expect(spansOf(t, 0)).toEqual([[0, 10], [10, 10], [20, 5]]);
+    expect(spansOf(t, 1)).toEqual([[0, 25], [25, 10]]);
+    expect(sound(t)).toEqual([[0, 25, 0], [25, 30, 1.2]]);
+    // Extending the last clip's head by 5 frames opens 5 frames at its old end (30): nothing there on B, the song is split around it.
+    const x = run(p, ['clip.rippleTrim', { clip: ids[2], edge: 'start', frames: -5 }]).p;
+    expect(spansOf(x, 0)).toEqual([[0, 10], [10, 10], [20, 15]]);
+    expect(spansOf(x, 1)).toEqual([[0, 30], [35, 10]]);
+    expect(sound(x)).toEqual([[0, 30, 0], [35, 30, 1.2]]);
+    const g = run(p, ['clip.remove', { clip: ids[1] }], ['gap.close', { track: a, frame: 15 }]).p;
+    expect(spansOf(g, 0)).toEqual([[0, 10], [10, 10]]);
+    expect(spansOf(g, 1)).toEqual([[0, 10], [10, 20]]);
+  });
+
+  it('an insert pushes the auto-selected tracks too; locked tracks and tracks without it stay put', () => {
+    const { p, a, b, snd } = setup();
+    const i = run(p, ['clip.addMedia', { track: a, start: 10, source: { media: 'img' }, length: 5, insert: true }]).p;
+    expect(spansOf(i, 0)).toEqual([[0, 10], [10, 5], [15, 10], [25, 10]]);
+    expect(spansOf(i, 1)).toEqual([[0, 10], [15, 30]]);
+    expect(inOf(main(i).tracks[1].clips[1], 0)).toBeCloseTo(0.4);
+    expect(sound(i)).toEqual([[0, 10, 0], [15, 50, 0.4]]);
+    const off = run(p, ['track.set', { track: b, locked: true }], ['audio.setTrack', { track: snd, autoSelect: false }], ['clip.rippleDelete', { clip: main(p).tracks[0].clips[0].id }]).p;
+    expect(spansOf(off, 1)).toEqual([[0, 40]]);
+    expect(sound(off)).toEqual([[0, 60, 0]]);
+    expect(main(off).audio[0].autoSelect).toBeUndefined();
+  });
+});
+
 describe('timing', () => {
   const tempo = { bpm: 120, offset: 0.5, beatsPerBar: 4 };
   it('beat grid and labels', () => {

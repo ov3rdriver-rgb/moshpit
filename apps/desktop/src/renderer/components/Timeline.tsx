@@ -131,7 +131,7 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
         // A group clip is the track: it spans the comp and doesn't move or trim.
         if (track.locked || group) return;
         const r = e.currentTarget.getBoundingClientRect();
-        const kind = dragKind(tool, e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.altKey);
+        const kind = dragKind(tool === 'trim' ? 'trim' : 'select', e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.altKey);
         // Drop targets: the tracks of this clip's own comp (a group's tracks are another comp's).
         const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>(`[data-track][data-comp="${compId}"]`) ?? [])].map((el) => {
           const b = el.getBoundingClientRect();
@@ -659,6 +659,7 @@ function CompBar() {
             ['select', '↖', 'Selection (A): drag clips to move, edges to trim, Alt-drag to slip'],
             ['trim', '⇹', 'Trim (T): edges ripple-trim (Alt rolls the edit point), top half slips, bottom half slides'],
             ['blade', '✂', 'Blade (B): click a clip to cut it'],
+            ['draw', '✎', 'Pencil (P): drag across a curve clip to draw steps the size of the grid (snap beats: 16ths, bars: beats, otherwise frames); Shift draws frame by frame'],
           ] as const
         ).map(([t, icon, tip]) => (
           <button key={t} type="button" role="radio" aria-checked={tool === t} className={'btn mini tool' + (tool === t ? ' on' : '')} title={tip} onClick={() => store.setState({ tool: t })}>

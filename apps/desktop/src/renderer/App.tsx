@@ -409,6 +409,7 @@ export function App() {
       else if (k === 'a') store.setState({ tool: 'select' });
       else if (k === 't') store.setState({ tool: 'trim' });
       else if (k === 'b') store.setState({ tool: 'blade' });
+      else if (k === 'p') store.setState({ tool: 'draw' });
       else if (k === 'j') shuttle(-1);
       else if (k === 'k') shuttle(0);
       else if (k === 'l') shuttle(1);

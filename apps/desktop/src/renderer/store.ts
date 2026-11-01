@@ -140,8 +140,8 @@ export interface AppState {
   panelH: number;
   /** Heights of individually resized tracks (picture, automation or audio), by track id. */
   trackH: Record<string, number>;
-  /** Timeline tool: selection (A), trim (T: ripple, roll, slip, slide) or blade (B). */
-  tool: 'select' | 'trim' | 'blade';
+  /** Timeline tool: selection (A), trim (T: ripple, roll, slip, slide), blade (B) or the pencil (P: draws steps on curves). */
+  tool: 'select' | 'trim' | 'blade' | 'draw';
   /** The bin item F9–F12 edits use. */
   binSel: { media: string } | { comp: string } | null;
   /** The right-click menu on a clip, if open. */

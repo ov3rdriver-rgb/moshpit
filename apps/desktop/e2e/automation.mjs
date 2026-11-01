@@ -115,6 +115,23 @@ try {
   assert.equal(await pts(), 3);
   await page.mouse.dblclick(...(await centre('.autoclip.edit circle.pt', 1)));
   assert.equal(await pts(), 2);
+  // The pencil (P): a stroke across the lower half draws hold steps on the beat grid (16ths at snap beats), one undo step.
+  {
+    await page.keyboard.press('p');
+    assert.equal(await state(page, (s) => s.tool), 'draw');
+    const undo1 = await state(page, (s) => s.past.length);
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 12 });
+    await page.mouse.up();
+    const drawn = (await pattern()).points.filter((q) => q.shape === 'hold');
+    const q = await state(page, (s) => (s.project.comps[0].fps * 60) / s.project.tempo.bpm / 4);
+    assert.ok(drawn.length >= 5, `drew ${drawn.length} steps`);
+    assert.ok(drawn.every((p) => Math.abs(p.t / q - Math.round(p.t / q)) < 1e-6 && p.v < 0.5), `steps on the grid, in the lower half: ${JSON.stringify(drawn)}`);
+    assert.equal(await state(page, (s) => s.past.length), undo1 + 1, 'a stroke is one undo step');
+    await page.keyboard.press('a');
+    assert.equal(await state(page, (s) => s.tool), 'select');
+  }
   // The rest of the test wants a straight ramp.
   await page.selectOption('#preset', 'ramp up');
   await page.click('.curvetools >> text=Apply');
@@ -123,13 +140,16 @@ try {
   // The slider is marked automated and shows its value at the playhead; the render follows the curve.
   const badge = rx.locator('xpath=..').locator('.autobadge');
   await page.evaluate(() => window.__moshpitState && 0);
-  await page.keyboard.press('Home');
-  await rendered(page);
+  // The status line already says "Rendered in" from the last edit, so blank it first: the wait then sees the seek's own render.
+  const freshRender = async (keys) => {
+    await page.evaluate(() => { const el = document.querySelector('#status'); if (el) el.textContent = 'seeking'; });
+    for (const k of keys) await page.keyboard.press(k);
+    await rendered(page);
+  };
+  await freshRender(['Home']);
   const at0 = (await badge.textContent()).trim();
   const img0 = await page.evaluate(() => document.querySelector('#out').toDataURL());
-  await page.keyboard.press('End');
-  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight');
-  await rendered(page);
+  await freshRender(['End', ...Array(6).fill('Shift+ArrowRight')]);
   const atEnd = (await badge.textContent()).trim();
   const img1 = await page.evaluate(() => document.querySelector('#out').toDataURL());
   console.log(`Red X: ${at0} at the start, ${atEnd} near the end`);

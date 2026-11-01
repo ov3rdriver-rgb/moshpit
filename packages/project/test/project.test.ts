@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  audibleClips, audioFades, audioSpan, barBeat, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, audioFades, audioSpan, barBeat, drawSteps, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -292,6 +292,27 @@ describe('audio tracks', () => {
 });
 
 describe('automation', () => {
+  it('drawSteps: the pencil writes hold steps over a run of the curve and brings it back after, in the shape it had', () => {
+    const ramp = [{ t: 0, v: 0, shape: 'linear' as const, tension: 0 }, { t: 40, v: 1, shape: 'linear' as const, tension: 0 }];
+    const out = drawSteps(ramp, new Map([[1, 0.2], [2, 0.9]]), 10, 40, false);
+    // Steps at 10 and 20 (hold), then at 30 the ramp's value there (0.75).
+    expect(out).toEqual([
+      ramp[0],
+      { t: 10, v: 0.2, shape: 'hold', tension: 0 },
+      { t: 20, v: 0.9, shape: 'hold', tension: 0 },
+      { t: 30, v: 0.75, shape: 'linear', tension: 0 },
+      ramp[1],
+    ]);
+    // The point after the run takes the shape the curve had there (a held start stays held, at its value).
+    const held = [{ t: 0, v: 0.3, shape: 'hold' as const, tension: 0 }, ramp[1]];
+    expect(drawSteps(held, new Map([[1, 0.2]]), 10, 40, false)[2]).toEqual({ t: 20, v: 0.3, shape: 'hold', tension: 0 });
+    // Points under the run go; a run to the end of a looping pattern wraps with no point after it.
+    const busy = [...ramp, { t: 15, v: 0.5, shape: 'linear' as const, tension: 0 }].sort((a, b) => a.t - b.t);
+    expect(drawSteps(busy, new Map([[1, 0.2]]), 10, 40, false).map((p) => p.t)).toEqual([0, 10, 20, 40]);
+    expect(drawSteps(ramp, new Map([[3, 0.1]]), 10, 40, true).map((p) => [p.t, p.shape])).toEqual([[0, 'linear'], [30, 'hold']]);
+    expect(drawSteps(ramp, new Map(), 10, 40, true)).toBe(ramp);
+  });
+
   const setup = () => {
     let p = newProject([IMG]);
     p = run(p, ['comp.set', { comp: p.mainComp, frames: 120, fps: 30 }]).p;

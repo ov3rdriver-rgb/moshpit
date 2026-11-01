@@ -1,7 +1,7 @@
 // Automation tracks and clips: curve clips play shared patterns (linked copies change together); audio clips
 // follow a feature of an audio track. Presets generate tempo-synced shapes.
 import {
-  AUDIO_FEATURES, compBases, compEffects, GENERATORS, normalize, resolveParams, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
+  AUDIO_FEATURES, compBases, compEffects, GENERATORS, normalize, patternValue, resolveParams, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
 } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { comp, uid, type Project } from './model';
@@ -18,6 +18,26 @@ const json = (description: string, shape: string, optional = false): ArgSpec => 
 
 export const PRESETS = ['flat', 'ramp up', 'ramp down', 'sine', 'triangle', 'square', 'saw', 'random steps'] as const;
 export type Preset = (typeof PRESETS)[number];
+
+/**
+ * A pattern's points with a run of drawn steps written over them (the pencil tool): `steps` maps a step index to
+ * its value, each step `q` frames long, so step k holds its value over [k·q, (k+1)·q). The points under the run
+ * go; the curve before it is left alone (its last segment runs into the first step), and after the run a point
+ * brings the curve back to what it was there, in the shape it had. In a looping pattern of `length` frames a run
+ * reaching the end just wraps.
+ */
+export function drawSteps(points: CurvePoint[], steps: Map<number, number>, q: number, length: number, loop: boolean): CurvePoint[] {
+  const ks = [...steps.keys()].sort((a, b) => a - b);
+  if (!ks.length) return points;
+  const lo = ks[0] * q, hi = (ks[ks.length - 1] + 1) * q, eps = 1e-6;
+  const pat: Pattern = { id: '', length, points };
+  const after = patternValue(pat, hi);
+  const before = [...points].reverse().find((p) => p.t <= hi + eps);
+  const out = points.filter((p) => p.t < lo - eps || p.t > hi + eps);
+  for (const k of ks) out.push({ t: k * q, v: steps.get(k)!, shape: 'hold', tension: 0 });
+  if (!loop || hi < length - eps) out.push({ t: hi, v: after, shape: before?.shape ?? 'linear', tension: before?.tension ?? 0 });
+  return out.sort((a, b) => a.t - b.t);
+}
 
 export function locateAutoTrack(p: Project, id: string) {
   for (const c of p.comps) {

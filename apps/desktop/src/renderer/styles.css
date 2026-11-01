@@ -816,6 +816,7 @@ body {
 .mixer .addret{align-self:center;flex:none}
 .clip.tool-blade{cursor:crosshair}
 .clip.tool-trim{cursor:col-resize}
+.autoclip.curve.tool-draw{cursor:crosshair}
 .tools .tool{min-width:30px;font-size:14px}
 .tools .tool.on{border-color:var(--cy);color:var(--cy)}
 .swatches{display:grid;grid-template-columns:repeat(9,18px);gap:4px;padding:6px 10px 4px}

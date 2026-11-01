@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## The pencil (2026-11-01)
+
+Ableton's draw mode for automation. **P** (or the ✎ on the timeline bar) is the pencil: drag across a curve clip and it draws **hold steps the size of the grid**, so a filter sweep becomes a 16th-note stutter or a per-beat ladder with one stroke. The step is a 16th with snap on beats, a beat on bars, a frame otherwise or with Shift held. Fast strokes fill every step between, the curve under the stroke goes, the curve after it comes back in the shape it had, and a stroke is one undo step. **A** goes back to the selection tool; Alt-drag still moves the clip. `drawSteps` in the project package does the maths (unit-tested), the automation e2e draws a stroke.
+
 ## Sound crosses transitions (2026-10-31)
 
 A transition on a cut between linked clips now carries the sound across too. The outgoing clip's sound plays on under the band for the transition's length, fading out, while the incoming clip's sound fades in over it: an audio crossfade the length of the picture's, in Web Audio playback and in exports with the tracks' audio. No new data: `audioFades` works it out from the linked picture clip's transition, and at that edge the crossfade stands in for the clip's own fade. The outgoing sound clip shows a ⤳ badge and a dashed end on the timeline; the incoming one draws the fade-in. Nothing changes for unlinked sound or for cuts without a transition.

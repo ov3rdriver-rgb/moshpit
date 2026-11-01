@@ -1,7 +1,7 @@
 // Automation tracks on the timeline: curve clips (drawn as their curve) and audio clips (follow an audio track).
 // Drag to move, edges to trim. A selected curve clip is edited in place: its points and segment handles live in the lane.
 import { patternValue, clipPatternFrame, targetDef, type AutoClip, type AutoTrack, type CurvePoint, type Pattern } from '@moshpit/engine';
-import { framesPerBeat, snap, type Project } from '@moshpit/project';
+import { drawSteps, framesPerBeat, snap, type Project } from '@moshpit/project';
 import { useRef, useState } from 'react';
 import { targetLabel, targetTrack } from '../automate';
 import { setStatus, tryRun } from '../controller';
@@ -76,7 +76,17 @@ function CurveView({ clip, pattern, width, height, sel, edit }: { clip: AutoClip
 type Drag =
   | { kind: 'move' | 'start' | 'end'; clip: AutoClip; base: Project; x0: number; rows: { id: string; top: number; bottom: number }[] }
   | { kind: 'point'; base: Project; points: CurvePoint[]; index: number; rep: number }
-  | { kind: 'tension'; base: Project; points: CurvePoint[]; index: number; y0: number; t0: number; rising: boolean };
+  | { kind: 'tension'; base: Project; points: CurvePoint[]; index: number; y0: number; t0: number; rising: boolean }
+  /** The pencil: the points before the stroke, the step size in frames, the steps drawn so far and the last one under the pointer. */
+  | { kind: 'draw'; base: Project; points: CurvePoint[]; rep: number; q: number; steps: Map<number, number>; last: number | null };
+
+/** The pencil's step in frames: the grid (snap bars: a beat; beats: a 16th), or single frames (Shift, or snap off / frames). */
+function pencilStep(shift: boolean) {
+  const s = store.getState();
+  if (shift || (s.snap !== 'beats' && s.snap !== 'bars')) return 1;
+  const beat = framesPerBeat(s.project.tempo, currentComp(s).fps);
+  return s.snap === 'bars' ? beat : beat / 4;
+}
 
 function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTrack; rowsRef: React.RefObject<HTMLDivElement | null> }) {
   const zoom = useApp((s) => s.zoom);
@@ -91,14 +101,16 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
   });
   const [sel, setSel] = useState<number | null>(null);
   const drag = useRef<Drag | null>(null);
+  const tool = useApp((s) => s.tool);
   const w = Math.max(2, clip.length * zoom), h = rowH - 8;
   const edit = selected && clip.kind === 'curve' && !!pattern;
+  const pencil = tool === 'draw' && clip.kind === 'curve' && !!pattern;
 
-  /** The pointer as a pattern point: time snapped to the grid (Shift for none), value from the curve area's height. */
-  const toPoint = (e: React.PointerEvent, rep: number, el: Element) => {
+  /** The pointer as a pattern point: time snapped to the grid (Shift for none, or `raw`), value from the curve area's height. */
+  const toPoint = (e: React.PointerEvent, rep: number, el: Element, raw = false) => {
     const s = store.getState(), comp = currentComp(s), r = el.getBoundingClientRect(), len = Math.max(1, pattern!.length);
     let f = clip.start + (e.clientX - r.left) / s.zoom;
-    if (!e.shiftKey) {
+    if (!e.shiftKey && !raw) {
       const q = s.snap === 'beats' || s.snap === 'bars' ? framesPerBeat(s.project.tempo, comp.fps) / 4 : 1;
       f = Math.round(f / q) * q;
     }
@@ -112,6 +124,19 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
     const args = { clip: clip.id, points, ...(!clip.loop && longest > pattern!.length ? { length: longest } : {}) };
     if (base) actions.runFrom(base, 'auto.setPoints', args);
     else tryRun('auto.setPoints', args);
+  };
+  /** The pencil at the pointer: every step from the last one to this one takes the pointer's value. */
+  const drawAt = (e: React.PointerEvent, d: Extract<Drag, { kind: 'draw' }>, el: Element) => {
+    const len = Math.max(1, pattern!.length), { t, v } = toPoint(e, d.rep, el, true);
+    let k = Math.floor(t / d.q + 1e-6);
+    if (clip.loop) k = Math.max(0, Math.min(Math.ceil(len / d.q) - 1, k));
+    const from = d.last ?? k, step = k >= from ? 1 : -1;
+    for (let i = from; ; i += step) {
+      d.steps.set(i, v);
+      if (i === k) break;
+    }
+    d.last = k;
+    setPoints(drawSteps(d.points, d.steps, d.q, len, !!clip.loop), d.base);
   };
   /** The handle under the pointer, if any. */
   const hit = (e: React.MouseEvent, el: Element) => {
@@ -130,10 +155,10 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
 
   return (
     <div
-      className={'autoclip ' + clip.kind + (selected ? ' sel' : '') + (edit ? ' edit' : '')}
+      className={'autoclip ' + clip.kind + (selected ? ' sel' : '') + (edit ? ' edit' : '') + ` tool-${tool}`}
       data-autoclip={clip.id}
       style={{ left: clip.start * zoom, width: w }}
-      title={`${label} · ${clip.kind === 'audio' ? `follows ${clip.audio?.feature}` : edit ? 'click to add a point, drag to move it, double-click or right-click to delete; drag a small dot to bend a segment, right-click it to change its shape; Shift: no snap; drag the name strip (or Alt-drag) to move the clip' : 'curve: click to edit it here'}${linked > 1 ? ` · linked ×${linked}` : ''}`}
+      title={`${label} · ${clip.kind === 'audio' ? `follows ${clip.audio?.feature}` : pencil ? 'pencil: drag to draw steps the size of the grid (Shift: frame by frame); Alt-drag moves the clip' : edit ? 'click to add a point, drag to move it, double-click or right-click to delete; drag a small dot to bend a segment, right-click it to change its shape; Shift: no snap; drag the name strip (or Alt-drag) to move the clip' : 'curve: click to edit it here'}${linked > 1 ? ` · linked ×${linked}` : ''}`}
       onPointerDown={(e) => {
         // Any button: the lane behind would deselect the clip (and a right-click edits it).
         e.stopPropagation();
@@ -142,6 +167,15 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
         store.setState({ autoClipId: clip.id, audioClipId: null, selected: [], tab: 'clip' });
         el.setPointerCapture(e.pointerId);
         const base = store.getState().project;
+        // The pencil draws steps anywhere on a curve clip (Alt keeps the clip drag).
+        if (pencil && !e.altKey) {
+          const len = Math.max(1, pattern!.length), rep = clip.loop ? Math.floor((x / zoom + (clip.offset ?? 0)) / len) : 0;
+          const d: Extract<Drag, { kind: 'draw' }> = { kind: 'draw', base, points: pattern!.points, rep, q: pencilStep(e.shiftKey), steps: new Map(), last: null };
+          drag.current = d;
+          setSel(null);
+          drawAt(e, d, el);
+          return;
+        }
         // In a selected curve clip, everything under the name strip edits the curve.
         if (edit && y >= HEAD && x >= EDGE && x <= r.width - EDGE && !e.altKey) {
           const hd = hit(e, el), pts = pattern!.points;
@@ -173,7 +207,8 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
         const d = drag.current;
         if (!d) return;
         try {
-          if (d.kind === 'point') {
+          if (d.kind === 'draw') drawAt(e, d, e.currentTarget);
+          else if (d.kind === 'point') {
             const q = toPoint(e, d.rep, e.currentTarget);
             setPoints(d.points.map((x, i) => (i === d.index ? { ...x, ...q } : x)), d.base);
           } else if (d.kind === 'tension') {
@@ -198,7 +233,7 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
         drag.current = null;
       }}
       onDoubleClick={(e) => {
-        if (!edit) return;
+        if (!edit || pencil) return;
         const hd = hit(e, e.currentTarget);
         // Double-click a point to delete it, a segment dot to straighten the segment.
         if (hd?.kind === 'point' && pattern!.points.length > 1) {
@@ -207,7 +242,7 @@ function AutoClipView({ clip, track, rowsRef }: { clip: AutoClip; track: AutoTra
         } else if (hd?.kind === 'seg') setPoints(pattern!.points.map((x, i) => (i === hd.i ? { ...x, shape: 'linear' as const, tension: 0 } : x)));
       }}
       onContextMenu={(e) => {
-        if (!edit) return;
+        if (!edit || pencil) return;
         const hd = hit(e, e.currentTarget);
         if (!hd) return;
         e.preventDefault();

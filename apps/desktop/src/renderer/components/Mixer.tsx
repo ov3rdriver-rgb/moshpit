@@ -30,7 +30,10 @@ function Strip({ track, returns }: { track: Track; returns: Track[] }) {
         {returns.filter((r) => r.id !== track.id).map((r) => {
           const level = track.sends?.[r.id] ?? 0;
           return (
-            <label key={r.id} className="send" title={`Send to ${r.name}: how much of this track's picture (after its insert) the return shows (${Math.round(level * 100)}%). A return only hears the tracks under it`}>
+            <label
+              key={r.id} className="send" title={`Send to ${r.name}: how much of this track's picture (after its insert) the return shows (${Math.round(level * 100)}%). A return only hears the tracks under it. Right-click to automate it`}
+              onContextMenu={(e) => { e.preventDefault(); store.setState({ menu: { x: e.clientX, y: e.clientY, target: { track: track.id, prop: 'send', to: r.id } } }); }}
+            >
               <span>{r.name.replace(/^Return /, '')}</span>
               <input
                 type="range" id={`send-${track.id}-${r.id}`} min={0} max={1} step={0.01} value={level}

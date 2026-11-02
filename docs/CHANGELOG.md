@@ -325,6 +325,11 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Automatable sends (2026-11-02)
+
+- A track's send to a return is an automation target of its own (`{track, prop: 'send', to}`): right-click the send slider in the Mixer or the Clip tab's Sends panel to automate it with a curve or from audio, map it to MIDI/OSC, or pick "Track › send to …" from a lane's "+ setting…". Its lane sits under the sending track; the render reads the curve where one plays, the slider elsewhere. The send stays 0–1 and the target disappears with the return.
+- Engine `trackProp` reads a track target (opacity or a send); the prefetch counts an automated send as live so a return's temporal effects get their history. Engine unit test for the target; the timeline e2e automates a send from the mixer and checks the render reads it.
+
 ## Auto-select on the headers (2026-11-01)
 
 - The ⇅ button by a track's name (picture and audio tracks) is Resolve's auto-select: a ripple edit made on another track acts on this one too, so it stays in sync. A ripple delete, a ripple trim that shortens, and closing a gap take the same frames out of it (what lies inside goes, what spans them is cut around them, what follows moves left); an insert edit and a trim that extends push its later clips right. Off by default, so nothing changes in old projects; the usual choice for a song is off.

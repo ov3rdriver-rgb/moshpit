@@ -22,7 +22,7 @@ const str = (description: string, optional = false): ArgSpec => ({ type: 'string
 const json = (description: string, shape: string, optional = false): ArgSpec => ({ type: 'json', description, shape, optional });
 const def = (d: CommandDef) => { COMMANDS[d.name] = d; };
 const SOURCE = '{kind:"cc"|"note", channel: 1-16, number: 0-127} | {kind:"osc", address:"/path"}';
-const TARGET = '{effect, param} | {base: clipId, param} | {track, prop:"opacity"}';
+const TARGET = '{effect, param} | {base: clipId, param} | {track, prop:"opacity"} | {track, prop:"send", to: returnId} | {media: generatorId, param}';
 
 /** A readable name for a source, e.g. "CC 74 · ch 1" or "OSC /moshpit/a". */
 export const sourceLabel = (s: ControlSource) =>

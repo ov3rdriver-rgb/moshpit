@@ -1,6 +1,6 @@
 // Automation helpers for the UI: naming targets, creating clips from a slider, and live values while playing.
 import {
-  animatorValue, clipChains, clipPatternFrame, compAnimators, compBases, compEffects, applyAutomation, EFFECTS, followFeature, generatorAt, GENERATORS, makeSampler, normalize, patternValue, resolveParams, targetDef, targetValue,
+  animatorValue, clipChains, clipPatternFrame, compAnimators, compBases, compEffects, applyAutomation, EFFECTS, followFeature, generatorAt, GENERATORS, makeSampler, normalize, patternValue, resolveParams, targetDef, targetValue, trackProp,
   type Animator, type AutoClip, type AutoTarget, type Comp, type FeatureSampler } from '@moshpit/engine';
 import type { Project } from '@moshpit/project';
 import { audioData } from './audio';
@@ -9,7 +9,10 @@ import { actions, currentComp, store } from './store';
 
 /** A human name for what an automation clip drives, e.g. "RGB split › Red X" or "Track 2 › opacity". */
 export function targetLabel(p: Project, comp: Comp, t: AutoTarget): string {
-  if ('track' in t) return `${comp.tracks.find((x) => x.id === t.track)?.name ?? 'missing track'} › opacity`;
+  if ('track' in t) {
+    const name = comp.tracks.find((x) => x.id === t.track)?.name ?? 'missing track';
+    return t.prop === 'send' ? `${name} › send to ${comp.tracks.find((x) => x.id === t.to)?.name ?? 'a missing return'}` : `${name} › opacity`;
+  }
   const d = targetDef(comp, t, p.media);
   if ('media' in t) return `${p.media.find((m) => m.id === t.media)?.name ?? 'missing generator'} › ${d?.label ?? t.param}`;
   if ('base' in t) return `Base mix › ${d?.label ?? t.param}`;
@@ -47,6 +50,9 @@ export function trackTargets(comp: Comp, trackId: string, p: Project = store.get
   const tr = comp.tracks.find((x) => x.id === trackId);
   if (!tr) return [];
   const out: { label: string; target: AutoTarget }[] = [{ label: 'Track › opacity', target: { track: tr.id, prop: 'opacity' } }];
+  // Sends to the returns above this track (a return hears only the tracks under it).
+  const at = comp.tracks.findIndex((x) => x.id === tr.id);
+  if (!tr.return) for (const r of comp.tracks.slice(0, at)) if (r.return) out.push({ label: `Track › send to ${r.name}`, target: { track: tr.id, prop: 'send', to: r.id } });
   const params = (fx: { id: string; type: string }, where: string) =>
     Object.entries(EFFECTS[fx.type]?.params ?? {})
       .filter(([, d]) => d.animatable && (d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool'))
@@ -162,7 +168,7 @@ export function liveValue(p: Project, comp: Comp, frame: number, t: AutoTarget):
     const g = m && generatorAt(c, frame, p.patterns, p.tempo, m, sampler).generator;
     return g ? (resolveParams(GENERATORS[g.type]?.params ?? {}, g.params) as Record<string, unknown>)[t.param] : undefined;
   }
-  if ('track' in t) return c.tracks.find((x) => x.id === t.track)?.opacity;
+  if ('track' in t) return trackProp(c, t);
   if ('base' in t) return (compBases(c).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
   return compEffects(c).find((f) => f.id === t.effect)?.params[t.param];
 }

@@ -53,6 +53,20 @@ describe('curves', () => {
     expect([r(4), r(6)].map((x) => x.tracks[0].clips[0].chain[0].params.rev)).toEqual([false, true]);
     expect(r(5).tracks[0].opacity).toBeCloseTo(0.5);
   });
+
+  test('a send to a return is a target of its own: it reads the send level and writes it back', () => {
+    const c = comp([], [{ id: 's', start: 0, length: 40, target: { track: 't', prop: 'send', to: 'ret' }, kind: 'curve', pattern: 'p' }]);
+    c.tracks.unshift({ id: 'ret', name: 'Return A', blend: 'normal', opacity: 1, mute: false, solo: false, clips: [], return: true });
+    expect(targetDef(c, { track: 't', prop: 'send', to: 'ret' })).toMatchObject({ label: 'Send to Return A', default: 0 });
+    expect(targetDef(c, { track: 't', prop: 'send', to: 'nope' })).toBeNull();
+    expect(targetValue(c, { track: 't', prop: 'send', to: 'ret' })).toBe(0);
+    c.tracks[1].sends = { ret: 0.25 };
+    expect(targetValue(c, { track: 't', prop: 'send', to: 'ret' })).toBe(0.25);
+    const r = (f: number) => applyAutomation(c, f, { p: ramp }, tempo);
+    expect(r(5).tracks[1].sends?.ret).toBeCloseTo(0.5);
+    expect(r(0).tracks[1].sends?.ret).toBe(0);
+    expect(r(5).tracks[1].opacity).toBe(1);
+  });
 });
 
 describe('audio-driven automation and musical seeds', () => {

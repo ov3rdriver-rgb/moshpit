@@ -1,7 +1,7 @@
 // Automation tracks and clips: curve clips play shared patterns (linked copies change together); audio clips
 // follow a feature of an audio track. Presets generate tempo-synced shapes.
 import {
-  AUDIO_FEATURES, compBases, compEffects, GENERATORS, normalize, patternValue, resolveParams, targetDef, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
+  AUDIO_FEATURES, compBases, compEffects, GENERATORS, normalize, patternValue, resolveParams, targetDef, trackProp, type AudioDrive, type AutoClip, type AutoTarget, type AutoTrack, type CurvePoint, type Pattern,
 } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { comp, uid, type Project } from './model';
@@ -101,7 +101,7 @@ function checkTarget(p: Project, compId: string, t: AutoTarget) {
 /** The target's current value, normalised (so a new curve starts where the slider is). */
 function currentValue(p: Project, compId: string, t: AutoTarget): number {
   const c = comp(p, compId), d = checkTarget(p, compId, t);
-  if ('track' in t) return c.tracks.find((x) => x.id === t.track)?.opacity ?? 1;
+  if ('track' in t) return trackProp(c, t) ?? (t.prop === 'send' ? 0 : 1);
   if ('base' in t) {
     const k = compBases(c).find((x) => x.id === t.base);
     return normalize(d, (k?.base as Record<string, unknown>)?.[t.param]);
@@ -173,7 +173,7 @@ def({
     'Add an automation clip driving a param. kind "curve" plays a new pattern (from a preset, cycling every `beats` beats; default: flat at the current value); kind "audio" follows an audio track. Returns its id.',
   args: {
     track: str('Automation track id'), start: int('First frame', false, 0), length: int('Length in frames', false, 1),
-    target: json('What it drives', '{effect:id, param} | {base:clipId, param} | {track:id, prop:"opacity"} | {media:generatorId, param}'),
+    target: json('What it drives', '{effect:id, param} | {base:clipId, param} | {track:id, prop:"opacity"} | {track:id, prop:"send", to:returnId} | {media:generatorId, param}'),
     kind: { type: 'enum', description: 'curve or audio', options: ['curve', 'audio'] },
     preset: { type: 'enum', description: 'Curve preset', options: PRESETS, optional: true },
     beats: num('Preset cycle length in beats (default: the whole clip)', true, 0.0625),

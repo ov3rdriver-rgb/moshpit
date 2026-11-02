@@ -387,7 +387,9 @@ function walk(t: Timeline, v: Visit, onVideo: (n: VideoNeed) => void) {
     if (!clip) continue;
     // Temporal effects (the clip's, the track insert's, and those of the returns it feeds) re-render the clip's
     // earlier frames, so their video frames are needed too.
-    const returnsBack = Math.max(0, ...live.filter((r) => r.return && sendLevel(tr, r.id) > 0).map((r) => historyNeeded(trackChain(r))));
+    // A send counts when it is up, or automated (its level at this frame is decided later, by applyAutomation).
+    const sending = (r: Track) => sendLevel(tr, r.id) > 0 || v.comp.automation.some((a) => a.clips.some((k) => 'track' in k.target && k.target.prop === 'send' && k.target.track === tr.id && k.target.to === r.id));
+    const returnsBack = Math.max(0, ...live.filter((r) => r.return && sending(r)).map((r) => historyNeeded(trackChain(r))));
     const back = Math.min(v.frame - clip.start, v.cap ?? Infinity, (clip.graph ? graphHistory(clip.graph, historyNeeded, clip.chain) : historyNeeded(clip.chain)) + historyNeeded(trackChain(tr)) + returnsBack);
     visitClip(t, v, clip, v.frame - clip.start - back, v.frame - clip.start, onVideo);
     // Under a transition the outgoing clip plays on past its end; one with memory also needs the frames back to

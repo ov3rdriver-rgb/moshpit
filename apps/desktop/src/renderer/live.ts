@@ -29,6 +29,7 @@ function write(t: AutoTarget, value: unknown, key: string) {
   if ('effect' in t) actions.run('param.set', { effect: t.effect, key: t.param, value }, key);
   else if ('base' in t) actions.run('base.set', { clip: t.base, key: t.param, value }, key);
   else if ('media' in t) actions.run('media.set', { media: t.media, generator: { params: { [t.param]: value } } }, key);
+  else if (t.prop === 'send') actions.run('track.send', { track: t.track, to: t.to, level: value }, key);
   else actions.run('track.set', { track: t.track, opacity: value }, key);
 }
 const idle = new Map<string, ReturnType<typeof setTimeout>>();

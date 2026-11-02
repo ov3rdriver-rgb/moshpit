@@ -8,6 +8,7 @@ import { Fragment, useRef, useState } from 'react';
 import { addBelowSource, addBrowserFiles, addCompSource, addImagesDialog, addSourceToClip, randomSeed, relink, setStatus, tryRun } from '../controller';
 import { BIN_MIME, sourceName } from '../names';
 import { AutoClipPanel, ModList } from './AutoPanel';
+import { clipsFor } from '../automate';
 import { MediaBin } from './MediaBin';
 import { breakApartSelected } from './Timeline';
 import { isAvailable, thumbUrl } from '../media';
@@ -168,7 +169,8 @@ function TrackInsert() {
     if (s.clipId) return rows.find((r) => r.track.clips.some((k) => k.id === s.clipId))?.track ?? null;
     return rows.find((r) => r.track.id === s.trackId)?.track ?? null;
   });
-  const tracks = useApp((s) => currentComp(s).tracks);
+  const comp = useApp(currentComp);
+  const tracks = comp.tracks;
   if (!track) return null;
   const sendsTo = tracks.filter((r) => r.return && r.id !== track.id);
   return (
@@ -181,7 +183,11 @@ function TrackInsert() {
             {sendsTo.map((r) => {
               const level = track.sends?.[r.id] ?? 0;
               return (
-                <div className="prm" key={r.id} title={`How much of this track's picture (after its insert) ${r.name} shows. A return only hears the tracks under it`}>
+                <div
+                  className={'prm' + (clipsFor(comp, { track: track.id, prop: 'send', to: r.id }).length ? ' automated' : '')} key={r.id}
+                  title={`How much of this track's picture (after its insert) ${r.name} shows. A return only hears the tracks under it. Right-click to automate it`}
+                  onContextMenu={(e) => { e.preventDefault(); store.setState({ menu: { x: e.clientX, y: e.clientY, target: { track: track.id, prop: 'send', to: r.id } } }); }}
+                >
                   <label htmlFor={`sendp-${track.id}-${r.id}`}>{r.name}</label>
                   <input
                     type="range" id={`sendp-${track.id}-${r.id}`} min={0} max={1} step={0.01} value={level}

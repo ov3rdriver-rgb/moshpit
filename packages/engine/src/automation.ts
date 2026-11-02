@@ -36,12 +36,21 @@ export interface Pattern {
   points: CurvePoint[];
 }
 
-/** What an automation clip drives: an effect param, a base-mix param, a track's opacity, or a generator's setting. */
+/** What an automation clip drives: an effect param, a base-mix param, a track's opacity or a send of it, or a generator's setting. */
 export type AutoTarget =
   | { effect: string; param: string }
   | { base: string; param: string }
   | { track: string; prop: 'opacity' }
+  /** A track's send to a return track (`to`), 0–1. */
+  | { track: string; prop: 'send'; to: string }
   | { media: string; param: string };
+
+/** A track target's own value: its opacity, or its send level to the return. */
+export function trackProp(comp: Comp, t: Extract<AutoTarget, { track: string }>): number | undefined {
+  const tr = comp.tracks.find((x) => x.id === t.track);
+  if (!tr) return undefined;
+  return t.prop === 'send' ? Math.max(0, Math.min(1, tr.sends?.[t.to] ?? 0)) : tr.opacity;
+}
 
 export const AUDIO_FEATURES = ['level', 'onsets', 'flux', 'sub', 'bass', 'low mid', 'mid', 'upper mid', 'presence', 'brilliance', 'air'] as const;
 export type AudioFeature = (typeof AUDIO_FEATURES)[number];
@@ -139,7 +148,13 @@ export function followFeature(s: FeatureSampler, d: AudioDrive, seconds: number)
  * list (generators are media items, not part of a comp).
  */
 export function targetDef(comp: Comp, t: AutoTarget, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): ParamDef | null {
-  if ('track' in t) return { kind: 'number', label: 'Opacity', min: 0, max: 1, step: 0.01, default: 1, animatable: true };
+  if ('track' in t) {
+    if (t.prop === 'send') {
+      const ret = comp.tracks.find((x) => x.id === t.to);
+      return ret?.return ? { kind: 'number', label: `Send to ${ret.name}`, min: 0, max: 1, step: 0.01, default: 0, animatable: true } : null;
+    }
+    return { kind: 'number', label: 'Opacity', min: 0, max: 1, step: 0.01, default: 1, animatable: true };
+  }
   if ('base' in t) return (BASE_PARAMS as Record<string, ParamDef>)[t.param] ?? null;
   if ('media' in t) {
     const g = media?.find((m) => m.id === t.media)?.generator;
@@ -170,11 +185,11 @@ export function normalize(def: ParamDef, value: unknown): number {
 }
 
 const targetKey = (t: AutoTarget) =>
-  'track' in t ? `track:${t.track}` : 'base' in t ? `base:${t.base}:${t.param}` : 'media' in t ? `gen:${t.media}:${t.param}` : `fx:${t.effect}:${t.param}`;
+  'track' in t ? (t.prop === 'send' ? `send:${t.track}:${t.to}` : `track:${t.track}`) : 'base' in t ? `base:${t.base}:${t.param}` : 'media' in t ? `gen:${t.media}:${t.param}` : `fx:${t.effect}:${t.param}`;
 
 /** A target's own value, before automation: what its slider is set to. */
 export function targetValue(comp: Comp, t: AutoTarget, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): unknown {
-  if ('track' in t) return comp.tracks.find((x) => x.id === t.track)?.opacity;
+  if ('track' in t) return trackProp(comp, t);
   if ('base' in t) return (compBases(comp).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
   if ('media' in t) {
     const g = media?.find((m) => m.id === t.media)?.generator, def = g && GENERATORS[g.type];
@@ -327,7 +342,8 @@ export function applyAutomation(
     };
     if ('track' in target) {
       const t = out.tracks.find((x) => x.id === target.track);
-      if (t) t.opacity = write(t.opacity) as number;
+      if (t && target.prop === 'send') (t.sends ??= {})[target.to] = write(t.sends?.[target.to] ?? 0) as number;
+      else if (t) t.opacity = write(t.opacity) as number;
     } else if ('base' in target) {
       for (const b of compBases(out)) if (b.id === target.base) (b.base as Record<string, unknown>)[target.param] = write((b.base as Record<string, unknown>)[target.param]);
     } else if ('effect' in target) {

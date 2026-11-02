@@ -419,6 +419,20 @@ try {
   await page.locator(`.mixer [data-strip="${frozenTrack}"] .sname`).click();
   await page.locator(`#sendp-${frozenTrack}-${retId}`).fill('1');
   assert.equal(await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).sends, frozenTrack).then((s) => s[retId]), 1);
+  // A send is automatable: right-click its slider in the mixer → a curve clip on a lane under the sending track, and the
+  // render reads the curve (flat at the slider's level, 1), not the slider.
+  const autoBefore = await state(page, (s) => s.project.comps[0].automation.length);
+  await page.locator(`#send-${frozenTrack}-${retId}`).click({ button: 'right' });
+  await page.click('.ctxmenu >> text=Automate with a curve');
+  const sendClip = await state(page, (s) => s.project.comps[0].automation.flatMap((t) => t.clips).find((c) => c.target.prop === 'send'));
+  assert.deepEqual(sendClip?.target, { track: frozenTrack, prop: 'send', to: retId });
+  await page.waitForSelector(`[data-autoclip="${sendClip.id}"], .autoclip.curve`);
+  await page.evaluate((id) => window.__moshpitRun('auto.setPoints', { clip: id, points: [{ t: 0, v: 0.25, shape: 'hold', tension: 0 }] }), sendClip.id);
+  await page.evaluate(() => window.__moshpitSet({ frame: 5 }));
+  assert.equal(await page.evaluate(([t, r]) => window.__moshpitLive(window.__moshpitState().project.comps[0], 5, { track: t, prop: 'send', to: r }), [frozenTrack, retId]), 0.25, 'the render reads the curve');
+  await menu(app, 'undo');
+  await menu(app, 'undo');
+  await page.waitForFunction((n) => window.__moshpitState().project.comps[0].automation.length === n, autoBefore);
   await page.locator('.trow.return button[title="Delete track"]').click();
   assert.equal(await state(page, (s) => s.project.comps[0].tracks.length), tracksBeforeReturn);
   assert.equal(await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).sends, frozenTrack), undefined, 'the send went with the return');

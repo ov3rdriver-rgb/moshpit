@@ -164,6 +164,19 @@ export async function freezeTrack(trackId: string) {
   );
 }
 
+/** Flatten a frozen track (right-click on its ❄): the rendered video becomes its one clip, for good. */
+export function flattenTrack(trackId: string) {
+  const track = currentComp(store.getState()).tracks.find((t) => t.id === trackId);
+  if (!track) return;
+  if (!track.frozen) return setStatus(`${track.name} isn't frozen. Freeze it first (❄), then right-click the ❄ to flatten it.`, 'err');
+  if (!window.confirm(`Flatten ${track.name}? Its rendered video becomes the track's only clip, and its clips, transitions and insert go for good (Ctrl+Z brings them back).`)) return;
+  const id = tryRun<string>('track.flatten', { track: trackId });
+  if (id) {
+    actions.selectClip(id);
+    setStatus(`Flattened ${track.name}: the rendered video is now its clip.`);
+  }
+}
+
 /**
  * Export a comp range to a file and wait for it (the command line uses this). `onFrame` hears progress.
  */

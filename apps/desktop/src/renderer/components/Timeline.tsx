@@ -3,7 +3,7 @@ import { compAnimators, sourcesOf, TRACK_BLENDS, TRANSITIONS, transitionInto, ty
 import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
-import { freezeTrack } from '../exporter';
+import { flattenTrack, freezeTrack } from '../exporter';
 import { BIN_MIME, sourceName } from '../names';
 import { automate, deleteAutoClip, targetTrack, trackTargets } from '../automate';
 import { addAudioTrack, AudioTracks, detectTempo } from './AudioTracks';
@@ -296,8 +296,9 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           {!group && (
             <button
               type="button" className={'tb frz' + (track.frozen ? ' on' : '')} aria-pressed={!!track.frozen} data-freeze={track.id}
-              title={track.frozen ? 'Frozen: a rendered video of this track plays instead of its clips, so it costs nothing while you work on the others. Click to unfreeze (an edit asks too)' : 'Freeze: render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live'}
+              title={track.frozen ? 'Frozen: a rendered video of this track plays instead of its clips, so it costs nothing while you work on the others. Click to unfreeze (an edit asks too). Right-click to flatten: the video becomes the track\'s one clip' : 'Freeze: render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live'}
               onClick={() => void freezeTrack(track.id)}
+              onContextMenu={(e) => { e.preventDefault(); flattenTrack(track.id); }}
             >
               ❄
             </button>

@@ -2,7 +2,7 @@
 // clip enable and colour. Locked tracks refuse every edit.
 import { CLIP_COLORS, MAX_TRANSITION, TRANSITION_DIRS, TRANSITION_TYPES, transitionDirected, type Clip, type ClipSource, type Track, type TransitionDir, type TransitionType } from '@moshpit/engine';
 import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
-import { locateClip, locateTrack, type Project } from './model';
+import { locateClip, locateTrack, newClip, type Project } from './model';
 import { linkedSounds, setTime } from './audio';
 import { rippleOthers } from './autoselect';
 
@@ -212,6 +212,26 @@ def({
       track.frozen = { media: m.id, from, to: (a.to as number) ?? from + Math.max(1, Math.round(m.video.duration * c.fps)) };
     } else delete track.frozen;
     if (old && old !== a.media) p.media = p.media.filter((m) => m.id !== old);
+  },
+});
+
+def({
+  name: 'track.flatten',
+  description: 'Flatten a frozen track: its rendered video becomes the track\'s one clip (a media clip over the frozen span) and its old clips, transitions and insert go, since the video has them baked in. The video stays in the bin as a resample. Returns the new clip\'s id.',
+  args: { track: str('Track id') },
+  apply(p, a) {
+    const { track } = locateTrack(p, a.track as string);
+    const fz = track.frozen;
+    if (!fz) throw new Error(`${track.name} isn't frozen: freeze it first (❄ on its header), then flatten.`);
+    const m = p.media.find((x) => x.id === fz.media);
+    if (!m?.video) throw new Error('The frozen video is missing.');
+    m.origin = 'resample';
+    m.name = `${track.name} (flattened)`;
+    const clip = newClip(fz.from, Math.max(1, fz.to - fz.from), [{ media: m.id }], 'media');
+    track.clips = [clip];
+    delete track.chain;
+    delete track.frozen;
+    return clip.id;
   },
 });
 

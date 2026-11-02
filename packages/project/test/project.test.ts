@@ -492,6 +492,26 @@ describe('automation', () => {
     expect(() => runCommand(p, 'track.freeze', { track, media: 'img' })).toThrow(/video/);
   });
 
+  it('track.flatten: the frozen video becomes the track\'s one clip; its clips, insert and their envelopes go', () => {
+    const { p: p0, fx, track: lane } = setup();
+    const track = main(p0).tracks[0].id;
+    expect(() => runCommand(p0, 'track.flatten', { track })).toThrow(/isn't frozen/);
+    const fz = { ...VID, id: 'fz', name: 'frozen', origin: 'freeze' as const };
+    let p = run(p0,
+      ['auto.addClip', { track: lane, start: 0, length: 10, target: { effect: fx.id, param: 'rx' }, kind: 'curve' }],
+      ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz', from: 10, to: 60 }]).p;
+    const r = run(p, ['track.flatten', { track }]);
+    p = r.p;
+    const t = main(p).tracks[0];
+    expect(t.frozen).toBeUndefined();
+    expect(t.chain).toBeUndefined();
+    expect(t.clips).toHaveLength(1);
+    expect(t.clips[0]).toMatchObject({ id: r.results[0], kind: 'media', start: 10, length: 50, sources: [{ media: 'fz' }] });
+    expect(p.media.find((m) => m.id === 'fz')).toMatchObject({ origin: 'resample', name: 'Track 1 (flattened)' });
+    expect(main(p).automation.flatMap((a) => a.clips)).toHaveLength(0);
+    expect(() => runCommand(p, 'clip.move', { clip: t.clips[0].id, start: 5 })).not.toThrow();
+  });
+
   it('clip envelopes: automation of a clip\'s own effect moves, splits, copies and goes with the clip; trims leave it', () => {
     const { p: p0, track, fx } = setup();
     const clipId = firstClip(p0).id;

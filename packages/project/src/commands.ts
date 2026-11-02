@@ -61,7 +61,7 @@ function validate(d: CommandDef, args: Record<string, unknown>) {
 }
 
 /** Commands a frozen track still takes: its mixer settings, its place in the stack, and freezing itself. */
-const FROZEN_OK = new Set(['track.set', 'track.move', 'track.remove', 'track.freeze']);
+const FROZEN_OK = new Set(['track.set', 'track.move', 'track.remove', 'track.freeze', 'track.flatten']);
 
 /**
  * The frozen picture track a command would edit (by its clip, clips, effect, track or automation target), if

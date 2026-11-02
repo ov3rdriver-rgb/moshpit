@@ -389,6 +389,17 @@ try {
   assert.equal(await page.locator(`.lane.frozen[data-track="${frozenTrack}"]`).count(), 1, 'the lane shows the frost');
   await page.evaluate((f) => window.__moshpitSet({ frame: f }), fz.from + 1);
   await rendered(page);
+  // Flatten (right-click the ❄, accept): the video becomes the track's one clip, a resample in the bin; undo refreezes.
+  const clipsBeforeFlat = await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).clips.length, frozenTrack);
+  page.once('dialog', (d) => d.accept());
+  await page.locator(`[data-freeze="${frozenTrack}"]`).click({ button: 'right' });
+  await page.waitForFunction((t) => !window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).frozen, frozenTrack);
+  const flat = await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).clips, frozenTrack);
+  assert.deepEqual(flat.map((k) => [k.kind, k.start, k.length, k.sources[0].media]), [['media', fz.from, fz.to - fz.from, fz.media]], 'the video is the one clip');
+  assert.equal(await page.evaluate((id) => window.__moshpitState().project.media.find((m) => m.id === id).origin, fz.media), 'resample');
+  await rendered(page);
+  await menu(app, 'undo');
+  await page.waitForFunction(([t, n]) => { const x = window.__moshpitState().project.comps[0].tracks.find((y) => y.id === t); return !!x.frozen && x.clips.length === n; }, [frozenTrack, clipsBeforeFlat]);
   // Declining the question leaves it frozen; accepting thaws it, drops the video and makes the edit.
   await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
   page.once('dialog', (d) => d.dismiss());

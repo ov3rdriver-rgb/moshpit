@@ -35,7 +35,7 @@ function madeFrom(candidate: Clip, from: Clip) {
 }
 
 const run = (p: Project, name: string, args: Record<string, unknown>) => COMMANDS[name].apply(p, args);
-const REMOVES = new Set(['clip.remove', 'clip.rippleDelete', 'track.remove']);
+const REMOVES = new Set(['clip.remove', 'clip.rippleDelete', 'track.remove', 'track.flatten']);
 const COPIES = new Set(['clip.duplicate', 'clip.paste']);
 
 /** Automation clips (with their track) in a comp whose target lives in `clip`. */

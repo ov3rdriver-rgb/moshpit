@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Freeze and flatten (2026-11-02)
+
+- Right-click the ❄ of a frozen track (header or mixer strip) to flatten it: the rendered video becomes the track's one media clip over the frozen span, and its clips, transitions and insert go, since the video has them baked in. The video stays in the bin as a resample, named after the track. Undo brings the frozen track back. `track.flatten` returns the clip's id; the clips' envelopes go with them.
+
 ## Automatable sends (2026-11-02)
 
 - A track's send to a return is an automation target of its own (`{track, prop: 'send', to}`): right-click the send slider in the Mixer or the Clip tab's Sends panel to automate it with a curve or from audio, map it to MIDI/OSC, or pick "Track › send to …" from a lane's "+ setting…". Its lane sits under the sending track; the render reads the curve where one plays, the slider elsewhere. The send stays 0–1 and the target disappears with the return.

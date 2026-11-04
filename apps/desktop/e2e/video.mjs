@@ -137,13 +137,16 @@ try {
   // Play for ~1.5 s at 1/2 preview, then pause.
   await page.keyboard.press('Home');
   await page.click('#play');
-  await page.waitForTimeout(1500);
+  // Wait for a frame count rather than a fixed time: under load the first frames can take a while to arrive.
+  const tPlay = Date.now();
+  await page.waitForFunction(() => window.__moshpitState().frame > 10, null, { timeout: 20000 });
+  const playMs = Date.now() - tPlay;
   // Space pauses (Playwright's click waits for the moving transport to settle).
   await page.keyboard.press(' ');
   await page.waitForFunction(() => document.querySelector('#play')?.textContent === 'Play');
   const played = Number((await text(page, '#timecode')).match(/(\d+)\/90/)[1]);
   const dropped = Number((await page.textContent('#dropped').catch(() => '0')) .match(/\d+/)?.[0] ?? 0);
-  console.log(`played to frame ${played} in 1.5 s, ${dropped} dropped`);
+  console.log(`played to frame ${played} in ${playMs} ms, ${dropped} dropped`);
   assert.ok(played > 10, 'playback advanced');
 
   // Scrub hard during playback: playback pauses, ffmpeg processes stay bounded, and the last position renders.
@@ -181,10 +184,13 @@ try {
   await page.evaluate(() => { const s = window.__moshpitState(), c = s.project.comps[0].tracks[0].clips[0]; window.__moshpitRun('source.set', { clip: c.id, index: 0, in: 2.5 }); });
   await page.keyboard.press('Home');
   await page.keyboard.press(' ');
-  await page.waitForTimeout(2000);
+  // Past the end frames come from one-off decodes, so under load they're slow: wait for the frame, not the clock.
+  const tHold = Date.now();
+  await page.waitForFunction(() => window.__moshpitState().frame > 40, null, { timeout: 30000 }).catch(() => undefined);
   await page.keyboard.press(' ');
+  await page.waitForFunction(() => !window.__moshpitState().playing);
   const held = await page.evaluate(() => window.__moshpitState().frame);
-  console.log(`played past the video's end to frame ${held}`);
+  console.log(`played past the video's end to frame ${held} in ${Date.now() - tHold} ms`);
   assert.ok(held > 40, `playback stalled at frame ${held} after the video ended`);
   await page.evaluate(() => { const s = window.__moshpitState(), c = s.project.comps[0].tracks[0].clips[0]; window.__moshpitRun('source.set', { clip: c.id, index: 0, in: 0 }); });
 

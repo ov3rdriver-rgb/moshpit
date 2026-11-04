@@ -5,8 +5,40 @@
 // one short per-pixel pass here. Everything is a pure function of the two pictures, the frame index and the seed.
 import { motionField } from './effects/motion';
 import { hashStr, mulberry32 } from './rng';
-import type { Frame } from './types';
+import type { Frame, Gpu } from './types';
 import { makeFrame, wrap } from './util';
+
+/** Dissolve and wipe in one shader: a per-pixel mix of the outgoing (src1) into the incoming (src) picture. */
+const MIX_FRAG = `
+uniform sampler2D src1;
+uniform float t, mode, dir, soft;
+void main() {
+  ivec2 p = px();
+  vec4 A = texelFetch(src1, p, 0), B = texelFetch(src, p, 0);
+  float w = t;
+  if (mode > 0.5) {
+    bool vertical = dir > 1.5;
+    float N = vertical ? size.y : size.x, n = vertical ? float(p.y) : float(p.x);
+    float m = (dir == 1.0 || dir == 3.0) ? N - 1.0 - n : n;
+    float edge = t * (N + soft) - soft;
+    w = clamp((edge + soft - m) / soft, 0.0, 1.0);
+  }
+  o = A + (B - A) * w;
+}`;
+const DIRS: TransitionDir[] = ['right', 'left', 'down', 'up'];
+
+/** A dissolve or wipe frame on the GPU (the same mix as the CPU path, to within rounding). */
+function gpuMix(gpu: Gpu, tr: Transition, a: Frame, b: Frame, t: number): Frame {
+  const W = b.width, H = b.height, dir = tr.dir ?? 'right', vertical = dir === 'down' || dir === 'up';
+  const soft = Math.max(1, (vertical ? H : W) * 0.1);
+  const ga = gpu.upload(a), gb = gpu.upload(b);
+  const out = gpu.run(gb, { id: 'transition-mix', frag: MIX_FRAG }, { t, mode: tr.type === 'wipe' ? 1 : 0, dir: Math.max(0, DIRS.indexOf(dir)), soft }, [], [ga]);
+  gpu.release(ga);
+  gpu.release(gb);
+  const img = gpu.download(out);
+  gpu.release(out);
+  return img;
+}
 
 export const TRANSITION_TYPES = ['dissolve', 'wipe', 'bleed', 'stutter', 'slitscan'] as const;
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
@@ -43,12 +75,14 @@ export const MAX_TRANSITION = 600;
  * One frame of a transition, `i` frames after the cut (0 ≤ i < length): `a` is the outgoing clip played on past
  * its end, `b` the incoming clip, `prev` the transition's own previous frame (the outgoing clip's last frame at
  * i = 0) and `bPrev` the incoming clip's previous frame (for motion; the same as `prev` at i = 0). Null pictures
- * are missing ones (a disabled clip, a history frame not decoded): the other picture shows.
+ * are missing ones (a disabled clip, a history frame not decoded): the other picture shows. With a `gpu`, dissolve
+ * and wipe run as one shader pass; the rest stay on the CPU.
  */
-export function renderTransition(tr: Transition, a: Frame | null, b: Frame | null, prev: Frame | null, bPrev: Frame | null, i: number, seed: number): Frame | null {
+export function renderTransition(tr: Transition, a: Frame | null, b: Frame | null, prev: Frame | null, bPrev: Frame | null, i: number, seed: number, gpu?: Gpu): Frame | null {
   if (!a || !b) return b ?? a;
   const W = b.width, H = b.height, L = Math.max(1, tr.length), t = Math.min(1, (i + 1) / L);
   if (a.width !== W || a.height !== H) return b;
+  if (gpu && (tr.type === 'dissolve' || tr.type === 'wipe')) return gpuMix(gpu, tr, a, b, t);
   const A = a.data, B = b.data, out = new Uint8ClampedArray(W * H * 4);
   switch (tr.type) {
     case 'dissolve': {

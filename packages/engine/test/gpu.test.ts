@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import { createWebglGpu } from '../host/webgl';
-import { gpuComposite, makeInstance, runChain, type Frame } from '../src';
+import { gpuComposite, makeInstance, renderTransition, runChain, type Frame, type Transition } from '../src';
 
 function img(W: number, H: number): Frame {
   const data = new Uint8ClampedArray(W * H * 4);
@@ -69,6 +69,21 @@ describe.skipIf(!gpu)('GPU track compositing matches the canvas', () => {
     test(`${blend} at ${opacity}`, () => {
       const g = gpuComposite(gpu!, back, layer, blend as never, opacity);
       expect(diff(canvasBlend(blend, opacity), g)).toBeLessThan(tol);
+    });
+});
+
+describe.skipIf(!gpu)('GPU transitions match the CPU', () => {
+  const a = img(256, 160);
+  const b: Frame = { width: 256, height: 160, data: new Uint8ClampedArray(256 * 160 * 4) };
+  for (let i = 0; i < b.data.length; i += 4) b.data.set([255 - ((i >> 2) & 255), (i * 13) & 255, (i >> 4) & 255, i % 5 === 0 ? 40 : 255], i);
+  const cases: [Transition, number][] = [
+    [{ type: 'dissolve', length: 10 }, 0], [{ type: 'dissolve', length: 10 }, 4], [{ type: 'dissolve', length: 10 }, 9],
+    [{ type: 'wipe', length: 12 }, 3], [{ type: 'wipe', length: 12, dir: 'left' }, 6], [{ type: 'wipe', length: 12, dir: 'down' }, 1], [{ type: 'wipe', length: 12, dir: 'up' }, 10],
+  ];
+  for (const [tr, i] of cases)
+    test(`${tr.type} ${tr.dir ?? ''} at ${i}/${tr.length}`, () => {
+      const cpu = renderTransition(tr, a, b, null, null, i, 1)!, g = renderTransition(tr, a, b, null, null, i, 1, gpu!)!;
+      expect(diff(cpu, g)).toBeLessThan(0.6);
     });
 });
 

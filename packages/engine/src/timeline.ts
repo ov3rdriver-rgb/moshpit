@@ -787,7 +787,7 @@ export async function renderComp(
         }
         bPrev = i === 0 ? prev : await clipImage(clip.id, f - 1, undefined, below);
       }
-      img = renderTransition(into.t, a, b, prev, bPrev, i, hashStr(`${c.seed}:${trackId}:${into.from.id}:${f}`));
+      img = renderTransition(into.t, a, b, prev, bPrev, i, hashStr(`${c.seed}:${trackId}:${into.from.id}:${f}`), raster.gpu);
       if (img && provider.cache && transitionMemory(into.t.type)) {
         provider.cache.set(tkey(f), { img }, img.data.length);
         provider.share?.(tkey(f), img, 'step');

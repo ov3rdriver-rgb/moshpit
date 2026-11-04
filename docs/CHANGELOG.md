@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Dissolve and wipe on the GPU (2026-11-04)
+
+- Dissolve and wipe render as one shader pass when the worker has a GPU (two uploads, a draw, a readback), the same per-pixel mix as the CPU path to within rounding; bleed, stutter and slit-scan stay on the CPU, where their block and line work lives. Engine tests compare the two paths for dissolve and every wipe direction.
+
 ## Insert stages are cached (2026-11-04)
 
 - A track insert's steps now go through the stage cache like a clip's chain, keyed on the clip picture they start from. Editing another track, a later step of the insert, or scrubbing back to a frame already rendered no longer re-runs the insert from its first step; a change to the clip under it, or to the insert's own steps, renders again as before. Returns (a sum of sends) and frames under a transition still run uncached. Engine test: the same frame again does not run the insert's effect, and an edit to it renders as cold.

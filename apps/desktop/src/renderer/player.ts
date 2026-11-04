@@ -31,6 +31,14 @@ let temporal = false;
 let depth = 0;
 /** Temporal comps: the next frame to request. Frames go out strictly in sequence, so the history never has a gap. */
 let nextReq = 0;
+/**
+ * The audio clock's last reading and when it last moved. An output device that has stalled (unplugged, or held
+ * exclusively by another app) leaves the context "running" with its time stuck, and the picture would stick with
+ * it: after STALL ms without movement the frame clock takes over, without sound.
+ */
+let audioLast = -1;
+let audioMoved = 0;
+const STALL = 400;
 /** Playback counters, for the debug hook. */
 /** Playback counters. renderMs is queue + render time per frame; workMs the workers' own render time. */
 export const stats = { requested: 0, rendered: 0, stale: 0, failed: 0, decodeMs: 0, renderMs: 0, workMs: 0, cacheHits: 0, cacheMisses: 0 };
@@ -98,7 +106,19 @@ function tick(now: number) {
   if (!s.playing) return;
   const { fps } = currentComp(s), r = playRange(s), back = speed < 0;
   // At normal speed with audio, the audio clock leads (picture follows sound); otherwise the frame clock does.
-  const at = speed === 1 ? audioTime() : null;
+  let at = speed === 1 ? audioTime() : null;
+  if (at !== null) {
+    if (at !== audioLast) {
+      audioLast = at;
+      audioMoved = now;
+    } else if (now - audioMoved > STALL) {
+      f0 = Math.max(r.in, Math.floor(at * fps));
+      t0 = now;
+      stopAudio();
+      at = null;
+      setStatus('The audio output stalled: playing on without sound (is another app holding the audio device?)', 'err');
+    }
+  }
   let target = at !== null ? Math.floor(at * fps) : f0 + Math.floor(((now - t0) * fps * speed) / 1000);
   if (back ? target < r.in : target >= r.out) {
     // Loop: restart the clock at the loop's start (or its end, playing backwards).
@@ -189,6 +209,8 @@ export function play(rate = 1) {
   temporal = depth > 0;
   f0 = rate < 0 ? (s.frame > r.in && s.frame < r.out ? s.frame : r.out - 1) : s.frame >= r.in && s.frame < r.out - 1 ? s.frame : r.in;
   t0 = performance.now();
+  audioLast = -1;
+  audioMoved = t0;
   shown = rate < 0 ? f0 + 1 : f0 - 1;
   due = f0;
   nextReq = f0;

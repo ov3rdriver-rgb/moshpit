@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Playback survives a stalled audio device (2026-11-04)
+
+- When the comp has sound, the picture follows the audio clock. An output device that has stalled (unplugged, or held exclusively by another app) leaves the Web Audio context "running" with its time stuck, and playback stuck on its first frame with it. The player now notices the audio clock not moving for 400 ms, hands over to the frame clock from where it stopped, and says so in the status bar; sound is off for that play. Found through the video e2e, which stuck on frame 1 on a machine in that state and passes again.
+
 ## Reseed every loop (2026-11-04)
 
 - A new seed mode, **every loop of the source**: an effect re-rolls its randomness on each pass of the clip's video or nested comp when the clip loops or ping-pongs (Clip tab → Time), so a looping clip gets a fresh take every time round. The first pass looks as *fixed* does; a held source or a still never repeats (nest a still as a comp to loop it); the clip's speed and in-point count. Resolved per frame like the musical modes (`sourcePass`; `applyAutomation` takes the media and comps for the source lengths), so playback and export agree. Engine unit test; the video e2e sets it from the Seed menu.

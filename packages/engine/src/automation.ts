@@ -36,14 +36,42 @@ export interface Pattern {
   points: CurvePoint[];
 }
 
-/** What an automation clip drives: an effect param, a base-mix param, a track's opacity or a send of it, or a generator's setting. */
+/** What an automation clip drives: an effect param, a base-mix param, a track's opacity or a send of it, a generator's setting, or a macro. */
 export type AutoTarget =
   | { effect: string; param: string }
   | { base: string; param: string }
   | { track: string; prop: 'opacity' }
   /** A track's send to a return track (`to`), 0–1. */
   | { track: string; prop: 'send'; to: string }
-  | { media: string; param: string };
+  | { media: string; param: string }
+  /** A comp macro (by id): one knob that turns several settings. */
+  | { macro: string };
+
+/** One setting a macro turns: as the macro goes 0 → 1, the setting goes `lo` → `hi` (0–1 of its own range). */
+export interface MacroMap {
+  target: AutoTarget;
+  lo: number;
+  hi: number;
+}
+
+/**
+ * A macro (Ableton's rack macros): a knob of the comp, 0–1, that turns every setting mapped to it at once, each
+ * over a range of its own. A macro is a target itself (curves, followers, MIDI), so one knob can be played. A
+ * setting with a curve clip of its own follows the curve, not the macro; followers add on top of either.
+ */
+export interface Macro {
+  id: string;
+  name: string;
+  value: number;
+  maps: MacroMap[];
+}
+
+/** The macro (and the mapping) a target is turned by, if any. */
+export function macroOf(comp: Comp, t: AutoTarget): { macro: Macro; map: MacroMap } | null {
+  const k = targetKey(t);
+  for (const macro of comp.macros ?? []) for (const map of macro.maps) if (targetKey(map.target) === k) return { macro, map };
+  return null;
+}
 
 /** A track target's own value: its opacity, or its send level to the return. */
 export function trackProp(comp: Comp, t: Extract<AutoTarget, { track: string }>): number | undefined {
@@ -148,6 +176,10 @@ export function followFeature(s: FeatureSampler, d: AudioDrive, seconds: number)
  * list (generators are media items, not part of a comp).
  */
 export function targetDef(comp: Comp, t: AutoTarget, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): ParamDef | null {
+  if ('macro' in t) {
+    const m = comp.macros?.find((x) => x.id === t.macro);
+    return m ? { kind: 'number', label: m.name, min: 0, max: 1, step: 0.01, default: 0, animatable: true } : null;
+  }
   if ('track' in t) {
     if (t.prop === 'send') {
       const ret = comp.tracks.find((x) => x.id === t.to);
@@ -185,10 +217,11 @@ export function normalize(def: ParamDef, value: unknown): number {
 }
 
 const targetKey = (t: AutoTarget) =>
-  'track' in t ? (t.prop === 'send' ? `send:${t.track}:${t.to}` : `track:${t.track}`) : 'base' in t ? `base:${t.base}:${t.param}` : 'media' in t ? `gen:${t.media}:${t.param}` : `fx:${t.effect}:${t.param}`;
+  'macro' in t ? `macro:${t.macro}` : 'track' in t ? (t.prop === 'send' ? `send:${t.track}:${t.to}` : `track:${t.track}`) : 'base' in t ? `base:${t.base}:${t.param}` : 'media' in t ? `gen:${t.media}:${t.param}` : `fx:${t.effect}:${t.param}`;
 
 /** A target's own value, before automation: what its slider is set to. */
 export function targetValue(comp: Comp, t: AutoTarget, media?: readonly Pick<MediaItem, 'id' | 'generator'>[]): unknown {
+  if ('macro' in t) return comp.macros?.find((x) => x.id === t.macro)?.value;
   if ('track' in t) return trackProp(comp, t);
   if ('base' in t) return (compBases(comp).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
   if ('media' in t) {
@@ -267,6 +300,12 @@ export function generatorAt(comp: Comp, frame: number, patterns: Record<string, 
     const v = lfoValue(l, time, `${comp.seed}:gen:${m.id}:${p}`);
     if (v !== null) sets.set(p, v);
   }
+  // Macros turn the settings mapped to them (the comp given is the one applyAutomation made, so its macros are at this frame's values).
+  for (const macro of comp.macros ?? [])
+    for (const map of macro.maps) {
+      if (!('media' in map.target) || map.target.media !== m.id || sets.has(map.target.param)) continue;
+      sets.set(map.target.param, map.lo + (map.hi - map.lo) * Math.max(0, Math.min(1, macro.value)));
+    }
   if (!sets.size && !adds.size) return m;
   const params = { ...g.params }, current = resolveParams(def.params, g.params) as Record<string, unknown>;
   for (const p of new Set([...sets.keys(), ...adds.keys()])) {
@@ -277,6 +316,22 @@ export function generatorAt(comp: Comp, frame: number, patterns: Record<string, 
   }
   const spec: GeneratorSpec = { ...g, params };
   return { ...m, generator: spec, hash: generatorHash(spec, m.width, m.height) };
+}
+
+/** Write a resolved value to a target in a comp (generator targets live on media items, not here). */
+function writeTarget(out: Comp, target: AutoTarget, value: unknown) {
+  if ('macro' in target) {
+    const m = out.macros?.find((x) => x.id === target.macro);
+    if (m) m.value = value as number;
+  } else if ('track' in target) {
+    const t = out.tracks.find((x) => x.id === target.track);
+    if (t && target.prop === 'send') (t.sends ??= {})[target.to] = value as number;
+    else if (t) t.opacity = value as number;
+  } else if ('base' in target) {
+    for (const b of compBases(out)) if (b.id === target.base) (b.base as Record<string, unknown>)[target.param] = value;
+  } else if ('effect' in target) {
+    for (const fx of compEffects(out)) if (fx.id === target.effect) fx.params[target.param] = value;
+  }
 }
 
 /** Seed index for the musical seed modes, from comp time. */
@@ -363,7 +418,8 @@ export function applyAutomation(
   const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset', 'everyLoop'].includes(f.seedMode.kind));
   const anySeed = musical(compEffects(comp));
   const anyTrigger = comp.triggers?.some((t) => t.on) ?? false;
-  if (!sets.size && !adds.size && !anySeed && !anyTrigger) return comp;
+  const anyMacro = comp.macros?.some((m) => m.maps.length) ?? false;
+  if (!sets.size && !adds.size && !anySeed && !anyTrigger && !anyMacro) return comp;
 
   const out: Comp = structuredClone(comp);
   const keys = new Set([...sets.keys(), ...adds.keys()]);
@@ -371,21 +427,22 @@ export function applyAutomation(
     const target = (sets.get(key) ?? adds.get(key))!.target;
     const def = targetDef(out, target);
     if (!def || !(def.kind === 'number' || def.kind === 'enum' || def.kind === 'bool')) continue;
-    const write = (cur: unknown) => {
-      const base = sets.has(key) ? sets.get(key)!.v : normalize(def, cur);
-      return denormalize(def, base + (adds.get(key)?.d ?? 0));
-    };
-    if ('track' in target) {
-      const t = out.tracks.find((x) => x.id === target.track);
-      if (t && target.prop === 'send') (t.sends ??= {})[target.to] = write(t.sends?.[target.to] ?? 0) as number;
-      else if (t) t.opacity = write(t.opacity) as number;
-    } else if ('base' in target) {
-      for (const b of compBases(out)) if (b.id === target.base) (b.base as Record<string, unknown>)[target.param] = write((b.base as Record<string, unknown>)[target.param]);
-    } else if ('effect' in target) {
-      for (const fx of compEffects(out))
-        if (fx.id === target.effect) fx.params[target.param] = write(fx.params[target.param]);
-    }
+    const cur = targetValue(out, target);
+    const base = sets.has(key) ? sets.get(key)!.v : normalize(def, cur);
+    writeTarget(out, target, denormalize(def, base + (adds.get(key)?.d ?? 0)));
     // Generator targets are resolved where the generator is drawn (generatorAt), not here.
+  }
+  // Macros turn the settings mapped to them (at this frame's macro values, curves on the macros included). A
+  // setting with a curve of its own keeps the curve; followers add on top of the macro's value.
+  for (const macro of out.macros ?? []) {
+    const v = Math.max(0, Math.min(1, macro.value));
+    for (const map of macro.maps) {
+      const key = targetKey(map.target);
+      if (sets.has(key) || 'macro' in map.target || 'media' in map.target) continue;
+      const def = targetDef(out, map.target);
+      if (!def || !(def.kind === 'number' || def.kind === 'enum' || def.kind === 'bool')) continue;
+      writeTarget(out, map.target, denormalize(def, map.lo + (map.hi - map.lo) * v + (adds.get(key)?.d ?? 0)));
+    }
   }
   if (anySeed) {
     for (const fx of compEffects(out)) {

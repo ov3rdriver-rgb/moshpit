@@ -47,6 +47,7 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - ✱ Right-click a slider → **Automate with a curve**. The curve appears as a lane under the track it drives (Ableton style); the bar above it has **+ setting…** for more. Click the purple clip on the timeline, then click inside it to add points and drag them around. Right-click a point to delete it; drag the small dots between points to bend the curve. Press **P** for the pencil and drag across the clip: it draws steps on the beat grid (16ths), Ableton style. **A** is the normal tool again. A slider's ∿ animator shows up as a wave in its own lane under the track, and an audio follower draws as a band around the curve it pushes, so you can see what's drawn and what's modulated.
 - Right-click a slider → **Automate from audio**, so the slider follows the kick or the bass.
 - In the **Comp** tab, open **Triggers** and make something happen on every beat or every hit.
+- ✱ Right-click a slider → **Map to a new macro**. Map a few more settings to it, then turn the one macro knob on the Comp tab: everything moves together (Ableton's rack macros). Right-click the knob to automate it or put it on a MIDI knob.
 - Export an MP4 with the soundtrack.
 
 **Live** (if you do live visuals)

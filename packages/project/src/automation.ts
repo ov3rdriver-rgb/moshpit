@@ -91,7 +91,7 @@ export function presetPoints(preset: Preset, length: number, current = 0.5, seed
   }
 }
 
-function checkTarget(p: Project, compId: string, t: AutoTarget) {
+export function checkTarget(p: Project, compId: string, t: AutoTarget) {
   const d = targetDef(comp(p, compId), t, p.media);
   if (!d) throw new Error('That automation target no longer exists in this comp.');
   if (!(d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool')) throw new Error(`${d.label} can't be automated.`);
@@ -101,6 +101,7 @@ function checkTarget(p: Project, compId: string, t: AutoTarget) {
 /** The target's current value, normalised (so a new curve starts where the slider is). */
 function currentValue(p: Project, compId: string, t: AutoTarget): number {
   const c = comp(p, compId), d = checkTarget(p, compId, t);
+  if ('macro' in t) return (c.macros ?? []).find((m) => m.id === t.macro)?.value ?? 0;
   if ('track' in t) return trackProp(c, t) ?? (t.prop === 'send' ? 0 : 1);
   if ('base' in t) {
     const k = compBases(c).find((x) => x.id === t.base);

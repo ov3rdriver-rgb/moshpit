@@ -1,5 +1,6 @@
 // The left rack: the selected clip (sources, base mix, chain) or the comp (settings, final chain).
 import { TriggersPanel } from './Triggers';
+import { MacrosPanel } from './Macros';
 import { ControlsPanel } from './Controls';
 import { PerformPanel } from './Perform';
 import { showNodes } from './Nodes';
@@ -783,6 +784,7 @@ export function Rack() {
           <CompPanel />
           <Chain title="Final chain" aux="runs on the composite" target={`final:${compId}`} />
           {finalGraph && <GraphExtras owner={`final:${compId}`} />}
+          <MacrosPanel />
           <TriggersPanel />
           <PerformPanel />
           <ControlsPanel />

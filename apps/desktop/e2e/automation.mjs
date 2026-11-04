@@ -219,6 +219,38 @@ try {
     await page.waitForFunction((t) => document.querySelectorAll(`.lanes[data-lanes="${t}"] .autoclip.curve polygon.band`).length === 0, track0);
   }
 
+  // Macros: right-click Grain → map it to a new macro; the Comp tab shows the macro with the mapping; moving the
+  // macro turns Grain (the render reads it); a range narrows it; unmapping from the param menu frees it.
+  {
+    await page.click('[role="tab"] >> text=Clip');
+    await grainRow.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await grainRow.click({ button: 'right' });
+    await page.click('.ctxmenu >> text=Map to a new macro');
+    await page.waitForSelector('.macro[data-macro]');
+    const macroId = await state(page, (s) => s.project.comps[0].macros[0].id);
+    assert.equal(await page.locator(`.macro[data-macro="${macroId}"] .macro-map`).count(), 1, 'the mapping is listed');
+    assert.match(await page.locator(`.macro[data-macro="${macroId}"] .mtarget`).textContent(), /Grain/);
+    const grainFx2 = await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((x) => x.type === 'noise').id);
+    const grainAt = () => page.evaluate((id) => window.__moshpitLive(window.__moshpitState().project.comps[0], 0, { effect: id, param: 'grain' }), grainFx2);
+    await page.locator(`.macro[data-macro="${macroId}"] .mval`).fill('1');
+    const hi = await grainAt();
+    await page.locator(`.macro[data-macro="${macroId}"] .mval`).fill('0');
+    const lo = await grainAt();
+    assert.ok(hi > lo, `the macro turns Grain (${lo} → ${hi})`);
+    await page.locator(`.macro[data-macro="${macroId}"] .macro-map input[aria-label="High end"]`).fill('50');
+    await page.locator(`.macro[data-macro="${macroId}"] .mval`).fill('1');
+    const mid = await grainAt();
+    assert.ok(mid < hi && mid > lo, `the range caps the macro's reach (${mid})`);
+    // The param shows it is turned by the macro; the menu now offers to unmap.
+    await page.click('[role="tab"] >> text=Clip');
+    await grainRow.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    assert.equal(await grainRow.locator('..').locator('.autobadge').count(), 1, 'the param wears the macro badge');
+    await grainRow.click({ button: 'right' });
+    await page.click('.ctxmenu >> text=Unmap from macro');
+    assert.equal(await state(page, (s) => s.project.comps[0].macros[0].maps.length), 0);
+    await run(page, 'macro.remove', { macro: macroId });
+  }
+
   // Musical seed mode: every beat.
   await noise.locator('select[id$="-seedmode"]').selectOption('everyBeat');
   assert.deepEqual(await state(page, (s) => s.project.comps[0].tracks[0].clips[0].chain.find((x) => x.type === 'noise').seedMode), { kind: 'everyBeat' });

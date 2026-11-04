@@ -22,7 +22,7 @@ const str = (description: string, optional = false): ArgSpec => ({ type: 'string
 const json = (description: string, shape: string, optional = false): ArgSpec => ({ type: 'json', description, shape, optional });
 const def = (d: CommandDef) => { COMMANDS[d.name] = d; };
 const SOURCE = '{kind:"cc"|"note", channel: 1-16, number: 0-127} | {kind:"osc", address:"/path"}';
-const TARGET = '{effect, param} | {base: clipId, param} | {track, prop:"opacity"} | {track, prop:"send", to: returnId} | {media: generatorId, param}';
+const TARGET = '{effect, param} | {base: clipId, param} | {track, prop:"opacity"} | {track, prop:"send", to: returnId} | {media: generatorId, param} | {macro: id}';
 
 /** A readable name for a source, e.g. "CC 74 · ch 1" or "OSC /moshpit/a". */
 export const sourceLabel = (s: ControlSource) =>
@@ -44,6 +44,7 @@ function checkTarget(p: Project, t: AutoTarget) {
   if ('effect' in t) locateEffect(p, t.effect);
   const c = p.comps.find((x) =>
     'media' in t ? true
+    : 'macro' in t ? (x.macros ?? []).some((m) => m.id === t.macro)
     : 'track' in t ? x.tracks.some((k) => k.id === t.track)
     : 'effect' in t ? compEffects(x).some((f) => f.id === t.effect)
     : x.tracks.some((k) => k.clips.some((cl) => cl.id === t.base || cl.graph?.nodes.some((n) => n.id === t.base))));

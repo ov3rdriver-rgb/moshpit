@@ -1,5 +1,5 @@
 // Timeline evaluation: which clips are live at a frame, what source frames they need, and the composite.
-import { applyAutomation, generatorAt, type AutoTrack, type FeatureSampler, type Pattern } from './automation';
+import { applyAutomation, generatorAt, type AutoTrack, type FeatureSampler, type Macro, type Pattern } from './automation';
 import { BASE_PARAMS, FIT_KEYS, type BaseParams } from './basemix';
 import type { Lfo } from './lfo';
 import { RESAMPLE_DEPTH, type Trigger } from './triggers';
@@ -227,6 +227,8 @@ export interface Comp {
   automation: AutoTrack[];
   /** Triggers: events that reseed, toggle, gate, switch recipes or resample. */
   triggers?: Trigger[];
+  /** Macros: knobs that turn several settings at once (automation.ts). Absent in older files. */
+  macros?: Macro[];
 }
 
 export interface Tempo {

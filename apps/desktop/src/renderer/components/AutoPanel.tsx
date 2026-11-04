@@ -1,8 +1,8 @@
 // Automation in the rack and menus: the param right-click menu, the selected automation clip's settings,
 // and the mod list (every automation routing in the comp).
-import { AUDIO_FEATURES, type AudioDrive, type AutoClip } from '@moshpit/engine';
-import { PRESETS, type Preset } from '@moshpit/project';
-import { useEffect, useState } from 'react';
+import { AUDIO_FEATURES, macroOf, type AudioDrive, type AutoClip } from '@moshpit/engine';
+import { MAX_MACROS, PRESETS, type Preset } from '@moshpit/project';
+import { Fragment, useEffect, useState } from 'react';
 import { Popup } from './Popup';
 import { automate, clipsFor, targetLabel } from '../automate';
 import { tryRun, setStatus } from '../controller';
@@ -15,6 +15,7 @@ export function ParamMenu() {
   const comp = useApp(currentComp);
   // Computed outside the selector: a selector must not return a fresh array on every read.
   const existing = menu ? clipsFor(comp, menu.target) : [];
+  const macros = comp.macros ?? [], mapped = menu ? macroOf(comp, menu.target) : null;
   useEffect(() => {
     if (!menu) return;
     const close = () => store.setState({ menu: null });
@@ -39,6 +40,22 @@ export function ParamMenu() {
         setStatus('Learning: move a MIDI knob, press a key or send an OSC message (Esc cancels)', 'busy');
       })}
       {item('Automate from audio', 'New automation clip that follows an audio track (level, bands or onsets)', () => automate(menu.target, 'audio'))}
+      {!('macro' in menu.target) && mapped &&
+        item(`Unmap from macro "${mapped.macro.name}"`, 'Take this setting off its macro (it stays where the macro left it)', () => tryRun('macro.unmap', { macro: mapped.macro.id, target: menu.target }))}
+      {!('macro' in menu.target) && !mapped &&
+        macros.map((m) => (
+          <Fragment key={m.id}>
+            {item(`Map to macro "${m.name}"`, 'Turn this setting with the macro (Comp tab → Macros) over its whole range; edit the range there', () => tryRun('macro.map', { macro: m.id, target: menu.target }))}
+          </Fragment>
+        ))}
+      {!('macro' in menu.target) && !mapped && macros.length < MAX_MACROS &&
+        item('Map to a new macro', 'A new macro on the Comp tab, with this setting mapped over its whole range', () => {
+          const key = `macro:${Date.now()}`;
+          const id = tryRun<string>('macro.add', { comp: comp.id }, key);
+          if (id) tryRun('macro.map', { macro: id, target: menu.target }, key);
+          actions.endGesture();
+          store.setState({ tab: 'comp' });
+        })}
       {existing.length > 0 &&
         item(`Select its automation (${existing.length})`, 'Select the automation clip driving this setting', () =>
           store.setState({ autoClipId: existing[0].clip.id, tab: 'clip', audioClipId: null }),

@@ -1,6 +1,6 @@
 // A freeze's dependency signature: everything the track's own render reads, hashed, so the app can tell a frozen
 // video that no longer matches its track (stale) from a fresh one, and offer to refreeze it.
-import { clipChains, sourcesOf, type Comp, type Track } from '@moshpit/engine';
+import { clipChains, sourcesOf, type AutoTarget, type Comp, type Track } from '@moshpit/engine';
 import { locateTrack, type Project } from './model';
 
 /** FNV-1a over a string, as 8 hex digits: cheap and stable across runs. */
@@ -60,18 +60,21 @@ export function freezeSignature(p: Project, trackId: string): string {
   collect(tracks);
   for (const x of comps) collect(x.tracks);
   const belowIds = new Set(below.map((t) => t.id));
+  const settingInScope = (t: AutoTarget): boolean =>
+    'effect' in t ? effects.has(t.effect) : 'base' in t ? bases.has(t.base) : 'media' in t ? mediaIds.has(t.media) : 'macro' in t ? false : belowIds.has(t.track);
+  // Macros that turn anything in scope count (with their values), and so does automation on them.
+  const macros = [c, ...comps].flatMap((x) => x.macros ?? []).map((m) => ({ ...m, maps: m.maps.filter((x) => settingInScope(x.target)) })).filter((m) => m.maps.length);
+  const macroIds = new Set(macros.map((m) => m.id));
+  const inScope = (t: AutoTarget): boolean => ('macro' in t ? macroIds.has(t.macro) : settingInScope(t));
   const automation = [c, ...comps].flatMap((x) => x.automation ?? []).map((tr) => ({
     mute: tr.mute,
-    clips: tr.clips.filter((k) => {
-      const t = k.target;
-      return 'effect' in t ? effects.has(t.effect) : 'base' in t ? bases.has(t.base) : 'media' in t ? mediaIds.has(t.media) : belowIds.has(t.track);
-    }),
+    clips: tr.clips.filter((k) => inScope(k.target)),
   })).filter((tr) => tr.clips.length);
   const patterns = Object.fromEntries([...new Set(automation.flatMap((tr) => tr.clips.map((k) => k.pattern)))].filter((id): id is string => !!id).map((id) => [id, p.patterns[id]]));
   const media = p.media.filter((m) => mediaIds.has(m.id)).map((m) => [m.id, m.hash, m.generator, m.width, m.height]);
   const body = {
     own, comp: { fps: c.fps, frames: c.frames, longSide: c.longSide, aspect: c.aspect, background: c.background, seed: c.seed },
-    tempo: p.tempo, automation, patterns, media, comps, below,
+    tempo: p.tempo, automation, patterns, media, comps, below, macros,
   };
   return fnv(JSON.stringify(body));
 }

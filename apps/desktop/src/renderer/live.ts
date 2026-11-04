@@ -26,7 +26,8 @@ function valueOf(e: ControlEvent) {
 
 /** Write a value (in the setting's own units) to a target, merging a burst of moves into one undo step. */
 function write(t: AutoTarget, value: unknown, key: string) {
-  if ('effect' in t) actions.run('param.set', { effect: t.effect, key: t.param, value }, key);
+  if ('macro' in t) actions.run('macro.set', { macro: t.macro, value: value as number }, key);
+  else if ('effect' in t) actions.run('param.set', { effect: t.effect, key: t.param, value }, key);
   else if ('base' in t) actions.run('base.set', { clip: t.base, key: t.param, value }, key);
   else if ('media' in t) actions.run('media.set', { media: t.media, generator: { params: { [t.param]: value } } }, key);
   else if (t.prop === 'send') actions.run('track.send', { track: t.track, to: t.to, level: value }, key);

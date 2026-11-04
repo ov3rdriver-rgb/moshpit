@@ -860,6 +860,17 @@ body {
 .lfo-row .btn{flex:none}
 
 /* Triggers */
+/* Macros (Comp tab): a knob row per macro, its mapped settings under it. */
+.macro{border:1px solid var(--line);border-radius:4px;padding:6px;margin:0 8px 6px;display:grid;gap:3px}
+.macro-row{display:flex;gap:6px;align-items:center}
+.macro-row .mname{width:84px;flex:none}
+.macro-row .mval{flex:1;accent-color:#b28cff}
+.macro-row output{font-family:var(--mono);font-size:10px;min-width:32px;text-align:right}
+.macro-map{display:flex;gap:4px;align-items:center;font-size:10px;padding-left:4px;color:var(--muted)}
+.macro-map .mtarget{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.macro-map input[type=number]{width:40px;font-size:10px;padding:0 2px}
+.macro-map .arrow{color:var(--muted)}
+.hint.small{font-size:10px;margin:0 4px}
 .trig{border:1px solid var(--line);border-radius:4px;padding:6px;margin-bottom:6px;display:grid;gap:4px}
 .trig.off{opacity:.55}
 .trig-row{display:flex;gap:4px;align-items:center}

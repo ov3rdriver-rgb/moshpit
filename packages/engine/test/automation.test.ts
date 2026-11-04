@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  animatorValue, applyAutomation, BASE_PARAMS, compAnimators, defaultLfo, drawGenerator, followFeature, generatorAt, lfoValue, makeSampler, targetDef, targetValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams, sourcePass,
+  animatorValue, applyAutomation, BASE_PARAMS, compAnimators, defaultLfo, drawGenerator, EFFECTS, followFeature, generatorAt, lfoValue, macroOf, makeSampler, targetDef, targetValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams, sourcePass,
   type AutoClip, type Comp, type FeatureSampler, type Frame, type Lfo, type MediaItem, type Pattern, type Timeline,
 } from '../src';
 
@@ -52,6 +52,32 @@ describe('curves', () => {
     expect([0, 3, 6, 9].map((f) => r(f).tracks[0].clips[0].chain[0].params.key)).toEqual(['brightness', 'hue', 'red', 'blue']);
     expect([r(4), r(6)].map((x) => x.tracks[0].clips[0].chain[0].params.rev)).toEqual([false, true]);
     expect(r(5).tracks[0].opacity).toBeCloseTo(0.5);
+  });
+
+  test('a macro turns the settings mapped to it over their ranges; a curve on the setting wins, a curve on the macro drives it, followers add', () => {
+    const fx = makeInstance('rgb', { rx: 0, ry: 0 }), def = EFFECTS.rgb.params as Record<string, { min: number; max: number }>;
+    const c = comp([fx]);
+    c.macros = [{ id: 'm1', name: 'Glitch', value: 0.5, maps: [{ target: { effect: fx.id, param: 'rx' }, lo: 0, hi: 1 }, { target: { effect: fx.id, param: 'ry' }, lo: 0.5, hi: 0.75 }] }];
+    expect(targetDef(c, { macro: 'm1' })).toMatchObject({ label: 'Glitch', min: 0, max: 1 });
+    expect(targetValue(c, { macro: 'm1' })).toBe(0.5);
+    expect(macroOf(c, { effect: fx.id, param: 'rx' })?.macro.id).toBe('m1');
+    expect(macroOf(c, { effect: fx.id, param: 'bx' })).toBeNull();
+    const at = (x: Comp, f = 0) => applyAutomation(x, f, { p: ramp }, tempo).tracks[0].clips[0].chain[0].params as Record<string, number>;
+    // At 0.5: rx halfway across its range; ry at 0.5 + 0.25 × 0.5 of its range.
+    const span = (k: string) => def[k].max - def[k].min;
+    expect(at(c).rx).toBeCloseTo(def.rx.min + 0.5 * span('rx'), 0);
+    expect(at(c).ry).toBeCloseTo(def.ry.min + 0.625 * span('ry'), 0);
+    // A curve on the macro drives it: the ramp is 0 at frame 0 and 0.5 at frame 5.
+    const driven = { ...c, automation: [{ id: 'a', name: 'a', mute: false, clips: [{ id: 'mc', start: 0, length: 40, target: { macro: 'm1' }, kind: 'curve' as const, pattern: 'p' }] }] };
+    expect(applyAutomation(driven, 5, { p: ramp }, tempo).macros![0].value).toBeCloseTo(0.5);
+    expect(at(driven, 0).rx).toBeCloseTo(def.rx.min, 0);
+    expect(at(driven, 5).rx).toBeCloseTo(def.rx.min + 0.5 * span('rx'), 0);
+    // A curve on the setting itself wins over the macro.
+    const own = { ...c, automation: [{ id: 'a', name: 'a', mute: false, clips: [{ id: 'oc', start: 0, length: 40, target: { effect: fx.id, param: 'rx' }, kind: 'curve' as const, pattern: 'p' }] }] };
+    expect(at(own, 0).rx).toBeCloseTo(def.rx.min, 0);
+    // Nothing mapped and nothing else live: the same comp comes back.
+    const empty = { ...c, macros: [{ id: 'm1', name: 'Glitch', value: 0.5, maps: [] }] };
+    expect(applyAutomation(empty, 0, {}, tempo)).toBe(empty);
   });
 
   test('a send to a return is a target of its own: it reads the send level and writes it back', () => {

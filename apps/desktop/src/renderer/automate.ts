@@ -9,6 +9,7 @@ import { actions, currentComp, store } from './store';
 
 /** A human name for what an automation clip drives, e.g. "RGB split › Red X" or "Track 2 › opacity". */
 export function targetLabel(p: Project, comp: Comp, t: AutoTarget): string {
+  if ('macro' in t) return `Macro › ${comp.macros?.find((m) => m.id === t.macro)?.name ?? 'missing macro'}`;
   if ('track' in t) {
     const name = comp.tracks.find((x) => x.id === t.track)?.name ?? 'missing track';
     return t.prop === 'send' ? `${name} › send to ${comp.tracks.find((x) => x.id === t.to)?.name ?? 'a missing return'}` : `${name} › opacity`;
@@ -24,6 +25,7 @@ export const sameTarget = (a: AutoTarget, b: AutoTarget) => JSON.stringify(a) ==
 
 /** The picture track a target belongs to (its opacity, its insert's effects, or its clips' effects and mixes), or null. */
 export function targetTrack(comp: Comp, t: AutoTarget): string | null {
+  if ('macro' in t) return null;
   if ('track' in t) return comp.tracks.some((x) => x.id === t.track) ? t.track : null;
   for (const tr of comp.tracks) {
     if ('effect' in t && (tr.chain ?? []).some((f) => f.id === t.effect)) return tr.id;
@@ -167,6 +169,7 @@ export function liveValue(p: Project, comp: Comp, frame: number, t: AutoTarget):
     const g = m && generatorAt(c, frame, p.patterns, p.tempo, m, sampler).generator;
     return g ? (resolveParams(GENERATORS[g.type]?.params ?? {}, g.params) as Record<string, unknown>)[t.param] : undefined;
   }
+  if ('macro' in t) return c.macros?.find((m) => m.id === t.macro)?.value;
   if ('track' in t) return trackProp(c, t);
   if ('base' in t) return (compBases(c).find((b) => b.id === t.base)?.base as Record<string, unknown> | undefined)?.[t.param];
   return compEffects(c).find((f) => f.id === t.effect)?.params[t.param];

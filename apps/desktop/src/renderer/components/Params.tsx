@@ -1,5 +1,5 @@
 // Param panels generated from engine schemas: one control per param kind, nothing hand-built.
-import { compBases, compEffects, paramHelp, type AutoTarget, type ParamDef, type ParamSchema } from '@moshpit/engine';
+import { compBases, compEffects, macroOf, paramHelp, type AutoTarget, type ParamDef, type ParamSchema } from '@moshpit/engine';
 import { setDrafting, setStatus, tryRun } from '../controller';
 import { sourceName } from '../names';
 import { clipsFor, liveValue } from '../automate';
@@ -163,7 +163,8 @@ function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; va
     return compEffects(comp).find((f) => f.id === target.effect)?.anim?.[k];
   });
   const [open, setOpen] = useState(false);
-  const automated = curves || !!lfo;
+  const macro = useApp((s) => (auto ? macroOf(currentComp(s), auto)?.macro.name ?? null : null));
+  const automated = curves || !!lfo || !!macro;
   const live = useApp((s) => (automated && auto ? liveValue(s.project, currentComp(s), s.frame, auto) : undefined));
   const canAnimate = !!auto && automatable(def) && def.animatable;
   const fmt = (v: unknown) => (typeof v === 'number' ? (def.kind === 'number' && def.step < 1 ? v.toFixed(2) : String(v)) : String(v));
@@ -191,8 +192,8 @@ function ParamControl(props: { target: ParamTarget; k: string; def: ParamDef; va
       )}
       {lfo && open && <LfoPanel target={target} param={k} lfo={lfo} />}
       {automated && (
-        <span className="autobadge" title="Automated: this is its value at the playhead (right-click for automation)">
-          ◆ {fmt(live)}
+        <span className="autobadge" title={macro && !curves ? `Turned by the macro "${macro}" (Comp tab): this is its value now (right-click to unmap)` : 'Automated: this is its value at the playhead (right-click for automation)'}>
+          {macro && !curves ? '◉' : '◆'} {fmt(live)}
         </span>
       )}
     </div>

@@ -766,6 +766,36 @@ describe('auto-select (Resolve)', () => {
   });
 });
 
+describe('macros', () => {
+  it('add, map (one macro per setting, range kept when remapped), set, unmap, remove; a gone setting drops off', () => {
+    let p = newProject([IMG]);
+    const fx = firstClip(p).chain.find((f) => f.type === 'rgb')!, clip = firstClip(p).id;
+    const r = run(p, ['macro.add', { comp: p.mainComp, name: 'Glitch' }], ['macro.add', { comp: p.mainComp }]);
+    p = r.p;
+    const [m1, m2] = r.results as string[];
+    expect(main(p).macros!.map((m) => [m.name, m.value])).toEqual([['Glitch', 0], ['Macro 2', 0]]);
+    expect(run(p, ['macro.map', { macro: m1, target: { effect: fx.id, param: 'rx' } }]).results[0]).toBe('Red X');
+    p = run(p, ['macro.map', { macro: m1, target: { effect: fx.id, param: 'rx' }, lo: 0.2, hi: 0.8 }], ['macro.map', { macro: m1, target: { base: clip, param: 'scale' } }]).p;
+    expect(main(p).macros![0].maps).toEqual([{ target: { effect: fx.id, param: 'rx' }, lo: 0.2, hi: 0.8 }, { target: { base: clip, param: 'scale' }, lo: 0, hi: 1 }]);
+    // Mapping the setting to the other macro moves it, keeping its range unless given.
+    p = run(p, ['macro.map', { macro: m2, target: { effect: fx.id, param: 'rx' } }]).p;
+    expect(main(p).macros![0].maps.map((x) => x.target)).toEqual([{ base: clip, param: 'scale' }]);
+    expect(main(p).macros![1].maps).toEqual([{ target: { effect: fx.id, param: 'rx' }, lo: 0.2, hi: 0.8 }]);
+    expect(() => runCommand(p, 'macro.map', { macro: m1, target: { macro: m2 } })).toThrow(/can't turn another macro/);
+    expect(() => runCommand(p, 'macro.map', { macro: m1, target: { effect: 'nope', param: 'rx' } })).toThrow();
+    expect(() => runCommand(p, 'macro.unmap', { macro: m1, target: { effect: fx.id, param: 'rx' } })).toThrow(/isn't mapped/);
+    p = run(p, ['macro.set', { macro: m2, value: 0.5, name: 'Split' }]).p;
+    expect(main(p).macros![1]).toMatchObject({ name: 'Split', value: 0.5 });
+    // Removing the effect drops its mapping; removing a macro leaves the settings where they are.
+    p = run(p, ['effect.remove', { effect: fx.id }]).p;
+    expect(main(p).macros![1].maps).toEqual([]);
+    p = run(p, ['macro.remove', { macro: m2 }], ['macro.remove', { macro: m1 }]).p;
+    expect(main(p).macros).toBeUndefined();
+    const full = [...Array(8)].reduce((q: Project) => run(q, ['macro.add', { comp: q.mainComp }]).p, p);
+    expect(() => runCommand(full, 'macro.add', { comp: p.mainComp })).toThrow(/at most 8/);
+  });
+});
+
 describe('timing', () => {
   const tempo = { bpm: 120, offset: 0.5, beatsPerBar: 4 };
   it('beat grid and labels', () => {

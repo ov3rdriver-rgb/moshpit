@@ -17,6 +17,7 @@ const SECTIONS: [string, string[]][] = [
     'Put songs or stems on audio tracks (+ Audio). Detect finds the tempo; snapping follows beats and bars.',
     'Right-click a slider → Automate: draw a curve, or follow an audio track (level, bands, onsets). The lanes under a track show what modulates it too: a follower as a band around the curve, an LFO as its own wave.',
     'Triggers (Comp tab) fire on beats, bars, onsets or markers: reseed, toggle, gate, switch recipes or takes, resample.',
+    'Macros (Comp tab): right-click a slider → Map to a macro, and one knob turns every setting mapped to it; the knob automates and takes MIDI like a slider.',
     'The ❄ on a track header freezes it: a rendered video plays instead of its clips while you work on the others.',
   ]],
   ['Go deeper', [

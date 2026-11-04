@@ -325,6 +325,12 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Macros (2026-11-04)
+
+- A comp has up to eight **macros** (Ableton's rack macros): knobs on the Comp tab that turn several settings at once, each over a range of its own. Right-click any slider → "Map to macro …" or "Map to a new macro"; the Macros panel lists each macro's settings with their lo → hi range (% of the setting's range) and lets you rename, turn and remove it. A setting maps to one macro at a time, mapping it again moves it, and a setting that goes (an effect removed) drops off.
+- A macro is a target like any slider: right-click its knob to automate it with a curve, follow audio, or learn MIDI/OSC. The engine resolves macros per frame after the curves: a setting with a curve of its own keeps the curve, followers add on top of a macro's value, and generator settings follow too. A mapped setting wears a ◉ badge with its live value, and macros count in a freeze's signature.
+- New commands `macro.add`, `macro.remove`, `macro.set`, `macro.map`, `macro.unmap`; `{macro: id}` as an automation and control target. Engine and project unit tests; the automation e2e maps Grain to a new macro, turns it, narrows the range and unmaps.
+
 ## Returns hear the tracks above them (2026-11-04)
 
 - A return track now hears every track that sends to it, above or below it in the stack, as a bus would: a sender above it renders first and the composite reuses that picture. Two things it still can't hear: a track above it whose clip mixes from the tracks below (its picture would have to contain the return's own), and another return above it (two returns feeding each other would never finish). Those sends are ignored. The send lists in the Mixer, the Sends panel and the lanes' "+ setting…" now offer every return. Engine test: a return under its sender shows it, a mixing-from-below sender above is ignored.

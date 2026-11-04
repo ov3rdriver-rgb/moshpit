@@ -354,7 +354,7 @@ export function AutoRow({ track, head, rowsRef, lane, clips }: { track: AutoTrac
 
 /** Modulation rows start low: a band and a wave need less room than points to drag. */
 const MOD_H = 40;
-const modId = (t: AutoTarget) => 'mod:' + ('effect' in t ? `${t.effect}:${t.param}` : 'base' in t ? `${t.base}:${t.param}` : 'media' in t ? `${t.media}:${t.param}` : t.track);
+const modId = (t: AutoTarget) => 'mod:' + ('effect' in t ? `${t.effect}:${t.param}` : 'base' in t ? `${t.base}:${t.param}` : 'media' in t ? `${t.media}:${t.param}` : 'macro' in t ? t.macro : t.track);
 
 /**
  * An LFO animator as a lane under its track (Ableton 12's modulation display): the sweep it covers as a band,

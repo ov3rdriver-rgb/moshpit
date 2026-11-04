@@ -532,7 +532,7 @@ export async function renderComp(
   const memo = opts.memo ?? new Map<string, Promise<Frame | null>>();
   const notes: Record<string, string> = {};
   // Automation first: the comp as its automation clips and musical seed modes make it at a frame.
-  const at = (f: number) => applyAutomation(found, f, t.patterns ?? {}, t.tempo, provider.features, t.markers);
+  const at = (f: number) => applyAutomation(found, f, t.patterns ?? {}, t.tempo, provider.features, t.markers, t);
   const comp = at(frame);
   const [W, H] = compSize(t, comp, longSide ?? comp.longSide);
   // What earlier frames depend on (the comp as authored, its automation, tempo, markers and audio), for keys

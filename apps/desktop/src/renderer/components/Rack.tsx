@@ -413,13 +413,13 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
       <div className="colorpick">
         <select
           id={`${id}-seedmode`}
-          title="Fixed holds one random look; the others re-roll it over time: every frame, every N frames, on every beat or bar of the tempo, or on every onset (hit) of an audio track"
+          title="Fixed holds one random look; the others re-roll it over time: every frame, every N frames, on every beat or bar of the tempo, on every onset (hit) of an audio track, or on every pass of the clip's source when it loops or ping-pongs (Clip tab → Time; a still never repeats: nest it as a comp to loop it)"
           value={mode.kind}
           onChange={(e) => {
             const k = e.target.value;
             set(
               k === 'everyN' ? { kind: 'everyN', n }
-              : k === 'everyFrame' || k === 'everyBeat' || k === 'everyBar' ? { kind: k }
+              : k === 'everyFrame' || k === 'everyBeat' || k === 'everyBar' || k === 'everyLoop' ? { kind: k }
               : k === 'onset' ? { kind: 'onset' }
               : { kind: 'fixed' },
             );
@@ -432,6 +432,7 @@ function SeedModeControl({ id, mode }: { id: string; mode: SeedMode }) {
           <option value="everyBeat">every beat</option>
           <option value="everyBar">every bar</option>
           <option value="onset">on onset (audio hits)</option>
+          <option value="everyLoop">every loop of the source</option>
         </select>
         {mode.kind === 'everyN' && (
           <input

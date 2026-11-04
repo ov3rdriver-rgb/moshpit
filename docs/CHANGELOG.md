@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Reseed every loop (2026-11-04)
+
+- A new seed mode, **every loop of the source**: an effect re-rolls its randomness on each pass of the clip's video or nested comp when the clip loops or ping-pongs (Clip tab → Time), so a looping clip gets a fresh take every time round. The first pass looks as *fixed* does; a held source or a still never repeats (nest a still as a comp to loop it); the clip's speed and in-point count. Resolved per frame like the musical modes (`sourcePass`; `applyAutomation` takes the media and comps for the source lengths), so playback and export agree. Engine unit test; the video e2e sets it from the Seed menu.
+
 ## Take strip on the clip (2026-11-04)
 
 - The selected clip shows its takes as a strip of chips along its bottom edge (Resolve's take selector): `c` is the comp seed, 1…n the takes, the one in use lit. Click a chip to switch, right-click to forget it; Shift+R still steps. Unselected clips keep the small `n/m` badge, as does a clip too narrow for the strip.

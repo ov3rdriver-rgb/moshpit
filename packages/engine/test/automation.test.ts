@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  animatorValue, applyAutomation, BASE_PARAMS, compAnimators, defaultLfo, drawGenerator, followFeature, generatorAt, lfoValue, makeSampler, targetDef, targetValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams,
+  animatorValue, applyAutomation, BASE_PARAMS, compAnimators, defaultLfo, drawGenerator, followFeature, generatorAt, lfoValue, makeSampler, targetDef, targetValue, triggerHits, type Marker, type Trigger, makeInstance, patternValue, renderComp, resolveParams, sourcePass,
   type AutoClip, type Comp, type FeatureSampler, type Frame, type Lfo, type MediaItem, type Pattern, type Timeline,
 } from '../src';
 
@@ -107,6 +107,37 @@ describe('audio-driven automation and musical seeds', () => {
     expect(idx(4)).toEqual([1, 1, 2]);
     expect(idx(5)).toEqual([2, 1, 3]);
     expect(idx(20)).toEqual([5, 2, 6]);
+  });
+
+  test('the per-loop seed mode counts the passes of a looping or ping-ponging source; holds and stills stay on pass 0', () => {
+    const fx = { ...makeInstance('noise'), seedMode: { kind: 'everyLoop' as const } };
+    const c = comp([fx]);
+    const clip = c.tracks[0].clips[0];
+    clip.start = 4;
+    // A 1 s video at 10 fps: 10 frames from in 0; from in 0.3 s, 7 frames.
+    const lib = { media: [{ id: 'm', name: 'm', hash: 'm', width: 64, height: 64, origin: 'file' as const, video: { fps: 10, duration: 1, frames: 10, hasAudio: false } }], comps: [c] };
+    const idx = (f: number, x = c) => (applyAutomation(x, f, {}, tempo, undefined, [], lib).tracks[0].clips[0].chain[0].seedMode as { i: number }).i;
+    expect([4, 13, 14, 23, 24].map((f) => idx(f))).toEqual([0, 0, 0, 0, 0]); // hold: one pass
+    clip.end = 'loop';
+    expect([4, 13, 14, 23, 24, 34].map((f) => idx(f))).toEqual([0, 0, 1, 1, 2, 3]);
+    clip.speed = 2;
+    expect([4, 8, 9, 14].map((f) => idx(f))).toEqual([0, 0, 1, 2]);
+    delete clip.speed;
+    clip.end = 'ping-pong';
+    expect([4, 21, 22, 40].map((f) => idx(f))).toEqual([0, 0, 1, 2]); // period 2n-2 = 18
+    clip.end = 'loop';
+    clip.sources = [{ media: 'm', in: 0.3 }];
+    expect([4, 10, 11].map((f) => idx(f))).toEqual([0, 0, 1]);
+    expect(sourcePass(c, clip, 25, lib)).toBe(3);
+    // A still source never repeats; a nested comp loops by its length (from its in-point).
+    clip.sources = [{ media: 's' }];
+    expect(idx(40)).toBe(0);
+    clip.sources = [{ comp: 'c2', in: 2 }];
+    expect(sourcePass(c, clip, 4 + 5, { comps: [{ ...c, id: 'c2', frames: 6 }] })).toBe(1);
+    // Off a clip (an insert) there is no loop: pass 0.
+    const insert = { ...makeInstance('rgb'), seedMode: { kind: 'everyLoop' as const } };
+    c.tracks[0].chain = [insert];
+    expect((applyAutomation(c, 30, {}, tempo, undefined, [], lib).tracks[0].chain![0].seedMode as { i: number }).i).toBe(0);
   });
 
   test('renderComp applies automation: the picture changes along a curve', async () => {

@@ -61,7 +61,7 @@ Port each effect from `prototype/moshpit.html` with its params and behaviour int
 - Snapping to frames, beats and bars (tempo map, set manually or detected from an audio track) and to markers.
 - One audio track per comp, used for playback and as a modulation source.
 - Playback at proxy resolution (1/1, 1/2, 1/4), loop region, and frame-accurate scrubbing.
-- **Seed modes** per effect instance: *fixed*, *every frame*, *every N frames*, *every beat or bar*, *on trigger* (onset, MIDI note, OSC). This is how a glitch "holds" and then "jumps", the most important feel control for music visuals.
+- **Seed modes** per effect instance: *fixed*, *every frame*, *every N frames*, *every beat or bar*, *on trigger* (onset, MIDI note, OSC), *every loop* (a fresh look on each pass of the clip's looping or ping-ponging source). This is how a glitch "holds" and then "jumps", the most important feel control for music visuals.
 
 ## 5. Automation and modulation
 

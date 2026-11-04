@@ -14,6 +14,12 @@ export type SeedMode =
   | { kind: 'everyBeat' }
   | { kind: 'everyBar' }
   | { kind: 'onset'; track?: string }
+  /**
+   * Re-roll on every pass of the clip's source: each loop or ping-pong of its video or nested comp (the clip's
+   * end behaviour) gets a fresh look, the first pass looking as fixed does. A still never repeats (nest it as a
+   * comp to loop it). Resolved to an index per frame, like the musical modes.
+   */
+  | { kind: 'everyLoop' }
   /** A concrete seed index: what the musical modes resolve to for one frame (see applyAutomation). */
   | { kind: 'index'; i: number };
 

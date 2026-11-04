@@ -852,14 +852,14 @@ def({
   description: 'Turn an effect on or off, or set its seed mode.',
   args: {
     effect: str('Effect instance id'), on: bool('Enabled', true),
-    seedMode: json('Seed mode', '{kind:"fixed"} | {kind:"everyFrame"} | {kind:"everyN", n} | {kind:"everyBeat"} | {kind:"everyBar"} | {kind:"onset", track?}', true),
+    seedMode: json('Seed mode', '{kind:"fixed"} | {kind:"everyFrame"} | {kind:"everyN", n} | {kind:"everyBeat"} | {kind:"everyBar"} | {kind:"onset", track?} | {kind:"everyLoop"} (a fresh look on every pass of the clip\'s looping or ping-ponging source)', true),
   },
   apply(p, a) {
     const { fx } = locateEffect(p, a.effect as string);
     if (a.on !== undefined) fx.on = a.on as boolean;
     if (a.seedMode !== undefined) {
       const m = a.seedMode as SeedMode;
-      if (!['fixed', 'everyFrame', 'everyN', 'everyBeat', 'everyBar', 'onset'].includes(m?.kind)) throw new Error('effect.set: bad seed mode.');
+      if (!['fixed', 'everyFrame', 'everyN', 'everyBeat', 'everyBar', 'onset', 'everyLoop'].includes(m?.kind)) throw new Error('effect.set: bad seed mode.');
       fx.seedMode =
         m.kind === 'everyN' ? { kind: 'everyN', n: Math.max(1, Math.round(m.n)) }
         : m.kind === 'onset' ? (m.track ? { kind: 'onset', track: m.track } : { kind: 'onset' })

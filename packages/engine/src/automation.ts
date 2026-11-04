@@ -9,7 +9,7 @@ import { generatorHash, GENERATORS } from './generators';
 import { lfoValue, type Lfo, type LfoTime } from './lfo';
 import { resolveParams } from './params';
 import { EFFECTS } from './registry';
-import type { Comp, GeneratorSpec, Marker, MediaItem, Tempo } from './timeline';
+import type { Clip, Comp, GeneratorSpec, Marker, MediaItem, Tempo } from './timeline';
 import { applyTriggers } from './triggers';
 
 // Present in every engine host (workers, Electron, Chromium, Node); the engine lib has no DOM types.
@@ -292,13 +292,48 @@ function musicalSeed(mode: SeedMode, seconds: number, tempo: Tempo, s: FeatureSa
   return null;
 }
 
+/** What the 'everyLoop' seed mode needs to know a clip's source lengths: the project's media and comps. */
+export interface SourceLib {
+  media?: readonly MediaItem[];
+  comps?: readonly Comp[];
+}
+
+/**
+ * Which pass of its source a clip is on at a comp frame (0 on the first): the repetitions of its first video or
+ * nested comp through the clip's end behaviour (loop: the source's length from the in-point; ping-pong: there and
+ * back). A clip that holds, or shows only stills, is always on pass 0.
+ */
+export function sourcePass(comp: Comp, clip: Clip, frame: number, lib: SourceLib): number {
+  const end = clip.end ?? 'hold';
+  if (end === 'hold') return 0;
+  let n = 0;
+  for (const s of clip.sources) {
+    if ('media' in s) {
+      const m = lib.media?.find((x) => x.id === s.media);
+      if (!m?.video) continue;
+      const total = Math.max(1, Math.floor(m.video.duration * comp.fps));
+      n = total - Math.min(total - 1, Math.max(0, Math.round((s.in ?? 0) * comp.fps)));
+    } else if ('comp' in s) {
+      const c = lib.comps?.find((x) => x.id === s.comp);
+      if (!c) continue;
+      n = c.frames - Math.min(Math.max(0, c.frames - 1), Math.max(0, s.in ?? 0));
+    } else continue;
+    break;
+  }
+  if (n <= 0) return 0;
+  const period = end === 'loop' ? n : Math.max(1, 2 * n - 2);
+  const f = Math.round((frame - clip.start) * (clip.speed ?? 1));
+  return Math.max(0, Math.floor(f / period));
+}
+
 /**
  * The comp as it is at `frame`: every live automation clip applied to its target (curve clips set the value,
  * the last one on the lowest track winning; audio clips then add their modulation; everything clamps to range),
- * and musical seed modes turned into concrete seed indices. Returns the same comp if nothing applies.
+ * and musical and per-loop seed modes turned into concrete seed indices (per-loop needs `lib` for the source
+ * lengths). Returns the same comp if nothing applies.
  */
 export function applyAutomation(
-  comp: Comp, frame: number, patterns: Record<string, Pattern>, tempo: Tempo, sampler?: FeatureSampler, markers: Marker[] = [],
+  comp: Comp, frame: number, patterns: Record<string, Pattern>, tempo: Tempo, sampler?: FeatureSampler, markers: Marker[] = [], lib: SourceLib = {},
 ): Comp {
   const seconds = frame / comp.fps;
   const sets = new Map<string, { target: AutoTarget; v: number }>();
@@ -325,7 +360,7 @@ export function applyAutomation(
     if (v !== null) sets.set(k, { target: a.target, v });
   }
 
-  const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset'].includes(f.seedMode.kind));
+  const musical = (fxs: { seedMode: SeedMode }[]) => fxs.some((f) => ['everyBeat', 'everyBar', 'onset', 'everyLoop'].includes(f.seedMode.kind));
   const anySeed = musical(compEffects(comp));
   const anyTrigger = comp.triggers?.some((t) => t.on) ?? false;
   if (!sets.size && !adds.size && !anySeed && !anyTrigger) return comp;
@@ -357,6 +392,12 @@ export function applyAutomation(
       const i = musicalSeed(fx.seedMode, seconds, tempo, sampler, out);
       if (i !== null) fx.seedMode = { kind: 'index', i };
     }
+    // Per-loop seeds count the clip's passes; off a clip (an insert, the final chain) there is no loop: pass 0.
+    for (const tr of out.tracks)
+      for (const k of tr.clips)
+        for (const fx of clipChains(k).flat())
+          if (fx.seedMode.kind === 'everyLoop') fx.seedMode = { kind: 'index', i: sourcePass(out, k, frame, lib) };
+    for (const fx of compEffects(out)) if (fx.seedMode.kind === 'everyLoop') fx.seedMode = { kind: 'index', i: 0 };
   }
   // Triggers act last, so a reseed trigger wins over a musical seed mode.
   if (anyTrigger) applyTriggers(out, frame, tempo, markers, sampler);

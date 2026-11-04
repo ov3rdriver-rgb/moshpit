@@ -162,7 +162,7 @@ export function clipsFor(comp: Comp, t: AutoTarget) {
 /** The target's value at the playhead with automation applied (for the live readout on automated sliders). */
 export function liveValue(p: Project, comp: Comp, frame: number, t: AutoTarget): unknown {
   const sampler = featureSampler(p);
-  const c = applyAutomation(comp, frame, p.patterns, p.tempo, sampler);
+  const c = applyAutomation(comp, frame, p.patterns, p.tempo, sampler, p.markers, p);
   if ('media' in t) {
     const m = p.media.find((x) => x.id === t.media);
     const g = m && generatorAt(c, frame, p.patterns, p.tempo, m, sampler).generator;

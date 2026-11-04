@@ -188,8 +188,10 @@ try {
   assert.ok(held > 40, `playback stalled at frame ${held} after the video ended`);
   await page.evaluate(() => { const s = window.__moshpitState(), c = s.project.comps[0].tracks[0].clips[0]; window.__moshpitRun('source.set', { clip: c.id, index: 0, in: 0 }); });
 
-  // Seed modes: every frame on the grain effect.
+  // Seed modes: every loop of the source is offered and kept; then every frame on the grain effect.
   await page.locator('.fx[data-fx="noise"] .name').click();
+  await page.selectOption('.fx[data-fx="noise"] select[id$="-seedmode"]', 'everyLoop');
+  assert.deepEqual(await page.evaluate(() => window.__moshpitState().project.comps[0].tracks[0].clips[0].chain.find((f) => f.type === 'noise').seedMode), { kind: 'everyLoop' });
   await page.selectOption('.fx[data-fx="noise"] select[id$="-seedmode"]', 'everyFrame');
 
   // Loop the first second, then export every format from the queue.

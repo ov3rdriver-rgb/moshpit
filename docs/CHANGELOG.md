@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Tracker goldens back in the green (2026-11-04)
+
+- The two blob-tracker goldens that failed by a hair since 2026-10-28 differed only in their label rows: Playwright's Chromium was updated (1228 → 1248) the day the goldens were made, and the newer build draws the fallback monospace text slightly differently. Regenerated with `pnpm goldens`; only the six text-bearing goldens changed, and all 44 pass again.
+
 ## Playback survives a stalled audio device (2026-11-04)
 
 - When the comp has sound, the picture follows the audio clock. An output device that has stalled (unplugged, or held exclusively by another app) leaves the Web Audio context "running" with its time stuck, and playback stuck on its first frame with it. The player now notices the audio clock not moving for 400 ms, hands over to the frame clock from where it stopped, and says so in the status bar; sound is off for that play. Found through the video e2e, which stuck on frame 1 on a machine in that state and passes again.

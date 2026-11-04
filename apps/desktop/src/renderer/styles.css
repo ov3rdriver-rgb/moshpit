@@ -994,6 +994,11 @@ textarea.txt{resize:vertical;font:inherit;padding:4px 6px;color:var(--fg);line-h
 /* The transition band's edge: drag to set its length. */
 .clip .trans .th{position:absolute;right:-3px;top:0;bottom:0;width:7px;cursor:ew-resize;pointer-events:auto;touch-action:none}
 /* Takes: which of the clip's kept seeds it is on, at its tail. */
+/* The take strip on the selected clip (Resolve's take selector): one chip per take, the current one lit. */
+.clip .takestrip{position:absolute;left:2px;right:2px;bottom:2px;height:13px;display:flex;gap:1px;pointer-events:auto;cursor:default}
+.clip .takestrip b{flex:none;min-width:14px;height:13px;line-height:13px;text-align:center;font-weight:normal;font-family:var(--mono);font-size:9px;color:#c9b6ff;background:rgba(0,0,0,.55);border:1px solid rgba(201,182,255,.35);border-radius:3px;padding:0 2px;cursor:pointer}
+.clip .takestrip b:hover{color:#fff;border-color:#c9b6ff}
+.clip .takestrip b.on{background:#b28cff;color:#000;border-color:#b28cff}
 .clip .tk{position:absolute;right:3px;bottom:2px;font-style:normal;font-family:var(--mono);font-size:9px;color:#c9b6ff;background:rgba(0,0,0,.45);padding:0 3px;border-radius:3px;pointer-events:none}
 .takelist{display:flex;flex-wrap:wrap;gap:4px;padding:4px 8px 8px}
 .take{font-family:var(--mono);font-size:11px;min-width:26px;height:22px;padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel2);color:var(--fg);cursor:pointer}

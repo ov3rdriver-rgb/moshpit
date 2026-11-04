@@ -367,11 +367,21 @@ try {
   let tk = await takesOf(b1);
   assert.equal(tk.takes.length, 2, 'two takes kept');
   assert.equal(tk.seed, tk.takes[1], 'the newest take is picked');
-  await page.waitForSelector(`[data-clip="${b1}"] .tk:text-is("2/2")`);
+  // The selected clip carries a take strip (Resolve's take selector): the chip of the take in use is lit; clicking
+  // another switches; an unselected clip shows the badge instead.
+  await page.waitForSelector(`[data-takestrip="${b1}"] b.on[data-take="${tk.takes[1]}"]`);
+  assert.equal(await page.locator(`[data-takestrip="${b1}"] b`).count(), 3, 'comp + two takes');
   await rendered(page);
   await page.keyboard.press('Shift+R');
   tk = await takesOf(b1);
   assert.equal(tk.seed, tk.takes[0], 'Shift+R steps to the next take, round the list');
+  await page.waitForSelector(`[data-takestrip="${b1}"] b.on[data-take="${tk.takes[0]}"]`);
+  await page.click(`[data-takestrip="${b1}"] b[data-take="${tk.takes[1]}"]`);
+  assert.equal((await takesOf(b1)).seed, tk.takes[1], 'a chip on the strip picks its take');
+  assert.equal(await state(page, (s) => s.clipId), b1, 'the click did not change the selection');
+  await page.locator(`[data-clip="${b2}"]`).click({ position: { x: 4, y: 10 } });
+  await page.waitForSelector(`[data-clip="${b1}"] .tk:text-is("2/2")`);
+  await page.locator(`[data-clip="${b1}"]`).click({ position: { x: 4, y: 10 } });
   await page.click('.takelist [data-take="comp"]');
   tk = await takesOf(b1);
   assert.equal(tk.seed, undefined, 'back on the comp seed');

@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Take strip on the clip (2026-11-04)
+
+- The selected clip shows its takes as a strip of chips along its bottom edge (Resolve's take selector): `c` is the comp seed, 1…n the takes, the one in use lit. Click a chip to switch, right-click to forget it; Shift+R still steps. Unselected clips keep the small `n/m` badge, as does a clip too narrow for the strip.
+
 ## Freeze and flatten (2026-11-02)
 
 - Right-click the ❄ of a frozen track (header or mixer strip) to flatten it: the rendered video becomes the track's one media clip over the frozen span, and its clips, transitions and insert go, since the video has them baked in. The video stays in the bin as a resample, named after the track. Undo brings the frozen track back. `track.flatten` returns the clip's id; the clips' envelopes go with them.

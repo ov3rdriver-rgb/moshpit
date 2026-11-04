@@ -201,8 +201,18 @@ function ClipView({ clip, track, rowsRef, compId, group }: { clip: Clip; track: 
       }}
     >
       <span>{sourceLabel(project, clip)}</span>
-      {clip.takes?.length ? (
-        <i className="tk" title={`${clip.takes.length} takes; on ${clip.seed === undefined ? 'the comp seed' : `take ${clip.takes.indexOf(clip.seed) + 1}`} (Shift+R cycles)`}>
+      {clip.takes?.length && primary && clip.length * zoom >= 16 * (clip.takes.length + 1) ? (
+        // Resolve's take selector: a strip of the takes along the bottom of the selected clip; click one to switch.
+        <div className="takestrip" data-takestrip={clip.id} title="The clip's takes: click one to use it (c is the comp seed), right-click forgets it. Shift+R steps to the next" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+          <b className={clip.seed === undefined ? 'on' : ''} data-take="comp" onClick={() => tryRun('clip.take', { clip: clip.id, clear: true })} onContextMenu={(e) => e.preventDefault()}>c</b>
+          {clip.takes.map((s, i) => (
+            <b key={s} className={s === clip.seed ? 'on' : ''} data-take={s} onClick={() => tryRun('clip.take', { clip: clip.id, seed: s })} onContextMenu={(e) => { e.preventDefault(); tryRun('clip.take', { clip: clip.id, forget: s }); }}>
+              {i + 1}
+            </b>
+          ))}
+        </div>
+      ) : clip.takes?.length ? (
+        <i className="tk" title={`${clip.takes.length} takes; on ${clip.seed === undefined ? 'the comp seed' : `take ${clip.takes.indexOf(clip.seed) + 1}`} (Shift+R cycles; select the clip for the take strip)`}>
           {clip.seed === undefined || !clip.takes.includes(clip.seed) ? '–' : clip.takes.indexOf(clip.seed) + 1}/{clip.takes.length}
         </i>
       ) : null}

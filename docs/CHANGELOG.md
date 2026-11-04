@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Returns hear the tracks above them (2026-11-04)
+
+- A return track now hears every track that sends to it, above or below it in the stack, as a bus would: a sender above it renders first and the composite reuses that picture. Two things it still can't hear: a track above it whose clip mixes from the tracks below (its picture would have to contain the return's own), and another return above it (two returns feeding each other would never finish). Those sends are ignored. The send lists in the Mixer, the Sends panel and the lanes' "+ setting…" now offer every return. Engine test: a return under its sender shows it, a mixing-from-below sender above is ignored.
+
 ## Dissolve and wipe on the GPU (2026-11-04)
 
 - Dissolve and wipe render as one shader pass when the worker has a GPU (two uploads, a draw, a readback), the same per-pixel mix as the CPU path to within rounding; bleed, stutter and slit-scan stay on the CPU, where their block and line work lives. Engine tests compare the two paths for dissolve and every wipe direction.

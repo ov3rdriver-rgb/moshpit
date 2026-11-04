@@ -156,9 +156,10 @@ export interface Track {
     sig?: string;
   };
   /**
-   * A return track (Ableton's): no clips of its own; its picture is the weighted sum of the tracks under it that
+   * A return track (Ableton's): no clips of its own; its picture is the weighted sum of the tracks that
    * send to it (each track's picture after its insert, at its send level), through its own insert, then blended
-   * like any track. Tracks above it don't reach it.
+   * like any track. It hears senders above it too, except one that mixes from the tracks below (its picture would
+   * hold this return's) and other returns above it.
    */
   return?: boolean;
   /** Send levels (0–1) to return tracks, by return track id. Absent or 0: not sent. */
@@ -724,13 +725,16 @@ export async function renderComp(
     /** The stage key of the insert's input: a plain clip's picture has one; a return's sum and a transition don't. */
     let inKey: string | null = null;
     if (track.return) {
-      // A return: the tracks under it that send to it, each at its send level, summed bottom-up (their pictures
-      // are the ones the composite already rendered at this frame).
+      // A return: the tracks that send to it, each at its send level, summed bottom-up. Tracks under it are the
+      // pictures the composite already rendered at this frame; tracks above it render here first (the composite
+      // reuses them), except one that mixes from below (its picture would hold this return's) or another return
+      // (two returns sending to each other would never finish): those it can't hear.
       const order = liveTracks(c), at = order.findIndex((x) => x.id === trackId);
-      for (let i = order.length - 1; i > at; i--) {
-        const level = sendLevel(order[i], trackId);
+      for (let i = order.length - 1; i >= 0; i--) {
+        const tr = order[i], level = i === at ? 0 : sendLevel(tr, trackId);
         if (!level) continue;
-        const pic = await trackPic(order[i].id, f, below);
+        if (i < at && (tr.return || (!tr.frozen && tr.clips.some((k) => sourcesOf(k).some((s) => 'below' in s))))) continue;
+        const pic = await trackPic(tr.id, f, i < at ? null : below);
         if (pic) img = composite(img, pic, { blend: 'normal', opacity: level } as Track, W, H, raster);
       }
       if (!img) return null;

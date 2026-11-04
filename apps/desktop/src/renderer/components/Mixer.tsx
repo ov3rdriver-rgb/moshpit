@@ -14,7 +14,7 @@ function Strip({ track, returns }: { track: Track; returns: Track[] }) {
   return (
     <div className={'strip' + (track.return ? ' return' : '') + (current ? ' current' : '') + (track.mute ? ' muted' : '')} data-strip={track.id}>
       <button
-        type="button" className="sname" title={track.return ? 'A return track: shows what the tracks under it send to it. Click to edit its insert on the Clip tab' : 'Click to select the track and edit its insert on the Clip tab'}
+        type="button" className="sname" title={track.return ? 'A return track: shows what the other tracks send to it. Click to edit its insert on the Clip tab' : 'Click to select the track and edit its insert on the Clip tab'}
         onClick={() => store.setState({ trackId: track.id, trackSel: [track.id], clipId: null, selected: [], audioClipId: null, autoClipId: null, tab: 'clip' })}
       >
         {track.return ? '↩ ' : ''}{track.name}
@@ -33,7 +33,7 @@ function Strip({ track, returns }: { track: Track; returns: Track[] }) {
           const level = track.sends?.[r.id] ?? 0;
           return (
             <label
-              key={r.id} className="send" title={`Send to ${r.name}: how much of this track's picture (after its insert) the return shows (${Math.round(level * 100)}%). A return only hears the tracks under it. Right-click to automate it`}
+              key={r.id} className="send" title={`Send to ${r.name}: how much of this track's picture (after its insert) the return shows (${Math.round(level * 100)}%). A return above this track hears it; one below hears it too unless this track mixes from the tracks below. Right-click to automate it`}
               onContextMenu={(e) => { e.preventDefault(); store.setState({ menu: { x: e.clientX, y: e.clientY, target: { track: track.id, prop: 'send', to: r.id } } }); }}
             >
               <span>{r.name.replace(/^Return /, '')}</span>

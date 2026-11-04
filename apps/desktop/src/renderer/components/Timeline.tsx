@@ -267,9 +267,9 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
             {collapsed ? '▸' : '▾'}
           </button>
         )}
-        {track.return && <span className="retmark" title="A return track: it shows what the tracks under it send to it (Mixer, or the Clip tab's Sends), through its insert">↩</span>}
+        {track.return && <span className="retmark" title="A return track: it shows what the other tracks send to it (Mixer, or the Clip tab's Sends), through its insert">↩</span>}
         <input
-          className="tname" aria-label="Track name" title={group ? 'Group track: its effects run on top of the tracks beneath it' : track.return ? 'Return track: its picture is the sends it receives, through its insert' : 'Track name'} value={track.name}
+          className="tname" aria-label="Track name" title={group ? 'Group track: its effects run on top of the tracks beneath it' : track.return ? 'Return track: its picture is the sends it receives (from tracks above or below it), through its insert' : 'Track name'} value={track.name}
           onChange={(e) => tryRun('track.set', { track: track.id, name: e.target.value }, `tname:${track.id}`)}
           onBlur={() => actions.endGesture()}
         />
@@ -349,7 +349,7 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           else if (e.dataTransfer.files.length) addBrowserFiles(e.dataTransfer.files, { to: 'track', track: track.id, start, insert });
         }}
       >
-        {track.return && <span className="retlane">return · receives sends from the tracks below</span>}
+        {track.return && <span className="retlane">return · receives what the other tracks send to it</span>}
         {track.clips.map((c) => <ClipView key={c.id} clip={c} track={track} rowsRef={rowsRef} compId={compId} group={!!group} />)}
       </div>
     </div>

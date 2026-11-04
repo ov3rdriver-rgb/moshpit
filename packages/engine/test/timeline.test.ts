@@ -477,7 +477,7 @@ describe('sends and returns', () => {
     expect((await render(timeline([comp('c', [ret({ chain }), src({ sends: { ret: 0 } })])]), 'c', 3)).data).toEqual(alone.data);
   });
 
-  test('a send level scales the picture, and a return hears only the tracks under it', async () => {
+  test('a send level scales the picture; a return hears senders above it too, unless they mix from below', async () => {
     const full = await render(timeline([comp('c', [ret({ blend: 'difference' }), src({ sends: { ret: 1 } })])]), 'c', 3);
     const half = await render(timeline([comp('c', [ret({ blend: 'difference' }), src({ sends: { ret: 0.5 } })])]), 'c', 3);
     const alone = await render(timeline([comp('c', [src()])]), 'c', 3);
@@ -485,8 +485,15 @@ describe('sends and returns', () => {
     expect(mean(full) / mean(alone)).toBeLessThan(0.4);
     expect(diff(half, full)).toBeGreaterThan(1);
     expect(diff(half, alone)).toBeGreaterThan(1);
-    const above = await render(timeline([comp('c', [src({ sends: { ret: 1 } }), ret({ blend: 'difference' })])]), 'c', 3);
-    expect(above.data).toEqual(alone.data);
+    // A return under its sender hears it (as a bus would): the sender at half opacity over the return's copy of
+    // it differs from the sender alone at half opacity.
+    const under = await render(timeline([comp('c', [src({ sends: { ret: 1 }, opacity: 0.5 }), ret()])]), 'c', 3);
+    const aloneHalf = await render(timeline([comp('c', [src({ opacity: 0.5 })])]), 'c', 3);
+    expect(diff(under, aloneHalf)).toBeGreaterThan(1);
+    // Not a sender above it that mixes from below: its picture would need the return's. The send is ignored.
+    const mixer = (sends?: Record<string, number>) => ({ ...src({ opacity: 0.5, ...(sends ? { sends } : {}) }), clips: [clip('k', 0, 20, [{ media: 'a' }, { below: true }], [])] });
+    const ignored = await render(timeline([comp('c', [mixer({ ret: 1 }), ret()])]), 'c', 3);
+    expect(ignored.data).toEqual((await render(timeline([comp('c', [mixer(), ret()])]), 'c', 3)).data);
   });
 });
 

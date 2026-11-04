@@ -178,14 +178,14 @@ function TrackInsert() {
       <Chain title={`Track insert: ${track.name}`} aux={track.return ? 'on what the sends bring in, before the blend' : 'every clip on the track, before the blend'} target={`track:${track.id}`} />
       {sendsTo.length > 0 && (
         <section className="panel sends">
-          <div className="ph"><h2>Sends</h2><span className="aux">to the return tracks above</span></div>
+          <div className="ph"><h2>Sends</h2><span className="aux">to the comp's return tracks</span></div>
           <div className="params">
             {sendsTo.map((r) => {
               const level = track.sends?.[r.id] ?? 0;
               return (
                 <div
                   className={'prm' + (clipsFor(comp, { track: track.id, prop: 'send', to: r.id }).length ? ' automated' : '')} key={r.id}
-                  title={`How much of this track's picture (after its insert) ${r.name} shows. A return only hears the tracks under it. Right-click to automate it`}
+                  title={`How much of this track's picture (after its insert) ${r.name} shows. A return above this track hears it; one below hears it too unless this track mixes from the tracks below. Right-click to automate it`}
                   onContextMenu={(e) => { e.preventDefault(); store.setState({ menu: { x: e.clientX, y: e.clientY, target: { track: track.id, prop: 'send', to: r.id } } }); }}
                 >
                   <label htmlFor={`sendp-${track.id}-${r.id}`}>{r.name}</label>

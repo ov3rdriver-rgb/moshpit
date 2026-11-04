@@ -50,9 +50,8 @@ export function trackTargets(comp: Comp, trackId: string, p: Project = store.get
   const tr = comp.tracks.find((x) => x.id === trackId);
   if (!tr) return [];
   const out: { label: string; target: AutoTarget }[] = [{ label: 'Track › opacity', target: { track: tr.id, prop: 'opacity' } }];
-  // Sends to the returns above this track (a return hears only the tracks under it).
-  const at = comp.tracks.findIndex((x) => x.id === tr.id);
-  if (!tr.return) for (const r of comp.tracks.slice(0, at)) if (r.return) out.push({ label: `Track › send to ${r.name}`, target: { track: tr.id, prop: 'send', to: r.id } });
+  // Sends to the comp's returns (a return hears senders above and below it).
+  for (const r of comp.tracks) if (r.return && r.id !== tr.id) out.push({ label: `Track › send to ${r.name}`, target: { track: tr.id, prop: 'send', to: r.id } });
   const params = (fx: { id: string; type: string }, where: string) =>
     Object.entries(EFFECTS[fx.type]?.params ?? {})
       .filter(([, d]) => d.animatable && (d.kind === 'number' || d.kind === 'enum' || d.kind === 'bool'))

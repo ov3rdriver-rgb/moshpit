@@ -335,7 +335,7 @@ def({
 });
 def({
   name: 'track.addReturn',
-  description: 'Add a return track on top of a comp: it has no clips; it shows the tracks under it that send to it, at their send levels, through its own insert. Returns its id.',
+  description: 'Add a return track on top of a comp: it has no clips; it shows the tracks that send to it, at their send levels, through its own insert. Returns its id.',
   args: { comp: str('Comp id'), name: str('Name', true) },
   apply(p, a) {
     const c = comp(p, a.comp as string), n = c.tracks.filter((t) => t.return).length;
@@ -346,7 +346,7 @@ def({
 });
 def({
   name: 'track.send',
-  description: 'How much of a track goes to a return track in the same comp (0 to 1; 0 removes the send). A return only hears the tracks under it.',
+  description: 'How much of a track goes to a return track in the same comp (0 to 1; 0 removes the send). A return hears every sender, above or below it, except a track above it that mixes from the tracks below, or another return above it.',
   args: { track: str('Track id'), to: str('Return track id'), level: num('Send level', false, 0, 1) },
   apply(p, a) {
     const { comp: c, track } = locateTrack(p, a.track as string);

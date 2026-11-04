@@ -1,6 +1,6 @@
 // The timeline: comp switcher, tempo, ruler with bars/beats and markers, tracks with clips you move, trim and slip.
 import { compAnimators, sourcesOf, TRACK_BLENDS, TRANSITIONS, transitionInto, type Animator, type Clip, type Comp, type Track } from '@moshpit/engine';
-import { barBeat, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
+import { barBeat, freezeStale, gridLines, groupOf, snap, tapTempo, type Project, type SnapMode } from '@moshpit/project';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { addBrowserFiles, placeMedia, setStatus, tryRun } from '../controller';
 import { flattenTrack, freezeTrack } from '../exporter';
@@ -241,6 +241,7 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
   const current = useApp((s) => s.trackId === track.id);
   const picked = useApp((s) => s.trackSel.includes(track.id));
   const collapsed = useApp((s) => !!s.collapsedGroups[track.id]);
+  const stale = useApp((s) => !!track.frozen && freezeStale(s.project, track.id));
   const rowH = useTrackH(track.id);
   const [over, setOver] = useState(false);
   return (
@@ -305,8 +306,8 @@ function TrackRow({ track, index, count, rowsRef, depth = 0, compId, group }: { 
           <button type="button" className={'tb' + (track.locked ? ' on' : '')} aria-pressed={!!track.locked} title="Lock: no edits on this track (it still renders)" onClick={() => tryRun('track.set', { track: track.id, locked: !track.locked })}>{track.locked ? '🔒' : '🔓'}</button>
           {!group && (
             <button
-              type="button" className={'tb frz' + (track.frozen ? ' on' : '')} aria-pressed={!!track.frozen} data-freeze={track.id}
-              title={track.frozen ? 'Frozen: a rendered video of this track plays instead of its clips, so it costs nothing while you work on the others. Click to unfreeze (an edit asks too). Right-click to flatten: the video becomes the track\'s one clip' : 'Freeze: render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live'}
+              type="button" className={'tb frz' + (track.frozen ? ' on' : '') + (stale ? ' stale' : '')} aria-pressed={!!track.frozen} data-freeze={track.id} data-stale={stale || undefined}
+              title={stale ? 'Frozen, but stale: something it depended on changed since (the comp, a generator, automation, or the tracks it mixes from below), so the video no longer matches. Click to refreeze (render it again); right-click to flatten the old video as it is' : track.frozen ? 'Frozen: a rendered video of this track plays instead of its clips, so it costs nothing while you work on the others. Click to unfreeze (an edit asks too). Right-click to flatten: the video becomes the track\'s one clip' : 'Freeze: render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live'}
               onClick={() => void freezeTrack(track.id)}
               onContextMenu={(e) => { e.preventDefault(); flattenTrack(track.id); }}
             >

@@ -5,6 +5,7 @@ import { COMMANDS, type ArgSpec, type CommandDef } from './commands';
 import { locateClip, locateTrack, newClip, type Project } from './model';
 import { linkedSounds, setTime } from './audio';
 import { rippleOthers } from './autoselect';
+import { freezeSignature } from './freeze';
 
 const def = (d: CommandDef) => {
   COMMANDS[d.name] = d;
@@ -210,6 +211,7 @@ def({
       if (!m?.video) throw new Error('A freeze needs a video media item.');
       const from = (a.from as number) ?? 0;
       track.frozen = { media: m.id, from, to: (a.to as number) ?? from + Math.max(1, Math.round(m.video.duration * c.fps)) };
+      track.frozen.sig = freezeSignature(p, track.id);
     } else delete track.frozen;
     if (old && old !== a.media) p.media = p.media.filter((m) => m.id !== old);
   },

@@ -2,7 +2,7 @@
 // Also resamples a range into a new media item (a ProRes 4444 file) the same way.
 import type { Clip, Comp } from '@moshpit/engine';
 import { FORMATS, type AudioInput, type EncodeOptions, type ExportFormat } from '@moshpit/media/types';
-import { audibleClips, audioFades, audioSpan, locateClip, type Project } from '@moshpit/project';
+import { audibleClips, audioFades, audioSpan, freezeStale, locateClip, type Project } from '@moshpit/project';
 import { basename, dirname } from '../shared/paths';
 import { buildRequest, compSize, errMsg, exportPng, historyDepth, MAX_EXPORT, pool, prepareVideo, setStatus, targetClip, tryRun } from './controller';
 import { registerVideo } from './media';
@@ -138,16 +138,20 @@ export async function resampleRange(over?: { in: number; out: number }, modeOver
 export async function freezeTrack(trackId: string) {
   const s = store.getState(), comp = currentComp(s), track = comp.tracks.find((t) => t.id === trackId);
   if (!track) return;
-  if (track.frozen) return tryRun('track.freeze', { track: trackId });
+  // Frozen and still matching: thaw. Frozen but stale (what it depended on changed): render it again.
+  const stale = !!track.frozen && freezeStale(s.project, trackId);
+  if (track.frozen && !stale) return tryRun('track.freeze', { track: trackId });
   const clips = track.clips.filter((c) => !c.disabled);
   if (!clips.length) return setStatus(`${track.name} has no clips to freeze.`, 'err');
   const from = Math.min(...clips.map((c) => c.start)), to = Math.min(comp.frames, Math.max(...clips.map((c) => c.start + c.length)));
   if (to <= from) return setStatus(`${track.name} has nothing inside the comp to freeze.`, 'err');
-  const out = await window.moshpit.resamplePath(`freeze-${track.name}-${from}-${to}`);
-  setStatus(`Freezing ${track.name}: ${to - from} frames…`, 'busy');
+  const out = await window.moshpit.resamplePath(`freeze-${track.name}-${from}-${to}-${Date.now()}`);
+  setStatus(`${stale ? 'Refreezing' : 'Freezing'} ${track.name}: ${to - from} frames…`, 'busy');
+  // A refreeze renders the track's clips, not its old video: the job sees the track thawed.
+  const project: Project = stale ? { ...s.project, comps: s.project.comps.map((c) => (c.id !== comp.id ? c : { ...c, tracks: c.tracks.map((t) => (t.id !== trackId ? t : { ...t, frozen: undefined })) })) } : s.project;
   enqueue(
     {
-      project: s.project, compId: comp.id, format: 'prores4444', long: comp.longSide, range: { in: from, out: to }, out, audio: 'none', onlyTrack: trackId, verb: 'Frozen',
+      project, compId: comp.id, format: 'prores4444', long: comp.longSide, range: { in: from, out: to }, out, audio: 'none', onlyTrack: trackId, verb: stale ? 'Refrozen' : 'Frozen',
       then: async () => {
         const [f] = await window.moshpit.readMedia([out]);
         if (f?.kind !== 'video') throw new Error('The frozen video could not be read.');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  audibleClips, audioFades, audioSpan, barBeat, drawSteps, COMMANDS, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
+  audibleClips, audioFades, audioSpan, barBeat, drawSteps, COMMANDS, freezeStale, groupOf, locateAutoClip, patternUses, fromFile, gridLines, locateClip, migrate, newProject, PROJECT_VERSION, runCommand, snap, tapTempo, toFile, type Project,
 } from '../src';
 
 const IMG = { id: 'img', name: 'a.png', hash: 'h1', width: 400, height: 300, origin: 'file' as const, path: '/art/a.png' };
@@ -474,7 +474,7 @@ describe('automation', () => {
     const id = firstClip(p0).id, track = main(p0).tracks[0].id;
     const fz = { ...VID, id: 'fz', name: 'frozen', origin: 'freeze' as const };
     let p = run(p0, ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz', from: 0, to: 100 }]).p;
-    expect(main(p).tracks[0].frozen).toEqual({ media: 'fz', from: 0, to: 100 });
+    expect(main(p).tracks[0].frozen).toMatchObject({ media: 'fz', from: 0, to: 100 });
     expect(() => runCommand(p, 'clip.move', { clip: id, start: 5 })).toThrow(/frozen/);
     expect(() => runCommand(p, 'clip.take', { clip: id, seed: 3 })).toThrow(/frozen/);
     expect(() => runCommand(p, 'param.set', { effect: fx.id, key: 'rx', value: 1 })).toThrow(/frozen/);
@@ -488,8 +488,45 @@ describe('automation', () => {
     expect(() => runCommand(p, 'clip.move', { clip: id, start: 5 })).not.toThrow();
     // The span defaults to the video's length at the comp rate; a non-video can't freeze a track.
     p = run(p, ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz' }]).p;
-    expect(main(p).tracks[0].frozen).toEqual({ media: 'fz', from: 0, to: 4 * main(p).fps });
+    expect(main(p).tracks[0].frozen).toMatchObject({ media: 'fz', from: 0, to: 4 * main(p).fps });
     expect(() => runCommand(p, 'track.freeze', { track, media: 'img' })).toThrow(/video/);
+  });
+
+  it('a freeze carries a signature of what it depended on; edits to that make it stale, others leave it fresh', () => {
+    const { p: p0, fx, track: lane } = setup();
+    const track = main(p0).tracks[0].id;
+    const fz = { ...VID, id: 'fz', name: 'frozen', origin: 'freeze' as const };
+    // A curve on the track's effect, and a second track under it with a clip of its own, before freezing.
+    const r0 = run(p0, ['auto.addClip', { track: lane, start: 0, length: 10, target: { effect: fx.id, param: 'rx' }, kind: 'curve' }], ['track.add', { comp: p0.mainComp, index: 1 }]);
+    const curve = r0.results[0] as string, underId = r0.results[1] as string;
+    const r1 = run(r0.p, ['clip.addMedia', { track: underId, start: 0, source: { media: 'img' }, length: 10 }], ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz', from: 0, to: 100 }]);
+    const p = r1.p, underClip = r1.results[0] as string;
+    expect(main(p).tracks[0].frozen?.sig).toMatch(/^[0-9a-f]{8}$/);
+    expect(freezeStale(p, track)).toBe(false);
+    // Mixer settings and the freeze itself don't count; the comp seed, the tempo and the curve on its effect do.
+    expect(freezeStale(run(p, ['track.set', { track, opacity: 0.5, mute: true, blend: 'screen' }]).p, track)).toBe(false);
+    expect(freezeStale(run(p, ['comp.set', { comp: p.mainComp, seed: 9 }]).p, track)).toBe(true);
+    expect(freezeStale(run(p, ['tempo.set', { bpm: 99 }]).p, track)).toBe(true);
+    expect(freezeStale(run(p, ['auto.setPoints', { clip: curve, points: [{ t: 0, v: 1, shape: 'hold', tension: 0 }] }]).p, track)).toBe(true);
+    expect(freezeStale(run(p, ['media.set', { media: 'img', name: 'renamed' }]).p, track)).toBe(false);
+    // The track under it, and automation aimed at it, count only when a clip of this track mixes from below.
+    expect(freezeStale(run(p, ['clip.move', { clip: underClip, start: 5 }]).p, track)).toBe(false);
+    const lane2 = run(p, ['auto.addTrack', { comp: p.mainComp }]);
+    expect(freezeStale(run(lane2.p, ['auto.addClip', { track: lane2.results[0] as string, start: 0, length: 10, target: { base: underClip, param: 'scale' }, kind: 'curve' }]).p, track)).toBe(false);
+    const mixes = run(r0.p, ['clip.addMedia', { track: underId, start: 0, source: { media: 'img' }, length: 10 }], ['source.add', { clip: firstClip(p0).id, source: { below: true } }], ['media.add', { item: fz }], ['track.freeze', { track, media: 'fz', from: 0, to: 100 }]);
+    const under2 = mixes.results[0] as string;
+    expect(freezeStale(mixes.p, track)).toBe(false);
+    expect(freezeStale(run(mixes.p, ['clip.move', { clip: under2, start: 5 }]).p, track)).toBe(true);
+    const lane3 = run(mixes.p, ['auto.addTrack', { comp: p.mainComp }]);
+    expect(freezeStale(lane3.p, track)).toBe(false);
+    expect(freezeStale(run(lane3.p, ['auto.addClip', { track: lane3.results[0] as string, start: 0, length: 10, target: { base: under2, param: 'scale' }, kind: 'curve' }]).p, track)).toBe(true);
+    // Refreezing with a new video takes a fresh signature; old files without one are never stale.
+    const changed = run(p, ['comp.set', { comp: p.mainComp, seed: 9 }], ['media.add', { item: { ...fz, id: 'fz2' } }], ['track.freeze', { track, media: 'fz2', from: 0, to: 100 }]).p;
+    expect(freezeStale(changed, track)).toBe(false);
+    expect(changed.media.some((m) => m.id === 'fz')).toBe(false);
+    const old = structuredClone(changed);
+    delete main(old).tracks[0].frozen!.sig;
+    expect(freezeStale(run(old, ['comp.set', { comp: p.mainComp, seed: 10 }]).p, track)).toBe(false);
   });
 
   it('track.flatten: the frozen video becomes the track\'s one clip; its clips, insert and their envelopes go', () => {

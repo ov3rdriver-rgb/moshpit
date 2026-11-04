@@ -2,12 +2,14 @@
 // right in stack order (top track first): name, blend, opacity fader, sends to the return tracks, mute, solo, the
 // insert's effect count and freeze. Everything here edits the same track settings the headers do.
 import { TRACK_BLENDS, type Track } from '@moshpit/engine';
+import { freezeStale } from '@moshpit/project';
 import { tryRun } from '../controller';
 import { flattenTrack, freezeTrack } from '../exporter';
 import { actions, currentComp, store, useApp } from '../store';
 
 function Strip({ track, returns }: { track: Track; returns: Track[] }) {
   const current = useApp((s) => s.trackId === track.id);
+  const stale = useApp((s) => !!track.frozen && freezeStale(s.project, track.id));
   const set = (o: Record<string, unknown>, gesture?: string) => tryRun('track.set', { track: track.id, ...o }, gesture);
   return (
     <div className={'strip' + (track.return ? ' return' : '') + (current ? ' current' : '') + (track.mute ? ' muted' : '')} data-strip={track.id}>
@@ -51,7 +53,7 @@ function Strip({ track, returns }: { track: Track; returns: Track[] }) {
       <div className="tctl">
         <button type="button" className={'tb' + (track.mute ? ' on' : '')} aria-pressed={track.mute} title="Mute" onClick={() => set({ mute: !track.mute })}>M</button>
         <button type="button" className={'tb' + (track.solo ? ' on' : '')} aria-pressed={track.solo} title="Solo" onClick={() => set({ solo: !track.solo })}>S</button>
-        <button type="button" className={'tb frz' + (track.frozen ? ' on' : '')} aria-pressed={!!track.frozen} title={track.frozen ? 'Frozen: click to unfreeze, right-click to flatten (the video becomes the track\'s one clip)' : 'Freeze: render this track to a video and play that instead of its clips'} onClick={() => void freezeTrack(track.id)} onContextMenu={(e) => { e.preventDefault(); flattenTrack(track.id); }}>❄</button>
+        <button type="button" className={'tb frz' + (track.frozen ? ' on' : '') + (stale ? ' stale' : '')} aria-pressed={!!track.frozen} title={stale ? 'Frozen, but stale: what it depended on changed. Click to refreeze' : track.frozen ? 'Frozen: click to unfreeze, right-click to flatten (the video becomes the track\'s one clip)' : 'Freeze: render this track to a video and play that instead of its clips'} onClick={() => void freezeTrack(track.id)} onContextMenu={(e) => { e.preventDefault(); flattenTrack(track.id); }}>❄</button>
       </div>
     </div>
   );

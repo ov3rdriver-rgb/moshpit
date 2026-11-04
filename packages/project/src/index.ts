@@ -3,6 +3,7 @@ export * from './format';
 export * from './commands';
 export * from './editing';
 export * from './autoselect';
+export * from './freeze';
 export * from './audio';
 export * from './link';
 export * from './envelopes';

@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Stale freezes (2026-11-04)
+
+- A freeze now records a signature of what the track's render depended on: its clips and insert, the comp's size, rate, seed and background, the tempo, the media and generators it shows, the comps it nests, the tracks under it when a clip mixes from below, and the automation (with its curves) aimed at any of that. When any of it changes, the ❄ on the header and the mixer strip turns amber (stale) and its click refreezes: the track renders again from its clips and the new video replaces the old one. Mixer settings and the freeze itself don't count. Freezes from older files have no signature and never read as stale. `freezeSignature` and `freezeStale` in the project package; unit test for what counts; the timeline e2e reseeds the comp, sees the ❄ go stale and refreezes.
+
 ## Tracker goldens back in the green (2026-11-04)
 
 - The two blob-tracker goldens that failed by a hair since 2026-10-28 differed only in their label rows: Playwright's Chromium was updated (1228 → 1248) the day the goldens were made, and the newer build draws the fallback monospace text slightly differently. Regenerated with `pnpm goldens`; only the six text-bearing goldens changed, and all 44 pass again.

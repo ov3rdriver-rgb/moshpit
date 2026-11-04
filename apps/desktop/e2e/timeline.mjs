@@ -399,6 +399,16 @@ try {
   assert.equal(await page.locator(`.lane.frozen[data-track="${frozenTrack}"]`).count(), 1, 'the lane shows the frost');
   await page.evaluate((f) => window.__moshpitSet({ frame: f }), fz.from + 1);
   await rendered(page);
+  // Stale: reseeding the comp changes what the track would render, so the ❄ turns stale; clicking it refreezes with
+  // a new video (the old one leaves), and the freeze is fresh again.
+  assert.equal(await page.locator(`[data-freeze="${frozenTrack}"][data-stale]`).count(), 0, 'fresh after freezing');
+  await page.evaluate(() => window.__moshpitRun('comp.set', { comp: window.__moshpitState().project.comps[0].id, seed: 4242 }));
+  await page.waitForSelector(`[data-freeze="${frozenTrack}"][data-stale]`);
+  await page.click(`[data-freeze="${frozenTrack}"]`);
+  await page.waitForFunction(([t, old]) => { const x = window.__moshpitState().project.comps[0].tracks.find((y) => y.id === t); return !!x.frozen && x.frozen.media !== old; }, [frozenTrack, fz.media], { timeout: 120000 });
+  await page.waitForSelector(`[data-freeze="${frozenTrack}"]:not([data-stale])`);
+  assert.ok(!(await page.evaluate((id) => window.__moshpitState().project.media.some((m) => m.id === id), fz.media)), 'the old frozen video left');
+  Object.assign(fz, await frozenOf(frozenTrack));
   // Flatten (right-click the ❄, accept): the video becomes the track's one clip, a resample in the bin; undo refreezes.
   const clipsBeforeFlat = await page.evaluate((t) => window.__moshpitState().project.comps[0].tracks.find((x) => x.id === t).clips.length, frozenTrack);
   page.once('dialog', (d) => d.accept());

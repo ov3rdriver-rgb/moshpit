@@ -150,7 +150,11 @@ export interface Track {
    * alpha), which plays in place of its clips, insert and transitions. Mute, solo, blend and opacity stay live.
    * Edits to the track's clips are refused until it is unfrozen.
    */
-  frozen?: { media: string; from: number; to: number };
+  frozen?: {
+    media: string; from: number; to: number;
+    /** A signature of what the render depended on when it was frozen (freezeSignature); absent in older files. */
+    sig?: string;
+  };
   /**
    * A return track (Ableton's): no clips of its own; its picture is the weighted sum of the tracks under it that
    * send to it (each track's picture after its insert, at its send level), through its own insert, then blended

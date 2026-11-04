@@ -806,6 +806,8 @@ body {
 .lane.frozen{background:repeating-linear-gradient(135deg,rgba(150,220,255,.06) 0 10px,rgba(150,220,255,.14) 10px 12px)}
 .clip.frozen{filter:saturate(.3) brightness(.8);cursor:not-allowed}
 .tb.frz.on{color:#9ddcff;border-color:#9ddcff}
+/* A stale freeze: the video no longer matches the track (click refreezes). */
+.tb.frz.stale{color:#ffd36b;border-color:#ffd36b;background:#3a2e12}
 /* Return tracks: no clips, a label in the lane, a mark by the name. */
 .trow.return .thead{background:linear-gradient(90deg,rgba(255,170,90,.08),var(--panel))}
 .retmark{color:#ffaa5a;font-size:11px;margin-right:2px}

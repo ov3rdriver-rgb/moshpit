@@ -325,6 +325,10 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Insert stages are cached (2026-11-04)
+
+- A track insert's steps now go through the stage cache like a clip's chain, keyed on the clip picture they start from. Editing another track, a later step of the insert, or scrubbing back to a frame already rendered no longer re-runs the insert from its first step; a change to the clip under it, or to the insert's own steps, renders again as before. Returns (a sum of sends) and frames under a transition still run uncached. Engine test: the same frame again does not run the insert's effect, and an edit to it renders as cold.
+
 ## Stale freezes (2026-11-04)
 
 - A freeze now records a signature of what the track's render depended on: its clips and insert, the comp's size, rate, seed and background, the tempo, the media and generators it shows, the comps it nests, the tracks under it when a clip mixes from below, and the automation (with its curves) aimed at any of that. When any of it changes, the ❄ on the header and the mixer strip turns amber (stale) and its click refreezes: the track renders again from its clips and the new video replaces the old one. Mixer settings and the freeze itself don't count. Freezes from older files have no signature and never read as stale. `freezeSignature` and `freezeStale` in the project package; unit test for what counts; the timeline e2e reseeds the comp, sees the ❄ go stale and refreezes.

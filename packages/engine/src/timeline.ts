@@ -575,6 +575,8 @@ export async function renderComp(
     return { frame: r.frame, key: null };
   };
   const graphMemo = new Map<string, Promise<{ frame: Frame; key: string | null } | null>>();
+  /** The stage key of each clip's finished picture (by depth, clip and frame), once clipImage has made it. */
+  const clipKeys = new Map<string, string | null>();
 
   /**
    * One clip at comp frame `f`, with its chain run up to step `cut` (all of it when undefined). `beyond` lets it
@@ -665,6 +667,8 @@ export async function renderComp(
       ? { cache: provider.cache!, key: stageKey('clip', ...ids), temporalSig: sig, share: provider.share?.bind(provider), fetch: provider.fetchStage?.bind(provider) }
       : undefined;
     const sourceFrames = clip.kind === 'media' ? frames.slice(0, 1) : frames;
+    // The key of this clip's finished picture, for the track insert's own stage cache (null when it can't be keyed).
+    if (cut === undefined && !cachedOnly) clipKeys.set(`${depth}:${clipId}:${f}`, cache ? stillKey(still, sourceFrames, Math.max(W, H), local, cache).key : null);
     // A history frame (the chain up to a temporal step, at an earlier frame): cached here, or made by another
     // worker (waiting beats re-rendering it), else rendered.
     if (cut !== undefined && f !== frame && cache && !cachedOnly) {
@@ -717,6 +721,8 @@ export async function renderComp(
     }
     if (!track) return null;
     let img: Frame | null = null;
+    /** The stage key of the insert's input: a plain clip's picture has one; a return's sum and a transition don't. */
+    let inKey: string | null = null;
     if (track.return) {
       // A return: the tracks under it that send to it, each at its send level, summed bottom-up (their pictures
       // are the ones the composite already rendered at this frame).
@@ -732,6 +738,8 @@ export async function renderComp(
       const clip = f >= 0 ? clipAt(track, f) : undefined;
       if (!clip) return null;
       img = await clipPicture(track, clip, f, below);
+      const into = transitionInto(track, clip);
+      if (!into || f - clip.start >= into.t.length) inKey = clipKeys.get(`${depth}:${clip.id}:${f}`) ?? null;
     }
     const full = trackChain(track), chain = cut === undefined ? full : full.slice(0, cut);
     if (!img || !chain.some((fx) => fx.on)) return img;
@@ -741,7 +749,12 @@ export async function renderComp(
       if (!memo.has(key)) memo.set(key, trackImage(trackId, f - n, i, below));
       return memo.get(key)!;
     };
-    return runChain(img, chain, c.seed, f, fitSources([img], W, H, raster), raster, f === frame && cut === undefined ? notes : {}, history);
+    // The insert's stages cache like a clip's: keyed on the clip picture they start from, so editing another
+    // track (or a step later in this insert) doesn't re-run the insert from the top.
+    const cache = inKey && provider.cache
+      ? { cache: provider.cache, key: stageKey('insert', provider.cacheTag ?? '', trackId, inKey), temporalSig: sig, share: provider.share?.bind(provider), fetch: provider.fetchStage?.bind(provider) }
+      : undefined;
+    return runChain(img, chain, c.seed, f, fitSources([img], W, H, raster), raster, f === frame && cut === undefined ? notes : {}, history, cache);
   };
 
   /** A track's picture at a frame with its whole insert, once per frame (the composite and any return reading it share it). */

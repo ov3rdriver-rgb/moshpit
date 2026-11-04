@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { offscreenRaster } from '../host/offscreen';
 import {
-  applyAutomation, applyRecipe, asStack, compDependsOn, compEffects, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill, sourceLocal, videoFrameIndex,
+  applyAutomation, applyRecipe, asStack, compDependsOn, compEffects, defaultGraph, isPlainLink, linkedGraph, defaultLfo, defaultStill, wouldLoop, framesNeeded, makeFrame, makeInstance, renderComp, renderStill, sourceLocal, StageCache, trace, videoFrameIndex,
   type Clip, type Comp, type Frame, type Graph, type Pattern, type MediaItem, type SourceProvider, type Timeline, type Track,
 } from '../src';
 
@@ -398,6 +398,22 @@ describe('track inserts', () => {
     // Frames needed: the insert's history asks for earlier video frames too.
     const v = timeline([comp('c', [track('t', [clip('kv', 0, 20, [{ media: 'v' }], [])], { chain: [makeInstance('feedback', {})] })])]);
     expect(framesNeeded(v, 'c', 6).length).toBeGreaterThan(1);
+  });
+
+  test('an insert\'s stages are cached on the clip picture they start from: the same frame again does not re-run it', async () => {
+    const crush = makeInstance('crush', { block: 24, levels: 4 });
+    const t = timeline([comp('c', [track('t', [clip('k1', 0, 10, [{ media: 'a' }], [])], { chain: [crush] })])]);
+    const p = { ...provider(), cache: new StageCache(64 * 1024 ** 2) };
+    const first = await render(t, 'c', 2, p);
+    trace.times = {};
+    const again = await render(t, 'c', 2, p);
+    const ran = crush.id in trace.times;
+    trace.times = null;
+    expect(ran).toBe(false);
+    expect(again.data).toEqual(first.data);
+    // A change to the insert's own step renders it again, with the same result as a cold render.
+    const louder = timeline([comp('c', [track('t', [clip('k1', 0, 10, [{ media: 'a' }], [])], { chain: [{ ...crush, params: { ...crush.params, levels: 2 } }] })])]);
+    expect((await render(louder, 'c', 2, p)).data).toEqual((await render(louder, 'c', 2)).data);
   });
 });
 

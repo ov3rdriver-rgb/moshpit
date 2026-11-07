@@ -1,7 +1,7 @@
 # The native app (docs/NATIVE-PLAN.md). Working names only: no product name yet.
 [workspace]
 resolver = "3"
-members = ["apps/spike"]
+members = ["apps/spike", "apps/cli", "crates/model", "crates/engine"]
 
 [workspace.package]
 version = "0.0.1"
@@ -18,9 +18,20 @@ eframe = { version = "0.37", default-features = false, features = ["wgpu", "defa
 bytemuck = "1"
 pollster = "0.4"
 anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+png = "0.17"
+tiny-skia = "0.11"
+ttf-parser = "0.25"
+fontdb = "0.23"
+model = { path = "crates/model" }
+engine = { path = "crates/engine" }
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[profile.test]
+opt-level = 2
 
 [profile.release]
 debug = false

@@ -1,0 +1,56 @@
+{
+ "app": "moshpit",
+ "version": 2,
+ "presets": [],
+ "tempo": null,
+ "modulators": [],
+ "routings": [],
+ "media": [
+  {
+   "id": "vid",
+   "name": "clip.mp4",
+   "hash": "qh",
+   "width": 640,
+   "height": 360,
+   "origin": "file",
+   "path": "clip.mp4",
+   "video": {
+    "fps": 25,
+    "duration": 4,
+    "frames": 100,
+    "hasAudio": true,
+    "proxy": "x.mov"
+   }
+  }
+ ],
+ "comps": [
+  {
+   "id": "main",
+   "name": "Main",
+   "seed": 1,
+   "longSide": 1024,
+   "aspect": "first image",
+   "background": "transparent",
+   "fps": 25,
+   "frames": 100,
+   "tracks": [
+    {
+     "id": "t1",
+     "clips": [
+      {
+       "id": "c1",
+       "sources": [
+        {
+         "media": "vid",
+         "in": 1.5
+        }
+       ],
+       "base": {},
+       "chain": []
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

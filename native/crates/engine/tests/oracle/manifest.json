@@ -1,0 +1,9008 @@
+{
+ "seed": 4417,
+ "longSide": 384,
+ "cases": [
+  {
+   "id": "fx-transform",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_2556a07f1706",
+       "type": "transform",
+       "on": true,
+       "params": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1,
+        "rot": 0,
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:transform"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-wave",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_2faeabf91945",
+       "type": "wave",
+       "on": true,
+       "params": {
+        "amount": 30,
+        "size": 160,
+        "phase": 0,
+        "dir": "horizontal"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:wave"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-feedback",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_adcad29a629e",
+       "type": "feedback",
+       "on": true,
+       "params": {
+        "frames": 8,
+        "amount": 0.8,
+        "zoom": 1.5,
+        "rot": 0,
+        "dx": 0,
+        "dy": 0,
+        "op": "trails"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:feedback"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-bleed",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_27ef0664cd21",
+       "type": "bleed",
+       "on": true,
+       "params": {
+        "frames": 8,
+        "block": 16,
+        "search": 16,
+        "refresh": 0.04,
+        "boost": 1.5
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:bleed"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-stutter",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_268098042956",
+       "type": "stutter",
+       "on": true,
+       "params": {
+        "length": 8,
+        "mode": "hold",
+        "chance": 0.5
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stutter"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-slitscan",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_fd5fd935662f",
+       "type": "slitscan",
+       "on": true,
+       "params": {
+        "frames": 16,
+        "dir": "top → bottom"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:slitscan"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-flowsort",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_63e6880cbea0",
+       "type": "flowsort",
+       "on": true,
+       "params": {
+        "block": 32,
+        "thr": 1,
+        "lo": 40,
+        "hi": 220
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:flowsort"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-vectors",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_e0a8ba304dff",
+       "type": "vectors",
+       "on": true,
+       "params": {
+        "block": 24,
+        "scale": 2,
+        "color": "green",
+        "width": 1.2,
+        "bg": "image"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:vectors"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-track",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_d5dcbebb05d7",
+       "type": "track",
+       "on": true,
+       "params": {
+        "what": "face",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "x": 0.5,
+        "y": 0.5,
+        "action": "hold still",
+        "zoom": 2,
+        "edge": "clear",
+        "pinOn": false,
+        "pin": 1,
+        "pinSize": 0.4,
+        "pinX": 0,
+        "pinY": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:track"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-lens",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_5a9bd20a6d67",
+       "type": "lens",
+       "on": true,
+       "params": {
+        "amount": 0.3,
+        "zoom": 1,
+        "edge": "clear"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:lens"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-splitter",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_09b1a8bf8ab6",
+       "type": "splitter",
+       "on": true,
+       "params": {
+        "count": 8,
+        "shift": 0.2,
+        "spread": 0,
+        "dir": "vertical"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:splitter"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-smear",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_897ebb9d374d",
+       "type": "smear",
+       "on": true,
+       "params": {
+        "length": 80,
+        "angle": 0,
+        "mode": "streak",
+        "taps": 12
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:smear"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-stretch",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_79de07390389",
+       "type": "stretch",
+       "on": true,
+       "params": {
+        "from": 0.5,
+        "amount": 0.3,
+        "dir": "down",
+        "wave": 0,
+        "jag": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stretch"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-melt",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_93a676f3cb75",
+       "type": "melt",
+       "on": true,
+       "params": {
+        "amount": 80,
+        "scale": 160,
+        "phase": 0,
+        "dir": "down",
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:melt"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-shake",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_1f613c23b8cf",
+       "type": "shake",
+       "on": true,
+       "params": {
+        "amount": 24,
+        "dir": "any",
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:shake"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-glitch",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_7bc13b9fa3ca",
+       "type": "glitch",
+       "on": true,
+       "params": {
+        "count": 12,
+        "size": 120,
+        "shift": 60,
+        "split": 16,
+        "chance": 0.7
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:glitch"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-strobe",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_10c1017eaf3a",
+       "type": "strobe",
+       "on": true,
+       "params": {
+        "every": 4,
+        "hold": 1,
+        "mode": "white",
+        "amount": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:strobe"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-ascii",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_1f07dfd1ebf3",
+       "type": "ascii",
+       "on": true,
+       "params": {
+        "cell": 12,
+        "chars": "classic",
+        "colorize": true,
+        "invert": false,
+        "bg": "black"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:ascii"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-color",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_aafcefc6afc2",
+       "type": "color",
+       "on": true,
+       "params": {
+        "bright": 0,
+        "contrast": 0,
+        "sat": 1,
+        "hue": 0,
+        "invert": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:color"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-glow",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_643cf1c94c85",
+       "type": "glow",
+       "on": true,
+       "params": {
+        "amount": 1,
+        "thr": 0.5,
+        "size": 40,
+        "tint": "#ffffff"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:glow"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-blur",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_fa6ea7563c49",
+       "type": "blur",
+       "on": true,
+       "params": {
+        "size": 12,
+        "soft": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:blur"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-solarize",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_cd90e4460732",
+       "type": "solarize",
+       "on": true,
+       "params": {
+        "amount": 1,
+        "centre": 0.5,
+        "curve": 1,
+        "mono": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:solarize"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-duotone",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_4c91fe52f885",
+       "type": "duotone",
+       "on": true,
+       "params": {
+        "dark": "#0b0c22",
+        "light": "#ff45d6",
+        "gamma": 1,
+        "amount": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:duotone"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-dither",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_b44e600cc111",
+       "type": "dither",
+       "on": true,
+       "params": {
+        "cell": 2,
+        "levels": 2,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:dither"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fx-edges",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_fd3e217eff8c",
+       "type": "edges",
+       "on": true,
+       "params": {
+        "gain": 2,
+        "passthru": 0,
+        "line": "#ffffff"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:edges"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "transform-move",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_0c2f2c8ccb11",
+       "type": "transform",
+       "on": true,
+       "params": {
+        "x": 0.2,
+        "y": -0.1,
+        "zoom": 1.3,
+        "rot": 20,
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:transform"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "transform-clear",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_3117577b48fd",
+       "type": "transform",
+       "on": true,
+       "params": {
+        "x": -0.1,
+        "y": 0,
+        "zoom": 0.6,
+        "rot": -15,
+        "edge": "clear"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:transform"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "wave-vertical",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_948ccb4734ee",
+       "type": "wave",
+       "on": true,
+       "params": {
+        "amount": 40,
+        "size": 90,
+        "phase": 0.3,
+        "dir": "vertical"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:wave"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "feedback-history",
+   "frame": 12,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_7b69234f85c3",
+       "type": "feedback",
+       "on": true,
+       "params": {
+        "frames": 6,
+        "amount": 0.8,
+        "zoom": 1.5,
+        "rot": 0,
+        "dx": 0,
+        "dy": 0,
+        "op": "trails"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:feedback"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "feedback-screen",
+   "frame": 12,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_7e5f0716dc6b",
+       "type": "feedback",
+       "on": true,
+       "params": {
+        "frames": 4,
+        "amount": 0.8,
+        "zoom": -3,
+        "rot": 4,
+        "dx": 10,
+        "dy": 0,
+        "op": "screen"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:feedback"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "bleed-history",
+   "frame": 12,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_285d703c0e80",
+       "type": "bleed",
+       "on": true,
+       "params": {
+        "frames": 5,
+        "block": 16,
+        "search": 16,
+        "refresh": 0.2,
+        "boost": 1.5
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:bleed"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "stutter-rewind",
+   "frame": 13,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_36ddf6a6776c",
+       "type": "stutter",
+       "on": true,
+       "params": {
+        "length": 8,
+        "mode": "rewind",
+        "chance": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stutter"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "stutter-hold",
+   "frame": 13,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_4eb76107b9c2",
+       "type": "stutter",
+       "on": true,
+       "params": {
+        "length": 8,
+        "mode": "hold",
+        "chance": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stutter"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "stutter-slow",
+   "frame": 13,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_b10a5f63b1f7",
+       "type": "stutter",
+       "on": true,
+       "params": {
+        "length": 8,
+        "mode": "slow",
+        "chance": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stutter"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "slitscan-history",
+   "frame": 20,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_3276a9bca45d",
+       "type": "slitscan",
+       "on": true,
+       "params": {
+        "frames": 8,
+        "dir": "top → bottom"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:slitscan"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "slitscan-across",
+   "frame": 20,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_eadabc58fb64",
+       "type": "slitscan",
+       "on": true,
+       "params": {
+        "frames": 12,
+        "dir": "right → left"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:slitscan"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "flowsort-history",
+   "frame": 4,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_7cfcabf684c1",
+       "type": "flowsort",
+       "on": true,
+       "params": {
+        "block": 32,
+        "thr": 0.5,
+        "lo": 40,
+        "hi": 220
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:flowsort"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "vectors-history",
+   "frame": 4,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_cb5f0dd701a7",
+       "type": "vectors",
+       "on": true,
+       "params": {
+        "block": 24,
+        "scale": 2,
+        "color": "green",
+        "width": 1.2,
+        "bg": "image"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:vectors"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "vectors-motion",
+   "frame": 4,
+   "history": {
+    "dx": -5,
+    "dy": 7
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_60d2e7398aff",
+       "type": "vectors",
+       "on": true,
+       "params": {
+        "block": 16,
+        "scale": 2,
+        "color": "motion",
+        "width": 1.2,
+        "bg": "black"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:vectors"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "tracker-trail",
+   "frame": 6,
+   "history": {
+    "dx": 6,
+    "dy": 3
+   },
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 2,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_a98297c5539c",
+       "type": "tracker",
+       "on": true,
+       "params": {
+        "mode": "blobs",
+        "region": "whole frame",
+        "points": 90,
+        "link": 170,
+        "from": "every colour",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "groups": 6,
+        "sat": 0.3,
+        "minSize": 6,
+        "thr": 175,
+        "count": 8,
+        "invert": true,
+        "color": "blob colour",
+        "width": 1.5,
+        "labels": true,
+        "trail": 3,
+        "gate": 80,
+        "smooth": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:tracker"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "track-colour",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 1,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_0eb99f05976d",
+       "type": "track",
+       "on": true,
+       "params": {
+        "what": "colour",
+        "target": "#ff45d6",
+        "tol": 22,
+        "x": 0.5,
+        "y": 0.5,
+        "action": "centre",
+        "zoom": 2,
+        "edge": "clear",
+        "pinOn": false,
+        "pin": 1,
+        "pinSize": 0.4,
+        "pinX": 0,
+        "pinY": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:track"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "track-bright-zoom",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_63c35397a7de",
+       "type": "track",
+       "on": true,
+       "params": {
+        "what": "brightest",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "x": 0.5,
+        "y": 0.5,
+        "action": "zoom in",
+        "zoom": 2.5,
+        "edge": "clear",
+        "pinOn": false,
+        "pin": 1,
+        "pinSize": 0.4,
+        "pinX": 0,
+        "pinY": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:track"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "track-dark-mark",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_17e011c79a89",
+       "type": "track",
+       "on": true,
+       "params": {
+        "what": "darkest",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "x": 0.5,
+        "y": 0.5,
+        "action": "mark",
+        "zoom": 2,
+        "edge": "clear",
+        "pinOn": false,
+        "pin": 1,
+        "pinSize": 0.4,
+        "pinX": 0,
+        "pinY": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:track"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "track-pin",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_a88b6dc00f3a",
+       "type": "track",
+       "on": true,
+       "params": {
+        "what": "face",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "x": 0.3,
+        "y": 0.5,
+        "action": "hold still",
+        "zoom": 2,
+        "edge": "wrap",
+        "pinOn": true,
+        "pin": 2,
+        "pinSize": 0.3,
+        "pinX": 0,
+        "pinY": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:track"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "lens-pinch",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_943c835310e3",
+       "type": "lens",
+       "on": true,
+       "params": {
+        "amount": -0.6,
+        "zoom": 1.2,
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:lens"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "splitter-horizontal",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_5e5a6c01a23e",
+       "type": "splitter",
+       "on": true,
+       "params": {
+        "count": 5,
+        "shift": -0.15,
+        "spread": 0.4,
+        "dir": "horizontal"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:splitter"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "smear-blur",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_f3c7a5dded46",
+       "type": "smear",
+       "on": true,
+       "params": {
+        "length": 60,
+        "angle": 30,
+        "mode": "blur",
+        "taps": 12
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:smear"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "stretch-up",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_8cbda7b8b7a8",
+       "type": "stretch",
+       "on": true,
+       "params": {
+        "from": 0.3,
+        "amount": 0.3,
+        "dir": "up",
+        "wave": 30,
+        "jag": 10
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stretch"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "stretch-left",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_f49a325f6df3",
+       "type": "stretch",
+       "on": true,
+       "params": {
+        "from": 0.6,
+        "amount": 0.2,
+        "dir": "left",
+        "wave": 0,
+        "jag": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:stretch"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "melt-left-clear",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_b2e6fe20ebd0",
+       "type": "melt",
+       "on": true,
+       "params": {
+        "amount": 80,
+        "scale": 160,
+        "phase": 2.5,
+        "dir": "left",
+        "edge": "clear"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:melt"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "shake-vertical",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_63937fc43328",
+       "type": "shake",
+       "on": true,
+       "params": {
+        "amount": 60,
+        "dir": "vertical",
+        "edge": "clear"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:shake"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "strobe-black",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_0868700639e1",
+       "type": "strobe",
+       "on": true,
+       "params": {
+        "every": 4,
+        "hold": 1,
+        "mode": "black",
+        "amount": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:strobe"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "strobe-invert",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_40c83321471b",
+       "type": "strobe",
+       "on": true,
+       "params": {
+        "every": 4,
+        "hold": 1,
+        "mode": "invert",
+        "amount": 0.8
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:strobe"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "strobe-transparent",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_7e5f39afdad0",
+       "type": "strobe",
+       "on": true,
+       "params": {
+        "every": 4,
+        "hold": 1,
+        "mode": "transparent",
+        "amount": 0.5
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:strobe"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "strobe-off",
+   "frame": 2,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_a07046cb06b3",
+       "type": "strobe",
+       "on": true,
+       "params": {
+        "every": 4,
+        "hold": 1,
+        "mode": "white",
+        "amount": 1
+       },
+       "seedMode": {
+        "kind": "everyFrame"
+       },
+       "seedKey": "0:strobe"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "ascii-blocks",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_dd12a7762ff2",
+       "type": "ascii",
+       "on": true,
+       "params": {
+        "cell": 10,
+        "chars": "blocks",
+        "colorize": true,
+        "invert": false,
+        "bg": "transparent"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:ascii"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "ascii-picture",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_d47f38758ac8",
+       "type": "ascii",
+       "on": true,
+       "params": {
+        "cell": 12,
+        "chars": "binary",
+        "colorize": false,
+        "invert": true,
+        "bg": "picture"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:ascii"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "color-grade",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_57242ff24073",
+       "type": "color",
+       "on": true,
+       "params": {
+        "bright": 0.1,
+        "contrast": 0.4,
+        "sat": 1.6,
+        "hue": 40,
+        "invert": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:color"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "color-invert",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_4b265a73db02",
+       "type": "color",
+       "on": true,
+       "params": {
+        "bright": 0,
+        "contrast": -0.3,
+        "sat": 0.3,
+        "hue": -120,
+        "invert": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:color"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "glow-tint",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_8c6b14a14ad2",
+       "type": "glow",
+       "on": true,
+       "params": {
+        "amount": 1.5,
+        "thr": 0.3,
+        "size": 60,
+        "tint": "#ff8800"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:glow"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "blur-hard",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_0273e70efc42",
+       "type": "blur",
+       "on": true,
+       "params": {
+        "size": 20,
+        "soft": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:blur"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "solarize-mono",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_d03238ca7c53",
+       "type": "solarize",
+       "on": true,
+       "params": {
+        "amount": 1,
+        "centre": 0.4,
+        "curve": 2,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:solarize"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "duotone-half",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_1c51c6a7e124",
+       "type": "duotone",
+       "on": true,
+       "params": {
+        "dark": "#102030",
+        "light": "#ffee88",
+        "gamma": 0.7,
+        "amount": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:duotone"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "dither-colour",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_064b4f6319b0",
+       "type": "dither",
+       "on": true,
+       "params": {
+        "cell": 3,
+        "levels": 4,
+        "mono": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:dither"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "edges-keep",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_22e9331141bb",
+       "type": "edges",
+       "on": true,
+       "params": {
+        "gain": 4,
+        "passthru": 0.5,
+        "line": "#00ffcc"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:edges"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cutout-brights",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_6be659389960",
+       "type": "cutout",
+       "on": true,
+       "params": {
+        "key": "brights",
+        "thr": 80,
+        "keep": "largest 3",
+        "holes": true,
+        "block": 6,
+        "inv": false,
+        "smooth": 2
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:cutout"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cutout-darks",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_914ac8d79e5c",
+       "type": "cutout",
+       "on": true,
+       "params": {
+        "key": "darks",
+        "thr": 90,
+        "keep": "everything",
+        "holes": false,
+        "block": 1,
+        "inv": true,
+        "smooth": 2
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:cutout"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cutout-skin",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_12bcee7e3d59",
+       "type": "cutout",
+       "on": true,
+       "params": {
+        "key": "non-skin",
+        "thr": 60,
+        "keep": "largest shape",
+        "holes": true,
+        "block": 1,
+        "inv": false,
+        "smooth": 2
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:cutout"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cutout-dull",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 1,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_62b39902dc8a",
+       "type": "cutout",
+       "on": true,
+       "params": {
+        "key": "dull colours",
+        "thr": 40,
+        "keep": "largest shape",
+        "holes": true,
+        "block": 1,
+        "inv": false,
+        "smooth": 2
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:cutout"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "quad-everywhere",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_0f630e5aeb06",
+       "type": "quad",
+       "on": true,
+       "params": {
+        "min": 4,
+        "max": 48,
+        "detail": 8,
+        "keepFine": false,
+        "maskOnly": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:quad"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "drag-bright",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_5cbbe74e88a6",
+       "type": "drag",
+       "on": true,
+       "params": {
+        "dir": "down + left",
+        "from": "bright areas",
+        "thr": 160,
+        "length": 240,
+        "step": 14,
+        "chance": 0.65
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:drag"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "drag-dark-up",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_47c2f64507ae",
+       "type": "drag",
+       "on": true,
+       "params": {
+        "dir": "up",
+        "from": "dark areas",
+        "thr": 80,
+        "length": 240,
+        "step": 14,
+        "chance": 0.65
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:drag"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "face-melt-outline",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_93ca9c89345b",
+       "type": "face",
+       "on": true,
+       "params": {
+        "method": "auto",
+        "action": "melt",
+        "size": 40,
+        "pad": 30,
+        "src": 1,
+        "outline": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:face"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "echo-screen",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_91b4ba5758cf",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 6,
+        "scale": -4,
+        "rot": -3,
+        "dx": 10,
+        "dy": 12,
+        "op": "screen",
+        "alpha": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:echo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "echo-hue",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_29f6d9d0440b",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 3,
+        "scale": 3,
+        "rot": 1.5,
+        "dx": 10,
+        "dy": 0,
+        "op": "hue",
+        "alpha": 0.9
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:echo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "echo-dodge",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_e6648dd2727d",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 2,
+        "scale": 3,
+        "rot": 1.5,
+        "dx": 10,
+        "dy": 0,
+        "op": "color-dodge",
+        "alpha": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:echo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "echo-overlay",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_bf8ebf337a34",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 3,
+        "scale": 3,
+        "rot": 1.5,
+        "dx": 10,
+        "dy": 0,
+        "op": "overlay",
+        "alpha": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:echo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "echo-exclusion",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_12a9b4bc827d",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 3,
+        "scale": 3,
+        "rot": 1.5,
+        "dx": 10,
+        "dy": 0,
+        "op": "exclusion",
+        "alpha": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:echo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "echo-lighter",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_e1491e692410",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 3,
+        "scale": 3,
+        "rot": 1.5,
+        "dx": 10,
+        "dy": 0,
+        "op": "lighter",
+        "alpha": 0.4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:echo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "labels-serif",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_df00ec502f16",
+       "type": "labels",
+       "on": true,
+       "params": {
+        "text": "Ears, Neck, Hands, Skin, Hair, Head, Legs",
+        "count": 6,
+        "size": 40,
+        "font": "serif",
+        "color": "black",
+        "rot": 0.6,
+        "tag": false,
+        "glow": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:labels"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "mirror-quad",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_c45014075cff",
+       "type": "mirror",
+       "on": true,
+       "params": {
+        "mode": "quad",
+        "seg": 6,
+        "rot": 0,
+        "zoom": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:mirror"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "mirror-bottom",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_8c3441b28174",
+       "type": "mirror",
+       "on": true,
+       "params": {
+        "mode": "bottom → top",
+        "seg": 6,
+        "rot": 0,
+        "zoom": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:mirror"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "pixelsort-red",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_f5690f6fb7a3",
+       "type": "pixelsort",
+       "on": true,
+       "params": {
+        "dir": "vertical",
+        "key": "red",
+        "lo": 30,
+        "hi": 240,
+        "chunk": 0,
+        "rev": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:pixelsort"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "noise-colour",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_44053903b0fe",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.3,
+        "scan": 0.5,
+        "spacing": 5,
+        "mono": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "tracker-bright-blobs",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 1,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_d028d7e147ab",
+       "type": "tracker",
+       "on": true,
+       "params": {
+        "mode": "blobs",
+        "region": "whole frame",
+        "points": 90,
+        "link": 170,
+        "from": "bright",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "groups": 6,
+        "sat": 0.3,
+        "minSize": 6,
+        "thr": 150,
+        "count": 8,
+        "invert": true,
+        "color": "green",
+        "width": 1.5,
+        "labels": true,
+        "trail": 0,
+        "gate": 80,
+        "smooth": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:tracker"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "tracker-faces-only",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_270424a8fdf9",
+       "type": "tracker",
+       "on": true,
+       "params": {
+        "mode": "points + lines",
+        "region": "faces only",
+        "points": 60,
+        "link": 170,
+        "from": "bright",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "groups": 6,
+        "sat": 0.3,
+        "minSize": 6,
+        "thr": 175,
+        "count": 8,
+        "invert": true,
+        "color": "green",
+        "width": 1.5,
+        "labels": true,
+        "trail": 0,
+        "gate": 80,
+        "smooth": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:tracker"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "base-strips-vertical",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "strips",
+      "count": 9,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "vertical",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-blocks-many",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "blocks",
+      "count": 14,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-screen",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "screen",
+      "alpha": 0.5,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-multiply",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "multiply",
+      "alpha": 0.9,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-hue",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "hue",
+      "alpha": 0.8,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-lighter",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "lighter",
+      "alpha": 0.6,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-overlay",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "overlay",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-hardlight",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "hard-light",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-exclusion",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "exclusion",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-layer-dodge",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "color-dodge",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-luma-inverted",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "luma key",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 2,
+      "b": 0,
+      "thr": 90,
+      "inv": true,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "base-collage-turns",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "collage",
+      "count": 20,
+      "snap": 20,
+      "zoom": 2,
+      "rot": 0.8,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "fit-contain",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 1,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "contain",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "fit-stretch",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 2,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "stretch",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "fit-placed",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0.1,
+      "py": -0.2,
+      "scale": 0.7,
+      "turn": 25
+     },
+     "chain": []
+    }
+   }
+  },
+  {
+   "id": "seed-1",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 1,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_036611941500",
+       "type": "slices",
+       "on": true,
+       "params": {
+        "mode": "shift",
+        "prob": 0.35,
+        "shift": 90,
+        "height": 26
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:slices"
+      },
+      {
+       "id": "fx_049c4cf222ef",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.12,
+        "scan": 0.25,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "seed-987654",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 987654,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_18fcd53e4543",
+       "type": "slices",
+       "on": true,
+       "params": {
+        "mode": "shift",
+        "prob": 0.35,
+        "shift": 90,
+        "height": 26
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:slices"
+      },
+      {
+       "id": "fx_60ee020b0840",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.12,
+        "scan": 0.25,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "seed-every-frame",
+   "frame": 7,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_4bf7d1324855",
+       "type": "slices",
+       "on": true,
+       "params": {
+        "mode": "shift",
+        "prob": 0.35,
+        "shift": 90,
+        "height": 26
+       },
+       "seedMode": {
+        "kind": "everyFrame"
+       },
+       "seedKey": "0:slices"
+      },
+      {
+       "id": "fx_437123bc1dd6",
+       "type": "glitch",
+       "on": true,
+       "params": {
+        "count": 12,
+        "size": 120,
+        "shift": 60,
+        "split": 16,
+        "chance": 0.7
+       },
+       "seedMode": {
+        "kind": "everyN",
+        "n": 3
+       },
+       "seedKey": "1:glitch"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "seed-instance-key",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_8ec188543bdf",
+       "type": "glitch",
+       "on": true,
+       "params": {
+        "count": 30,
+        "size": 120,
+        "shift": 60,
+        "split": 16,
+        "chance": 0.7
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "fx_3f9a1c22b0de"
+      },
+      {
+       "id": "fx_868296d4827d",
+       "type": "melt",
+       "on": true,
+       "params": {
+        "amount": 80,
+        "scale": 160,
+        "phase": 0,
+        "dir": "down",
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "fx_77aa00bb11cc"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "seed-index",
+   "frame": 0,
+   "history": null,
+   "recipe": null,
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_9ec9f9aee992",
+       "type": "shake",
+       "on": true,
+       "params": {
+        "amount": 24,
+        "dir": "any",
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "index",
+        "i": 42
+       },
+       "seedKey": "0:shake"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-mosaic-drip-portrait",
+   "frame": 0,
+   "history": null,
+   "recipe": "Mosaic drip portrait",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "white",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_4154ff372f8b",
+       "type": "cutout",
+       "on": true,
+       "params": {
+        "key": "background colour",
+        "thr": 60,
+        "keep": "largest shape",
+        "holes": true,
+        "block": 1,
+        "inv": false,
+        "smooth": 2
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:cutout"
+      },
+      {
+       "id": "fx_2b8f9bc5ea29",
+       "type": "quad",
+       "on": true,
+       "params": {
+        "min": 3,
+        "max": 56,
+        "detail": 12,
+        "keepFine": true,
+        "maskOnly": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:quad"
+      },
+      {
+       "id": "fx_3063293c25fe",
+       "type": "drag",
+       "on": true,
+       "params": {
+        "dir": "down",
+        "from": "cut-out edges",
+        "thr": 140,
+        "length": 300,
+        "step": 16,
+        "chance": 0.7
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:drag"
+      },
+      {
+       "id": "fx_b23d177667c1",
+       "type": "drag",
+       "on": true,
+       "params": {
+        "dir": "left",
+        "from": "cut-out edges",
+        "thr": 140,
+        "length": 140,
+        "step": 10,
+        "chance": 0.35
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "3:drag"
+      },
+      {
+       "id": "fx_024517bf71b2",
+       "type": "labels",
+       "on": true,
+       "params": {
+        "text": "@xxxx",
+        "count": 5,
+        "size": 24,
+        "font": "grotesk",
+        "color": "red",
+        "rot": 0,
+        "tag": true,
+        "glow": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "4:labels"
+      },
+      {
+       "id": "fx_f68422e21e78",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.08,
+        "scan": 0,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "5:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-body-part-collage",
+   "frame": 0,
+   "history": null,
+   "recipe": "Body-part collage",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "collage",
+      "count": 30,
+      "snap": 12,
+      "zoom": 1.4,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_d65facd0e725",
+       "type": "quad",
+       "on": true,
+       "params": {
+        "min": 6,
+        "max": 24,
+        "detail": 28,
+        "keepFine": true,
+        "maskOnly": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:quad"
+      },
+      {
+       "id": "fx_0632160a9b52",
+       "type": "labels",
+       "on": true,
+       "params": {
+        "text": "Ears, Neck, Hands, Skin, Hair, Head, Legs",
+        "count": 16,
+        "size": 20,
+        "font": "grotesk",
+        "color": "black",
+        "rot": 0.35,
+        "tag": false,
+        "glow": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:labels"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-landmark-mesh",
+   "frame": 0,
+   "history": null,
+   "recipe": "Landmark mesh",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_4a818807199d",
+       "type": "crush",
+       "on": true,
+       "params": {
+        "block": 1,
+        "levels": 64,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:crush"
+      },
+      {
+       "id": "fx_f4c21c51d870",
+       "type": "tracker",
+       "on": true,
+       "params": {
+        "mode": "mesh",
+        "region": "whole frame",
+        "points": 120,
+        "link": 160,
+        "from": "bright",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "groups": 6,
+        "sat": 0.3,
+        "minSize": 6,
+        "thr": 175,
+        "count": 8,
+        "invert": true,
+        "color": "green",
+        "width": 1.4,
+        "labels": true,
+        "trail": 0,
+        "gate": 80,
+        "smooth": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:tracker"
+      },
+      {
+       "id": "fx_9277ff5fbeec",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.1,
+        "scan": 0.15,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-blob-tracker",
+   "frame": 0,
+   "history": null,
+   "recipe": "Blob tracker",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "layer",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.8,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_b10801407756",
+       "type": "crush",
+       "on": true,
+       "params": {
+        "block": 1,
+        "levels": 6,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:crush"
+      },
+      {
+       "id": "fx_c70ec13e0b96",
+       "type": "tracker",
+       "on": true,
+       "params": {
+        "mode": "blobs",
+        "region": "whole frame",
+        "points": 90,
+        "link": 170,
+        "from": "bright",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "groups": 6,
+        "sat": 0.3,
+        "minSize": 6,
+        "thr": 150,
+        "count": 10,
+        "invert": true,
+        "color": "white",
+        "width": 1.5,
+        "labels": true,
+        "trail": 0,
+        "gate": 80,
+        "smooth": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:tracker"
+      },
+      {
+       "id": "fx_a0f04bedd1e7",
+       "type": "rgb",
+       "on": true,
+       "params": {
+        "rx": 6,
+        "ry": 0,
+        "bx": -6,
+        "by": 0
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:rgb"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-colour-blob-tracker",
+   "frame": 0,
+   "history": null,
+   "recipe": "Colour blob tracker",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 2,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_eebdccd77993",
+       "type": "tracker",
+       "on": true,
+       "params": {
+        "mode": "blobs",
+        "region": "whole frame",
+        "points": 90,
+        "link": 170,
+        "from": "every colour",
+        "target": "#ff2a2a",
+        "tol": 22,
+        "groups": 7,
+        "sat": 0.4,
+        "minSize": 8,
+        "thr": 175,
+        "count": 14,
+        "invert": false,
+        "color": "blob colour",
+        "width": 2,
+        "labels": true,
+        "trail": 0,
+        "gate": 80,
+        "smooth": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:tracker"
+      },
+      {
+       "id": "fx_f18097bd621e",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.06,
+        "scan": 0.2,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-classic-mosh",
+   "frame": 0,
+   "history": null,
+   "recipe": "Classic mosh",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "transparent",
+    "clip": {
+     "base": {
+      "mode": "strips",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_5dd273a39efa",
+       "type": "face",
+       "on": true,
+       "params": {
+        "method": "auto",
+        "action": "melt",
+        "size": 40,
+        "pad": 15,
+        "src": 1,
+        "outline": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:face"
+      },
+      {
+       "id": "fx_2d01cc938af8",
+       "type": "datamosh",
+       "on": true,
+       "params": {
+        "block": 16,
+        "amount": 0.4,
+        "drift": 7,
+        "frames": 6,
+        "swirl": 0.35,
+        "motion": -1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:datamosh"
+      },
+      {
+       "id": "fx_4e253c1b7f29",
+       "type": "jpeg",
+       "on": true,
+       "params": {
+        "quality": 0.45,
+        "hits": 10,
+        "passes": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:jpeg"
+      },
+      {
+       "id": "fx_8723cb18b096",
+       "type": "pixelsort",
+       "on": true,
+       "params": {
+        "dir": "vertical",
+        "key": "brightness",
+        "lo": 70,
+        "hi": 205,
+        "chunk": 0,
+        "rev": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "3:pixelsort"
+      },
+      {
+       "id": "fx_60a4827b5ddb",
+       "type": "rgb",
+       "on": true,
+       "params": {
+        "rx": 14,
+        "ry": 0,
+        "bx": -10,
+        "by": 4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "4:rgb"
+      },
+      {
+       "id": "fx_4f83ae91e673",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.12,
+        "scan": 0.25,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "5:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-moving-datamosh",
+   "frame": 0,
+   "history": null,
+   "recipe": "Moving datamosh",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_0730b58d6fa9",
+       "type": "transform",
+       "on": true,
+       "params": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1.05,
+        "rot": 0,
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:transform",
+       "anim": {
+        "x": {
+         "shape": "saw",
+         "rate": 1,
+         "sync": "clip",
+         "min": 0.45,
+         "max": 0.55,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        },
+        "rot": {
+         "shape": "sine",
+         "rate": 0.5,
+         "sync": "clip",
+         "min": 0.48,
+         "max": 0.52,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        }
+       }
+      },
+      {
+       "id": "fx_3f0ef77dc9fd",
+       "type": "bleed",
+       "on": true,
+       "params": {
+        "frames": 8,
+        "block": 16,
+        "search": 16,
+        "refresh": 0.03,
+        "boost": 2
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:bleed"
+      },
+      {
+       "id": "fx_336cd41a1c9b",
+       "type": "rgb",
+       "on": true,
+       "params": {
+        "rx": 8,
+        "ry": 0,
+        "bx": -8,
+        "by": 4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:rgb"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-kaleido-tunnel",
+   "frame": 0,
+   "history": null,
+   "recipe": "Kaleido tunnel",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_7127a09bd419",
+       "type": "mirror",
+       "on": true,
+       "params": {
+        "mode": "kaleido",
+        "seg": 8,
+        "rot": 0,
+        "zoom": 1
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:mirror",
+       "anim": {
+        "rot": {
+         "shape": "saw",
+         "rate": 1,
+         "sync": "clip",
+         "min": 0,
+         "max": 1,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        }
+       }
+      },
+      {
+       "id": "fx_8cc8de67b374",
+       "type": "feedback",
+       "on": true,
+       "params": {
+        "frames": 10,
+        "amount": 0.75,
+        "zoom": 3,
+        "rot": 2,
+        "dx": 0,
+        "dy": 0,
+        "op": "trails"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:feedback"
+      },
+      {
+       "id": "fx_0cc2a45757dd",
+       "type": "crush",
+       "on": true,
+       "params": {
+        "block": 1,
+        "levels": 10,
+        "mono": false
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:crush"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-slit-scan-drift",
+   "frame": 0,
+   "history": null,
+   "recipe": "Slit-scan drift",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_02b41edc81ad",
+       "type": "wave",
+       "on": true,
+       "params": {
+        "amount": 40,
+        "size": 220,
+        "phase": 0,
+        "dir": "horizontal"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:wave",
+       "anim": {
+        "phase": {
+         "shape": "saw",
+         "rate": 1,
+         "sync": "clip",
+         "min": 0,
+         "max": 1,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        }
+       }
+      },
+      {
+       "id": "fx_86e7bde54049",
+       "type": "slitscan",
+       "on": true,
+       "params": {
+        "frames": 24,
+        "dir": "left → right"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:slitscan"
+      },
+      {
+       "id": "fx_8158d5819128",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.06,
+        "scan": 0.2,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-stutter-cut",
+   "frame": 0,
+   "history": null,
+   "recipe": "Stutter cut",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "strips",
+      "count": 5,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_80bde8e86246",
+       "type": "transform",
+       "on": true,
+       "params": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1,
+        "rot": 0,
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:transform",
+       "anim": {
+        "y": {
+         "shape": "step",
+         "rate": 4,
+         "sync": "clip",
+         "min": 0.4,
+         "max": 0.6,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        }
+       }
+      },
+      {
+       "id": "fx_04b4b2993c6e",
+       "type": "stutter",
+       "on": true,
+       "params": {
+        "length": 6,
+        "mode": "rewind",
+        "chance": 0.6
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:stutter"
+      },
+      {
+       "id": "fx_12563e529a8a",
+       "type": "slices",
+       "on": true,
+       "params": {
+        "mode": "shift",
+        "prob": 0.4,
+        "shift": 90,
+        "height": 26
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:slices"
+      },
+      {
+       "id": "fx_2d32a39832a8",
+       "type": "rgb",
+       "on": true,
+       "params": {
+        "rx": 14,
+        "ry": 0,
+        "bx": -10,
+        "by": 4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "3:rgb"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-vhs-melt",
+   "frame": 0,
+   "history": null,
+   "recipe": "VHS melt",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_b4ecc69e8650",
+       "type": "wave",
+       "on": true,
+       "params": {
+        "amount": 12,
+        "size": 90,
+        "phase": 0,
+        "dir": "horizontal"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:wave",
+       "anim": {
+        "phase": {
+         "shape": "saw",
+         "rate": 2,
+         "sync": "clip",
+         "min": 0,
+         "max": 1,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        }
+       }
+      },
+      {
+       "id": "fx_27339a6cd26e",
+       "type": "drag",
+       "on": true,
+       "params": {
+        "dir": "down",
+        "from": "cut-out edges",
+        "thr": 140,
+        "length": 120,
+        "step": 14,
+        "chance": 0.4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:drag"
+      },
+      {
+       "id": "fx_5cab5c87fae3",
+       "type": "rgb",
+       "on": true,
+       "params": {
+        "rx": 12,
+        "ry": 0,
+        "bx": -12,
+        "by": 4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:rgb"
+      },
+      {
+       "id": "fx_4d253b4d4baf",
+       "type": "feedback",
+       "on": true,
+       "params": {
+        "frames": 4,
+        "amount": 0.5,
+        "zoom": 0.5,
+        "rot": 0,
+        "dx": 0,
+        "dy": 0,
+        "op": "screen"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "3:feedback"
+      },
+      {
+       "id": "fx_eda7652e461f",
+       "type": "noise",
+       "on": true,
+       "params": {
+        "grain": 0.18,
+        "scan": 0.45,
+        "spacing": 3,
+        "mono": true
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "4:noise"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "recipe-motion-map",
+   "frame": 0,
+   "history": null,
+   "recipe": "Motion map",
+   "still": {
+    "version": 1,
+    "seed": 4417,
+    "longSide": 1024,
+    "aspect": "first image",
+    "background": "black",
+    "clip": {
+     "base": {
+      "mode": "single",
+      "count": 6,
+      "snap": 12,
+      "zoom": 1.2,
+      "rot": 0.3,
+      "dir": "horizontal",
+      "op": "difference",
+      "alpha": 0.7,
+      "a": 0,
+      "b": 1,
+      "thr": 120,
+      "inv": false,
+      "fit": "cover",
+      "px": 0,
+      "py": 0,
+      "scale": 1,
+      "turn": 0
+     },
+     "chain": [
+      {
+       "id": "fx_111ff5fb3575",
+       "type": "transform",
+       "on": true,
+       "params": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1,
+        "rot": 0,
+        "edge": "wrap"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "0:transform",
+       "anim": {
+        "x": {
+         "shape": "sine",
+         "rate": 1,
+         "sync": "clip",
+         "min": 0.4,
+         "max": 0.6,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        },
+        "zoom": {
+         "shape": "triangle",
+         "rate": 1,
+         "sync": "clip",
+         "min": 0.2,
+         "max": 0.3,
+         "phase": 0,
+         "chance": 1,
+         "from": 0,
+         "to": 1
+        }
+       }
+      },
+      {
+       "id": "fx_9e0161d655cf",
+       "type": "vectors",
+       "on": true,
+       "params": {
+        "block": 20,
+        "scale": 3,
+        "color": "motion",
+        "width": 1.2,
+        "bg": "black"
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "1:vectors"
+      },
+      {
+       "id": "fx_8380f7a8cbca",
+       "type": "echo",
+       "on": true,
+       "params": {
+        "copies": 3,
+        "scale": 3,
+        "rot": 1.5,
+        "dx": 10,
+        "dy": 0,
+        "op": "screen",
+        "alpha": 0.4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       },
+       "seedKey": "2:echo"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "schema": {
+  "cutout": {
+   "label": "Cut-out subject",
+   "temporal": true,
+   "carries": false,
+   "maxHistory": 8,
+   "params": {
+    "key": {
+     "kind": "enum",
+     "options": [
+      "background colour",
+      "brights",
+      "darks",
+      "non-skin",
+      "dull colours",
+      "person (AI)",
+      "face (AI)",
+      "hair (AI)",
+      "clothes (AI)"
+     ],
+     "default": "background colour",
+     "label": "Remove",
+     "animatable": true
+    },
+    "thr": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 60,
+     "label": "Tolerance",
+     "animatable": true
+    },
+    "keep": {
+     "kind": "enum",
+     "options": [
+      "largest shape",
+      "largest 3",
+      "everything"
+     ],
+     "default": "largest shape",
+     "label": "Keep",
+     "animatable": true
+    },
+    "holes": {
+     "kind": "bool",
+     "default": true,
+     "label": "Fill holes",
+     "animatable": true
+    },
+    "block": {
+     "kind": "number",
+     "min": 1,
+     "max": 48,
+     "step": 1,
+     "default": 1,
+     "label": "Blocky edge",
+     "animatable": true
+    },
+    "inv": {
+     "kind": "bool",
+     "default": false,
+     "label": "Invert",
+     "animatable": true
+    },
+    "smooth": {
+     "kind": "number",
+     "min": 0,
+     "max": 8,
+     "step": 1,
+     "default": 2,
+     "label": "Matte smoothing",
+     "animatable": true
+    }
+   }
+  },
+  "quad": {
+   "label": "Detail mosaic",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "min": {
+     "kind": "number",
+     "min": 1,
+     "max": 32,
+     "step": 1,
+     "default": 4,
+     "label": "Smallest block",
+     "animatable": true
+    },
+    "max": {
+     "kind": "number",
+     "min": 8,
+     "max": 160,
+     "step": 1,
+     "default": 48,
+     "label": "Largest block",
+     "animatable": true
+    },
+    "detail": {
+     "kind": "number",
+     "min": 1,
+     "max": 80,
+     "step": 1,
+     "default": 14,
+     "label": "Split at detail",
+     "animatable": true
+    },
+    "keepFine": {
+     "kind": "bool",
+     "default": true,
+     "label": "Keep fine detail",
+     "animatable": true
+    },
+    "maskOnly": {
+     "kind": "bool",
+     "default": true,
+     "label": "Only on subject",
+     "animatable": true
+    }
+   }
+  },
+  "drag": {
+   "label": "Pixel drip",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "down",
+      "up",
+      "left",
+      "right",
+      "down + left",
+      "all four"
+     ],
+     "default": "down",
+     "label": "Direction",
+     "animatable": true
+    },
+    "from": {
+     "kind": "enum",
+     "options": [
+      "cut-out edges",
+      "bright areas",
+      "dark areas"
+     ],
+     "default": "cut-out edges",
+     "label": "Drag from",
+     "animatable": true
+    },
+    "thr": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 140,
+     "label": "Threshold",
+     "animatable": true
+    },
+    "length": {
+     "kind": "number",
+     "min": 4,
+     "max": 800,
+     "step": 1,
+     "default": 240,
+     "label": "Max length",
+     "animatable": true
+    },
+    "step": {
+     "kind": "number",
+     "min": 1,
+     "max": 64,
+     "step": 1,
+     "default": 14,
+     "label": "Stair width",
+     "animatable": true
+    },
+    "chance": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.65,
+     "label": "Drips",
+     "animatable": true
+    }
+   }
+  },
+  "tracker": {
+   "label": "Tracking overlay",
+   "temporal": true,
+   "carries": false,
+   "maxHistory": 16,
+   "params": {
+    "mode": {
+     "kind": "enum",
+     "options": [
+      "mesh",
+      "blobs",
+      "points + lines",
+      "face mesh"
+     ],
+     "default": "mesh",
+     "label": "Mode",
+     "animatable": true
+    },
+    "region": {
+     "kind": "enum",
+     "options": [
+      "whole frame",
+      "faces only",
+      "cut-out only"
+     ],
+     "default": "whole frame",
+     "label": "Region",
+     "animatable": true
+    },
+    "points": {
+     "kind": "number",
+     "min": 8,
+     "max": 300,
+     "step": 1,
+     "default": 90,
+     "label": "Points",
+     "animatable": true
+    },
+    "link": {
+     "kind": "number",
+     "min": 20,
+     "max": 700,
+     "step": 1,
+     "default": 170,
+     "label": "Max line length",
+     "animatable": true
+    },
+    "from": {
+     "kind": "enum",
+     "options": [
+      "bright",
+      "dark",
+      "skin",
+      "colour",
+      "every colour",
+      "cut-out"
+     ],
+     "default": "bright",
+     "label": "Blobs from",
+     "animatable": true
+    },
+    "target": {
+     "kind": "color",
+     "default": "#ff2a2a",
+     "label": "Track colour",
+     "animatable": true
+    },
+    "tol": {
+     "kind": "number",
+     "min": 2,
+     "max": 90,
+     "step": 1,
+     "default": 22,
+     "label": "Hue range °",
+     "animatable": true
+    },
+    "groups": {
+     "kind": "number",
+     "min": 2,
+     "max": 12,
+     "step": 1,
+     "default": 6,
+     "label": "Colour groups",
+     "animatable": true
+    },
+    "sat": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.3,
+     "label": "Min saturation",
+     "animatable": true
+    },
+    "minSize": {
+     "kind": "number",
+     "min": 1,
+     "max": 200,
+     "step": 1,
+     "default": 6,
+     "label": "Min blob size",
+     "animatable": true
+    },
+    "thr": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 175,
+     "label": "Blob threshold",
+     "animatable": true
+    },
+    "count": {
+     "kind": "number",
+     "min": 1,
+     "max": 30,
+     "step": 1,
+     "default": 8,
+     "label": "Max blobs",
+     "animatable": true
+    },
+    "invert": {
+     "kind": "bool",
+     "default": true,
+     "label": "Invert inside boxes",
+     "animatable": true
+    },
+    "color": {
+     "kind": "enum",
+     "options": [
+      "green",
+      "cyan",
+      "red",
+      "white",
+      "black",
+      "magenta",
+      "blob colour"
+     ],
+     "default": "green",
+     "label": "Line colour",
+     "animatable": true
+    },
+    "width": {
+     "kind": "number",
+     "min": 0.5,
+     "max": 6,
+     "step": 0.1,
+     "default": 1.5,
+     "label": "Line width",
+     "animatable": true
+    },
+    "labels": {
+     "kind": "bool",
+     "default": true,
+     "label": "ID labels",
+     "animatable": true
+    },
+    "trail": {
+     "kind": "number",
+     "min": 0,
+     "max": 16,
+     "step": 1,
+     "default": 0,
+     "label": "Trail frames",
+     "animatable": true
+    },
+    "gate": {
+     "kind": "number",
+     "min": 4,
+     "max": 400,
+     "step": 1,
+     "default": 80,
+     "label": "Max jump",
+     "animatable": true
+    },
+    "smooth": {
+     "kind": "number",
+     "min": 0,
+     "max": 4,
+     "step": 1,
+     "default": 1,
+     "label": "Smoothing",
+     "animatable": true
+    }
+   }
+  },
+  "labels": {
+   "label": "Type labels",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "text": {
+     "kind": "text",
+     "default": "Ears, Neck, Hands, Skin, Hair, Head, Legs",
+     "label": "Words",
+     "animatable": false
+    },
+    "count": {
+     "kind": "number",
+     "min": 1,
+     "max": 40,
+     "step": 1,
+     "default": 10,
+     "label": "How many",
+     "animatable": true
+    },
+    "size": {
+     "kind": "number",
+     "min": 8,
+     "max": 160,
+     "step": 1,
+     "default": 22,
+     "label": "Size",
+     "animatable": true
+    },
+    "font": {
+     "kind": "enum",
+     "options": [
+      "grotesk",
+      "mono",
+      "serif"
+     ],
+     "default": "grotesk",
+     "label": "Face",
+     "animatable": true
+    },
+    "color": {
+     "kind": "enum",
+     "options": [
+      "green",
+      "cyan",
+      "red",
+      "white",
+      "black",
+      "magenta"
+     ],
+     "default": "black",
+     "label": "Colour",
+     "animatable": true
+    },
+    "rot": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.3,
+     "label": "Turn 90° chance",
+     "animatable": true
+    },
+    "tag": {
+     "kind": "bool",
+     "default": false,
+     "label": "Tag background",
+     "animatable": true
+    },
+    "glow": {
+     "kind": "bool",
+     "default": false,
+     "label": "Glow",
+     "animatable": true
+    }
+   }
+  },
+  "face": {
+   "label": "Face glitch",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "method": {
+     "kind": "enum",
+     "options": [
+      "auto",
+      "skin tone",
+      "face mesh"
+     ],
+     "default": "auto",
+     "label": "Detector",
+     "animatable": true
+    },
+    "action": {
+     "kind": "enum",
+     "options": [
+      "pixelate",
+      "melt",
+      "sort",
+      "swap",
+      "invert",
+      "ghost"
+     ],
+     "default": "melt",
+     "label": "Action",
+     "animatable": true
+    },
+    "size": {
+     "kind": "number",
+     "min": 2,
+     "max": 120,
+     "step": 1,
+     "default": 40,
+     "label": "Strength",
+     "animatable": true
+    },
+    "pad": {
+     "kind": "number",
+     "min": 0,
+     "max": 80,
+     "step": 1,
+     "default": 15,
+     "label": "Padding %",
+     "animatable": true
+    },
+    "src": {
+     "kind": "source",
+     "default": 1,
+     "allowSelf": false,
+     "label": "Swap source",
+     "animatable": false
+    },
+    "outline": {
+     "kind": "bool",
+     "default": false,
+     "label": "Show boxes",
+     "animatable": true
+    }
+   }
+  },
+  "datamosh": {
+   "label": "Datamosh",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "block": {
+     "kind": "number",
+     "min": 4,
+     "max": 64,
+     "step": 1,
+     "default": 16,
+     "label": "Macroblock",
+     "animatable": true
+    },
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.4,
+     "label": "Blocks hit",
+     "animatable": true
+    },
+    "drift": {
+     "kind": "number",
+     "min": 0,
+     "max": 40,
+     "step": 1,
+     "default": 7,
+     "label": "Motion",
+     "animatable": true
+    },
+    "frames": {
+     "kind": "number",
+     "min": 1,
+     "max": 14,
+     "step": 1,
+     "default": 6,
+     "label": "Frames",
+     "animatable": true
+    },
+    "swirl": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.35,
+     "label": "Chaos",
+     "animatable": true
+    },
+    "motion": {
+     "kind": "source",
+     "default": -1,
+     "allowSelf": true,
+     "label": "Motion from",
+     "animatable": false
+    }
+   }
+  },
+  "jpeg": {
+   "label": "JPEG corrupt",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "quality": {
+     "kind": "number",
+     "min": 0.05,
+     "max": 0.95,
+     "step": 0.01,
+     "default": 0.45,
+     "label": "Quality",
+     "animatable": true
+    },
+    "hits": {
+     "kind": "number",
+     "min": 1,
+     "max": 120,
+     "step": 1,
+     "default": 10,
+     "label": "Byte hits",
+     "animatable": true
+    },
+    "passes": {
+     "kind": "number",
+     "min": 1,
+     "max": 4,
+     "step": 1,
+     "default": 1,
+     "label": "Passes",
+     "animatable": true
+    }
+   }
+  },
+  "pixelsort": {
+   "label": "Pixel sort",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "vertical",
+      "horizontal"
+     ],
+     "default": "vertical",
+     "label": "Direction",
+     "animatable": true
+    },
+    "key": {
+     "kind": "enum",
+     "options": [
+      "brightness",
+      "hue",
+      "red",
+      "blue"
+     ],
+     "default": "brightness",
+     "label": "Sort by",
+     "animatable": true
+    },
+    "lo": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 70,
+     "label": "Threshold low",
+     "animatable": true
+    },
+    "hi": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 205,
+     "label": "Threshold high",
+     "animatable": true
+    },
+    "chunk": {
+     "kind": "number",
+     "min": 0,
+     "max": 800,
+     "step": 1,
+     "default": 0,
+     "label": "Max streak",
+     "animatable": true
+    },
+    "rev": {
+     "kind": "bool",
+     "default": false,
+     "label": "Reverse",
+     "animatable": true
+    }
+   }
+  },
+  "rgb": {
+   "label": "RGB split",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "rx": {
+     "kind": "number",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "default": 14,
+     "label": "Red X",
+     "animatable": true
+    },
+    "ry": {
+     "kind": "number",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "default": 0,
+     "label": "Red Y",
+     "animatable": true
+    },
+    "bx": {
+     "kind": "number",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "default": -10,
+     "label": "Blue X",
+     "animatable": true
+    },
+    "by": {
+     "kind": "number",
+     "min": -120,
+     "max": 120,
+     "step": 1,
+     "default": 4,
+     "label": "Blue Y",
+     "animatable": true
+    }
+   }
+  },
+  "slices": {
+   "label": "Slice shift",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "mode": {
+     "kind": "enum",
+     "options": [
+      "shift",
+      "rgb split",
+      "smear"
+     ],
+     "default": "shift",
+     "label": "Mode",
+     "animatable": true
+    },
+    "prob": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.35,
+     "label": "Bands hit",
+     "animatable": true
+    },
+    "shift": {
+     "kind": "number",
+     "min": 0,
+     "max": 500,
+     "step": 1,
+     "default": 90,
+     "label": "Max shift",
+     "animatable": true
+    },
+    "height": {
+     "kind": "number",
+     "min": 2,
+     "max": 160,
+     "step": 1,
+     "default": 26,
+     "label": "Band height",
+     "animatable": true
+    }
+   }
+  },
+  "mirror": {
+   "label": "Mirror / kaleido",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "mode": {
+     "kind": "enum",
+     "options": [
+      "left → right",
+      "right → left",
+      "top → bottom",
+      "bottom → top",
+      "quad",
+      "kaleido"
+     ],
+     "default": "left → right",
+     "label": "Mode",
+     "animatable": true
+    },
+    "seg": {
+     "kind": "number",
+     "min": 2,
+     "max": 16,
+     "step": 1,
+     "default": 6,
+     "label": "Segments",
+     "animatable": true
+    },
+    "rot": {
+     "kind": "number",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 0,
+     "label": "Rotate°",
+     "animatable": true
+    },
+    "zoom": {
+     "kind": "number",
+     "min": 0.4,
+     "max": 2.5,
+     "step": 0.01,
+     "default": 1,
+     "label": "Zoom",
+     "animatable": true
+    }
+   }
+  },
+  "echo": {
+   "label": "Echo feedback",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "copies": {
+     "kind": "number",
+     "min": 1,
+     "max": 12,
+     "step": 1,
+     "default": 4,
+     "label": "Copies",
+     "animatable": true
+    },
+    "scale": {
+     "kind": "number",
+     "min": -12,
+     "max": 12,
+     "step": 0.1,
+     "default": 3,
+     "label": "Scale %/copy",
+     "animatable": true
+    },
+    "rot": {
+     "kind": "number",
+     "min": -12,
+     "max": 12,
+     "step": 0.1,
+     "default": 1.5,
+     "label": "Rotate°/copy",
+     "animatable": true
+    },
+    "dx": {
+     "kind": "number",
+     "min": -80,
+     "max": 80,
+     "step": 1,
+     "default": 10,
+     "label": "Drift X",
+     "animatable": true
+    },
+    "dy": {
+     "kind": "number",
+     "min": -80,
+     "max": 80,
+     "step": 1,
+     "default": 0,
+     "label": "Drift Y",
+     "animatable": true
+    },
+    "op": {
+     "kind": "enum",
+     "options": [
+      "difference",
+      "screen",
+      "lighter",
+      "exclusion",
+      "hue",
+      "overlay",
+      "color-dodge"
+     ],
+     "default": "difference",
+     "label": "Blend",
+     "animatable": true
+    },
+    "alpha": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "label": "Opacity",
+     "animatable": true
+    }
+   }
+  },
+  "crush": {
+   "label": "Crush",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "block": {
+     "kind": "number",
+     "min": 1,
+     "max": 48,
+     "step": 1,
+     "default": 1,
+     "label": "Pixel size",
+     "animatable": true
+    },
+    "levels": {
+     "kind": "number",
+     "min": 2,
+     "max": 64,
+     "step": 1,
+     "default": 64,
+     "label": "Colour levels",
+     "animatable": true
+    },
+    "mono": {
+     "kind": "bool",
+     "default": false,
+     "label": "Black and white",
+     "animatable": true
+    }
+   }
+  },
+  "noise": {
+   "label": "Grain + scanlines",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "grain": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.12,
+     "label": "Grain",
+     "animatable": true
+    },
+    "scan": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.25,
+     "label": "Scanlines",
+     "animatable": true
+    },
+    "spacing": {
+     "kind": "number",
+     "min": 2,
+     "max": 10,
+     "step": 1,
+     "default": 3,
+     "label": "Line spacing",
+     "animatable": true
+    },
+    "mono": {
+     "kind": "bool",
+     "default": true,
+     "label": "Mono grain",
+     "animatable": true
+    }
+   }
+  },
+  "transform": {
+   "label": "Transform",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "x": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Move X",
+     "animatable": true
+    },
+    "y": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Move Y",
+     "animatable": true
+    },
+    "zoom": {
+     "kind": "number",
+     "min": 0.25,
+     "max": 4,
+     "step": 0.01,
+     "default": 1,
+     "label": "Zoom",
+     "animatable": true
+    },
+    "rot": {
+     "kind": "number",
+     "min": -180,
+     "max": 180,
+     "step": 0.5,
+     "default": 0,
+     "label": "Rotate°",
+     "animatable": true
+    },
+    "edge": {
+     "kind": "enum",
+     "options": [
+      "wrap",
+      "clear"
+     ],
+     "default": "wrap",
+     "label": "Edges",
+     "animatable": true
+    }
+   }
+  },
+  "wave": {
+   "label": "Wave",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 300,
+     "step": 1,
+     "default": 30,
+     "label": "Amount",
+     "animatable": true
+    },
+    "size": {
+     "kind": "number",
+     "min": 4,
+     "max": 1024,
+     "step": 1,
+     "default": 160,
+     "label": "Wavelength",
+     "animatable": true
+    },
+    "phase": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Phase",
+     "animatable": true
+    },
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "horizontal",
+      "vertical"
+     ],
+     "default": "horizontal",
+     "label": "Direction",
+     "animatable": true
+    }
+   }
+  },
+  "feedback": {
+   "label": "Feedback",
+   "temporal": true,
+   "carries": true,
+   "maxHistory": 16,
+   "params": {
+    "frames": {
+     "kind": "number",
+     "min": 1,
+     "max": 16,
+     "step": 1,
+     "default": 8,
+     "label": "Memory",
+     "animatable": true
+    },
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 0.98,
+     "step": 0.01,
+     "default": 0.8,
+     "label": "Amount",
+     "animatable": true
+    },
+    "zoom": {
+     "kind": "number",
+     "min": -10,
+     "max": 10,
+     "step": 0.1,
+     "default": 1.5,
+     "label": "Zoom %/frame",
+     "animatable": true
+    },
+    "rot": {
+     "kind": "number",
+     "min": -10,
+     "max": 10,
+     "step": 0.1,
+     "default": 0,
+     "label": "Rotate°/frame",
+     "animatable": true
+    },
+    "dx": {
+     "kind": "number",
+     "min": -40,
+     "max": 40,
+     "step": 1,
+     "default": 0,
+     "label": "Drift X",
+     "animatable": true
+    },
+    "dy": {
+     "kind": "number",
+     "min": -40,
+     "max": 40,
+     "step": 1,
+     "default": 0,
+     "label": "Drift Y",
+     "animatable": true
+    },
+    "op": {
+     "kind": "enum",
+     "options": [
+      "trails",
+      "screen",
+      "lighter",
+      "difference"
+     ],
+     "default": "trails",
+     "label": "Blend",
+     "animatable": true
+    }
+   }
+  },
+  "bleed": {
+   "label": "Datamosh bleed",
+   "temporal": true,
+   "carries": true,
+   "maxHistory": 16,
+   "params": {
+    "frames": {
+     "kind": "number",
+     "min": 2,
+     "max": 16,
+     "step": 1,
+     "default": 8,
+     "label": "Memory",
+     "animatable": true
+    },
+    "block": {
+     "kind": "number",
+     "min": 4,
+     "max": 64,
+     "step": 1,
+     "default": 16,
+     "label": "Macroblock",
+     "animatable": true
+    },
+    "search": {
+     "kind": "number",
+     "min": 2,
+     "max": 64,
+     "step": 1,
+     "default": 16,
+     "label": "Search",
+     "animatable": true
+    },
+    "refresh": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.04,
+     "label": "Refresh",
+     "animatable": true
+    },
+    "boost": {
+     "kind": "number",
+     "min": 0,
+     "max": 4,
+     "step": 0.05,
+     "default": 1.5,
+     "label": "Motion boost",
+     "animatable": true
+    }
+   }
+  },
+  "stutter": {
+   "label": "Stutter",
+   "temporal": true,
+   "carries": false,
+   "maxHistory": 32,
+   "params": {
+    "length": {
+     "kind": "number",
+     "min": 2,
+     "max": 32,
+     "step": 1,
+     "default": 8,
+     "label": "Window",
+     "animatable": true
+    },
+    "mode": {
+     "kind": "enum",
+     "options": [
+      "hold",
+      "rewind",
+      "slow"
+     ],
+     "default": "hold",
+     "label": "Mode",
+     "animatable": true
+    },
+    "chance": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "label": "Chance",
+     "animatable": true
+    }
+   }
+  },
+  "slitscan": {
+   "label": "Slit-scan",
+   "temporal": true,
+   "carries": false,
+   "maxHistory": 32,
+   "params": {
+    "frames": {
+     "kind": "number",
+     "min": 2,
+     "max": 32,
+     "step": 1,
+     "default": 16,
+     "label": "Depth",
+     "animatable": true
+    },
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "top → bottom",
+      "bottom → top",
+      "left → right",
+      "right → left"
+     ],
+     "default": "top → bottom",
+     "label": "Direction",
+     "animatable": true
+    }
+   }
+  },
+  "flowsort": {
+   "label": "Flow sort",
+   "temporal": true,
+   "carries": false,
+   "maxHistory": 1,
+   "params": {
+    "block": {
+     "kind": "number",
+     "min": 8,
+     "max": 96,
+     "step": 1,
+     "default": 32,
+     "label": "Block",
+     "animatable": true
+    },
+    "thr": {
+     "kind": "number",
+     "min": 0,
+     "max": 16,
+     "step": 0.5,
+     "default": 1,
+     "label": "Motion threshold",
+     "animatable": true
+    },
+    "lo": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 40,
+     "label": "Low",
+     "animatable": true
+    },
+    "hi": {
+     "kind": "number",
+     "min": 0,
+     "max": 255,
+     "step": 1,
+     "default": 220,
+     "label": "High",
+     "animatable": true
+    }
+   }
+  },
+  "vectors": {
+   "label": "Motion vectors",
+   "temporal": true,
+   "carries": false,
+   "maxHistory": 1,
+   "params": {
+    "block": {
+     "kind": "number",
+     "min": 8,
+     "max": 96,
+     "step": 1,
+     "default": 24,
+     "label": "Block",
+     "animatable": true
+    },
+    "scale": {
+     "kind": "number",
+     "min": 0.5,
+     "max": 8,
+     "step": 0.1,
+     "default": 2,
+     "label": "Arrow scale",
+     "animatable": true
+    },
+    "color": {
+     "kind": "enum",
+     "options": [
+      "green",
+      "cyan",
+      "red",
+      "white",
+      "black",
+      "magenta",
+      "motion"
+     ],
+     "default": "green",
+     "label": "Colour",
+     "animatable": true
+    },
+    "width": {
+     "kind": "number",
+     "min": 0.5,
+     "max": 6,
+     "step": 0.1,
+     "default": 1.2,
+     "label": "Line width",
+     "animatable": true
+    },
+    "bg": {
+     "kind": "enum",
+     "options": [
+      "image",
+      "black"
+     ],
+     "default": "image",
+     "label": "Background",
+     "animatable": true
+    }
+   }
+  },
+  "track": {
+   "label": "Track",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "what": {
+     "kind": "enum",
+     "options": [
+      "face",
+      "colour",
+      "brightest",
+      "darkest"
+     ],
+     "default": "face",
+     "label": "Follow",
+     "animatable": true
+    },
+    "target": {
+     "kind": "color",
+     "default": "#ff2a2a",
+     "label": "Colour",
+     "animatable": true
+    },
+    "tol": {
+     "kind": "number",
+     "min": 2,
+     "max": 90,
+     "step": 1,
+     "default": 22,
+     "label": "Hue range °",
+     "animatable": true
+    },
+    "x": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.005,
+     "default": 0.5,
+     "pick": "x",
+     "label": "Anchor X",
+     "animatable": true
+    },
+    "y": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.005,
+     "default": 0.5,
+     "pick": "y",
+     "label": "Anchor Y",
+     "animatable": true
+    },
+    "action": {
+     "kind": "enum",
+     "options": [
+      "hold still",
+      "centre",
+      "zoom in",
+      "mark",
+      "nothing"
+     ],
+     "default": "hold still",
+     "label": "Then",
+     "animatable": true
+    },
+    "zoom": {
+     "kind": "number",
+     "min": 1,
+     "max": 6,
+     "step": 0.05,
+     "default": 2,
+     "label": "Zoom",
+     "animatable": true
+    },
+    "edge": {
+     "kind": "enum",
+     "options": [
+      "clear",
+      "wrap"
+     ],
+     "default": "clear",
+     "label": "Edges",
+     "animatable": true
+    },
+    "pinOn": {
+     "kind": "bool",
+     "default": false,
+     "label": "Pin a source to it",
+     "animatable": true
+    },
+    "pin": {
+     "kind": "source",
+     "default": 1,
+     "allowSelf": false,
+     "label": "Pinned source",
+     "animatable": false
+    },
+    "pinSize": {
+     "kind": "number",
+     "min": 0.05,
+     "max": 2,
+     "step": 0.01,
+     "default": 0.4,
+     "label": "Pin size",
+     "animatable": true
+    },
+    "pinX": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Pin offset X",
+     "animatable": true
+    },
+    "pinY": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Pin offset Y",
+     "animatable": true
+    }
+   }
+  },
+  "lens": {
+   "label": "Lens",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "amount": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.3,
+     "label": "Amount",
+     "animatable": true
+    },
+    "zoom": {
+     "kind": "number",
+     "min": 0.5,
+     "max": 2,
+     "step": 0.01,
+     "default": 1,
+     "label": "Zoom",
+     "animatable": true
+    },
+    "edge": {
+     "kind": "enum",
+     "options": [
+      "clear",
+      "wrap"
+     ],
+     "default": "clear",
+     "label": "Edges",
+     "animatable": true
+    }
+   }
+  },
+  "splitter": {
+   "label": "Splitter",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "count": {
+     "kind": "number",
+     "min": 2,
+     "max": 64,
+     "step": 1,
+     "default": 8,
+     "label": "Strips",
+     "animatable": true
+    },
+    "shift": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.2,
+     "label": "Shift",
+     "animatable": true
+    },
+    "spread": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Spread",
+     "animatable": true
+    },
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "vertical",
+      "horizontal"
+     ],
+     "default": "vertical",
+     "label": "Strips",
+     "animatable": true
+    }
+   }
+  },
+  "smear": {
+   "label": "Smear",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "length": {
+     "kind": "number",
+     "min": 0,
+     "max": 400,
+     "step": 1,
+     "default": 80,
+     "label": "Length",
+     "animatable": true
+    },
+    "angle": {
+     "kind": "number",
+     "min": -180,
+     "max": 180,
+     "step": 1,
+     "default": 0,
+     "label": "Angle°",
+     "animatable": true
+    },
+    "mode": {
+     "kind": "enum",
+     "options": [
+      "streak",
+      "blur"
+     ],
+     "default": "streak",
+     "label": "Mode",
+     "animatable": true
+    },
+    "taps": {
+     "kind": "number",
+     "min": 4,
+     "max": 32,
+     "step": 1,
+     "default": 12,
+     "label": "Quality",
+     "animatable": true
+    }
+   }
+  },
+  "stretch": {
+   "label": "Stretch",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "from": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.005,
+     "default": 0.5,
+     "label": "Line",
+     "animatable": true
+    },
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.005,
+     "default": 0.3,
+     "label": "Length",
+     "animatable": true
+    },
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "down",
+      "up",
+      "right",
+      "left"
+     ],
+     "default": "down",
+     "label": "Direction",
+     "animatable": true
+    },
+    "wave": {
+     "kind": "number",
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "default": 0,
+     "label": "Wave",
+     "animatable": true
+    },
+    "jag": {
+     "kind": "number",
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "default": 0,
+     "label": "Jaggies",
+     "animatable": true
+    }
+   }
+  },
+  "melt": {
+   "label": "Melt",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 400,
+     "step": 1,
+     "default": 80,
+     "label": "Amount",
+     "animatable": true
+    },
+    "scale": {
+     "kind": "number",
+     "min": 10,
+     "max": 600,
+     "step": 1,
+     "default": 160,
+     "label": "Scale",
+     "animatable": true
+    },
+    "phase": {
+     "kind": "number",
+     "min": 0,
+     "max": 10,
+     "step": 0.01,
+     "default": 0,
+     "label": "Phase",
+     "animatable": true
+    },
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "down",
+      "up",
+      "right",
+      "left"
+     ],
+     "default": "down",
+     "label": "Direction",
+     "animatable": true
+    },
+    "edge": {
+     "kind": "enum",
+     "options": [
+      "wrap",
+      "clear"
+     ],
+     "default": "wrap",
+     "label": "Edges",
+     "animatable": true
+    }
+   }
+  },
+  "shake": {
+   "label": "Shake",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 300,
+     "step": 1,
+     "default": 24,
+     "label": "Amount",
+     "animatable": true
+    },
+    "dir": {
+     "kind": "enum",
+     "options": [
+      "any",
+      "horizontal",
+      "vertical"
+     ],
+     "default": "any",
+     "label": "Direction",
+     "animatable": true
+    },
+    "edge": {
+     "kind": "enum",
+     "options": [
+      "wrap",
+      "clear"
+     ],
+     "default": "wrap",
+     "label": "Edges",
+     "animatable": true
+    }
+   }
+  },
+  "glitch": {
+   "label": "Glitch blocks",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "count": {
+     "kind": "number",
+     "min": 1,
+     "max": 60,
+     "step": 1,
+     "default": 12,
+     "label": "Blocks",
+     "animatable": true
+    },
+    "size": {
+     "kind": "number",
+     "min": 4,
+     "max": 400,
+     "step": 1,
+     "default": 120,
+     "label": "Block size",
+     "animatable": true
+    },
+    "shift": {
+     "kind": "number",
+     "min": 0,
+     "max": 300,
+     "step": 1,
+     "default": 60,
+     "label": "Shift",
+     "animatable": true
+    },
+    "split": {
+     "kind": "number",
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "default": 16,
+     "label": "Colour split",
+     "animatable": true
+    },
+    "chance": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.7,
+     "label": "Chance",
+     "animatable": true
+    }
+   }
+  },
+  "strobe": {
+   "label": "Strobe",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "every": {
+     "kind": "number",
+     "min": 1,
+     "max": 64,
+     "step": 1,
+     "default": 4,
+     "label": "Every N frames",
+     "animatable": true
+    },
+    "hold": {
+     "kind": "number",
+     "min": 1,
+     "max": 16,
+     "step": 1,
+     "default": 1,
+     "label": "Hold frames",
+     "animatable": true
+    },
+    "mode": {
+     "kind": "enum",
+     "options": [
+      "white",
+      "black",
+      "invert",
+      "transparent"
+     ],
+     "default": "white",
+     "label": "Flash",
+     "animatable": true
+    },
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 1,
+     "label": "Amount",
+     "animatable": true
+    }
+   }
+  },
+  "ascii": {
+   "label": "ASCII",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "cell": {
+     "kind": "number",
+     "min": 4,
+     "max": 64,
+     "step": 1,
+     "default": 12,
+     "label": "Cell size",
+     "animatable": true
+    },
+    "chars": {
+     "kind": "enum",
+     "options": [
+      "classic",
+      "blocks",
+      "digits",
+      "binary",
+      "glyphs"
+     ],
+     "default": "classic",
+     "label": "Characters",
+     "animatable": true
+    },
+    "colorize": {
+     "kind": "bool",
+     "default": true,
+     "label": "Colour from picture",
+     "animatable": true
+    },
+    "invert": {
+     "kind": "bool",
+     "default": false,
+     "label": "Invert",
+     "animatable": true
+    },
+    "bg": {
+     "kind": "enum",
+     "options": [
+      "black",
+      "transparent",
+      "picture"
+     ],
+     "default": "black",
+     "label": "Background",
+     "animatable": true
+    }
+   }
+  },
+  "color": {
+   "label": "Colour",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "bright": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Brightness",
+     "animatable": true
+    },
+    "contrast": {
+     "kind": "number",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Contrast",
+     "animatable": true
+    },
+    "sat": {
+     "kind": "number",
+     "min": 0,
+     "max": 3,
+     "step": 0.01,
+     "default": 1,
+     "label": "Saturation",
+     "animatable": true
+    },
+    "hue": {
+     "kind": "number",
+     "min": -180,
+     "max": 180,
+     "step": 1,
+     "default": 0,
+     "label": "Hue°",
+     "animatable": true
+    },
+    "invert": {
+     "kind": "bool",
+     "default": false,
+     "label": "Invert",
+     "animatable": true
+    }
+   }
+  },
+  "glow": {
+   "label": "Glow",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 3,
+     "step": 0.01,
+     "default": 1,
+     "label": "Amount",
+     "animatable": true
+    },
+    "thr": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "label": "Threshold",
+     "animatable": true
+    },
+    "size": {
+     "kind": "number",
+     "min": 1,
+     "max": 200,
+     "step": 1,
+     "default": 40,
+     "label": "Size",
+     "animatable": true
+    },
+    "tint": {
+     "kind": "color",
+     "default": "#ffffff",
+     "label": "Tint",
+     "animatable": true
+    }
+   }
+  },
+  "blur": {
+   "label": "Blur",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "size": {
+     "kind": "number",
+     "min": 0,
+     "max": 200,
+     "step": 0.5,
+     "default": 12,
+     "label": "Size",
+     "animatable": true
+    },
+    "soft": {
+     "kind": "bool",
+     "default": true,
+     "label": "Soft (gaussian)",
+     "animatable": true
+    }
+   }
+  },
+  "solarize": {
+   "label": "Solarize",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 1,
+     "label": "Amount",
+     "animatable": true
+    },
+    "centre": {
+     "kind": "number",
+     "min": 0.05,
+     "max": 0.95,
+     "step": 0.01,
+     "default": 0.5,
+     "label": "Threshold",
+     "animatable": true
+    },
+    "curve": {
+     "kind": "number",
+     "min": 0.3,
+     "max": 4,
+     "step": 0.05,
+     "default": 1,
+     "label": "Curve",
+     "animatable": true
+    },
+    "mono": {
+     "kind": "bool",
+     "default": false,
+     "label": "Black and white",
+     "animatable": true
+    }
+   }
+  },
+  "duotone": {
+   "label": "Duotone",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "dark": {
+     "kind": "color",
+     "default": "#0b0c22",
+     "label": "Shadows",
+     "animatable": true
+    },
+    "light": {
+     "kind": "color",
+     "default": "#ff45d6",
+     "label": "Highlights",
+     "animatable": true
+    },
+    "gamma": {
+     "kind": "number",
+     "min": 0.3,
+     "max": 3,
+     "step": 0.05,
+     "default": 1,
+     "label": "Gamma",
+     "animatable": true
+    },
+    "amount": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 1,
+     "label": "Amount",
+     "animatable": true
+    }
+   }
+  },
+  "dither": {
+   "label": "Dither",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "cell": {
+     "kind": "number",
+     "min": 1,
+     "max": 24,
+     "step": 1,
+     "default": 2,
+     "label": "Cell size",
+     "animatable": true
+    },
+    "levels": {
+     "kind": "number",
+     "min": 2,
+     "max": 16,
+     "step": 1,
+     "default": 2,
+     "label": "Colour levels",
+     "animatable": true
+    },
+    "mono": {
+     "kind": "bool",
+     "default": true,
+     "label": "Black and white",
+     "animatable": true
+    }
+   }
+  },
+  "edges": {
+   "label": "Edges",
+   "temporal": false,
+   "carries": false,
+   "maxHistory": null,
+   "params": {
+    "gain": {
+     "kind": "number",
+     "min": 0.1,
+     "max": 8,
+     "step": 0.1,
+     "default": 2,
+     "label": "Strength",
+     "animatable": true
+    },
+    "passthru": {
+     "kind": "number",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "label": "Keep picture",
+     "animatable": true
+    },
+    "line": {
+     "kind": "color",
+     "default": "#ffffff",
+     "label": "Line colour",
+     "animatable": true
+    }
+   }
+  }
+ },
+ "baseSchema": {
+  "mode": {
+   "kind": "enum",
+   "options": [
+    "strips",
+    "blocks",
+    "collage",
+    "layer",
+    "luma key",
+    "single"
+   ],
+   "default": "strips",
+   "label": "Mode",
+   "animatable": true
+  },
+  "count": {
+   "kind": "number",
+   "min": 2,
+   "max": 60,
+   "step": 1,
+   "default": 6,
+   "label": "Pieces",
+   "animatable": true
+  },
+  "snap": {
+   "kind": "number",
+   "min": 2,
+   "max": 64,
+   "step": 1,
+   "default": 12,
+   "label": "Grid snap",
+   "animatable": true
+  },
+  "zoom": {
+   "kind": "number",
+   "min": 0,
+   "max": 4,
+   "step": 0.05,
+   "default": 1.2,
+   "label": "Crop zoom",
+   "animatable": true
+  },
+  "rot": {
+   "kind": "number",
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "default": 0.3,
+   "label": "Rotate chance",
+   "animatable": true
+  },
+  "dir": {
+   "kind": "enum",
+   "options": [
+    "horizontal",
+    "vertical"
+   ],
+   "default": "horizontal",
+   "label": "Direction",
+   "animatable": true
+  },
+  "op": {
+   "kind": "enum",
+   "options": [
+    "difference",
+    "screen",
+    "multiply",
+    "exclusion",
+    "overlay",
+    "hard-light",
+    "lighter",
+    "hue",
+    "color-dodge"
+   ],
+   "default": "difference",
+   "label": "Blend",
+   "animatable": true
+  },
+  "alpha": {
+   "kind": "number",
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "default": 0.7,
+   "label": "Opacity",
+   "animatable": true
+  },
+  "a": {
+   "kind": "source",
+   "default": 0,
+   "allowSelf": false,
+   "label": "Source A",
+   "animatable": false
+  },
+  "b": {
+   "kind": "source",
+   "default": 1,
+   "allowSelf": false,
+   "label": "Source B",
+   "animatable": false
+  },
+  "thr": {
+   "kind": "number",
+   "min": 0,
+   "max": 255,
+   "step": 1,
+   "default": 120,
+   "label": "Key level",
+   "animatable": true
+  },
+  "inv": {
+   "kind": "bool",
+   "default": false,
+   "label": "Invert key",
+   "animatable": true
+  },
+  "fit": {
+   "kind": "enum",
+   "options": [
+    "cover",
+    "contain",
+    "stretch"
+   ],
+   "default": "cover",
+   "label": "Fit",
+   "animatable": true
+  },
+  "px": {
+   "kind": "number",
+   "min": -1,
+   "max": 1,
+   "step": 0.005,
+   "default": 0,
+   "label": "Position X",
+   "animatable": true
+  },
+  "py": {
+   "kind": "number",
+   "min": -1,
+   "max": 1,
+   "step": 0.005,
+   "default": 0,
+   "label": "Position Y",
+   "animatable": true
+  },
+  "scale": {
+   "kind": "number",
+   "min": 0.05,
+   "max": 8,
+   "step": 0.01,
+   "default": 1,
+   "label": "Scale",
+   "animatable": true
+  },
+  "turn": {
+   "kind": "number",
+   "min": -180,
+   "max": 180,
+   "step": 0.5,
+   "default": 0,
+   "label": "Rotate°",
+   "animatable": true
+  }
+ }
+}

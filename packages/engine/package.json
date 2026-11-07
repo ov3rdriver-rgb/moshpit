@@ -12,7 +12,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
-    "bench": "vitest run --config vitest.bench.config.ts bench/ --silent=false"
+    "bench": "vitest run --config vitest.bench.config.ts bench/ --silent=false",
+    "oracle": "vitest run --config vitest.oracle.config.ts"
   },
   "devDependencies": {
     "@vitest/browser": "^5.0.5",

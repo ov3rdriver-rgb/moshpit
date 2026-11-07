@@ -1,0 +1,56 @@
+{
+ "app": "moshpit",
+ "version": 1,
+ "presets": [],
+ "tempo": null,
+ "modulators": [],
+ "routings": [],
+ "media": [
+  {
+   "id": "img",
+   "name": "a.png",
+   "hash": "h1",
+   "width": 400,
+   "height": 300,
+   "origin": "file",
+   "path": "a.png"
+  }
+ ],
+ "comps": [
+  {
+   "id": "main",
+   "name": "Main",
+   "seed": 5,
+   "longSide": 768,
+   "aspect": "1:1",
+   "background": "black",
+   "tracks": [
+    {
+     "id": "t1",
+     "clips": [
+      {
+       "id": "c1",
+       "sources": [
+        "img"
+       ],
+       "base": {
+        "mode": "single"
+       },
+       "chain": [
+        {
+         "id": "fx_1",
+         "type": "rgb",
+         "on": true,
+         "params": {},
+         "seedMode": {
+          "kind": "fixed"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

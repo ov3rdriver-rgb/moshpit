@@ -1,0 +1,179 @@
+{
+ "app": "moshpit",
+ "version": 4,
+ "mainComp": "comp_b50b6cd2f4",
+ "patterns": {},
+ "media": [
+  {
+   "id": "img",
+   "name": "a.png",
+   "hash": "h1",
+   "width": 400,
+   "height": 300,
+   "origin": "file",
+   "path": "/art/a.png"
+  }
+ ],
+ "comps": [
+  {
+   "id": "comp_b50b6cd2f4",
+   "name": "Main",
+   "fps": 30,
+   "frames": 1,
+   "longSide": 1024,
+   "aspect": "first image",
+   "background": "transparent",
+   "seed": 4417,
+   "tracks": [
+    {
+     "id": "trk_3bbf286f42",
+     "name": "Track 1",
+     "blend": "normal",
+     "opacity": 1,
+     "mute": false,
+     "solo": false,
+     "clips": [
+      {
+       "id": "clip_062c6e81ef",
+       "kind": "mosh",
+       "start": 0,
+       "length": 1,
+       "sources": [
+        {
+         "media": "img"
+        }
+       ],
+       "base": {
+        "mode": "strips",
+        "count": 6,
+        "snap": 12,
+        "zoom": 1.2,
+        "rot": 0.3,
+        "dir": "horizontal",
+        "op": "difference",
+        "alpha": 0.7,
+        "a": 0,
+        "b": 1,
+        "thr": 120,
+        "inv": false,
+        "fit": "cover",
+        "px": 0,
+        "py": 0,
+        "scale": 1,
+        "turn": 0
+       },
+       "chain": [
+        {
+         "id": "fx_d01edf0da4d7",
+         "type": "face",
+         "on": true,
+         "params": {
+          "method": "auto",
+          "action": "melt",
+          "size": 40,
+          "pad": 15,
+          "src": 1,
+          "outline": false
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "0:face"
+        },
+        {
+         "id": "fx_e7f0a6260dc9",
+         "type": "datamosh",
+         "on": true,
+         "params": {
+          "block": 16,
+          "amount": 0.4,
+          "drift": 7,
+          "frames": 6,
+          "swirl": 0.35,
+          "motion": -1
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "1:datamosh"
+        },
+        {
+         "id": "fx_45a1a641c109",
+         "type": "jpeg",
+         "on": true,
+         "params": {
+          "quality": 0.45,
+          "hits": 10,
+          "passes": 1
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "2:jpeg"
+        },
+        {
+         "id": "fx_91ccfde92a31",
+         "type": "pixelsort",
+         "on": true,
+         "params": {
+          "dir": "vertical",
+          "key": "brightness",
+          "lo": 70,
+          "hi": 205,
+          "chunk": 0,
+          "rev": false
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "3:pixelsort"
+        },
+        {
+         "id": "fx_b6f41f50d7d8",
+         "type": "rgb",
+         "on": true,
+         "params": {
+          "rx": 14,
+          "ry": 0,
+          "bx": -10,
+          "by": 4
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "4:rgb"
+        },
+        {
+         "id": "fx_7a9aeff0e7d6",
+         "type": "noise",
+         "on": true,
+         "params": {
+          "grain": 0.12,
+          "scan": 0.25,
+          "spacing": 3,
+          "mono": true
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "5:noise"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "finalChain": [],
+   "automation": []
+  }
+ ],
+ "tempo": {
+  "bpm": 120,
+  "offset": 0,
+  "beatsPerBar": 4
+ },
+ "markers": [],
+ "presets": [],
+ "modulators": [],
+ "routings": []
+}

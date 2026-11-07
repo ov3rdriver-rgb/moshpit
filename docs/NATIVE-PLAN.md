@@ -1,0 +1,211 @@
+# Moshpit native: the plan
+
+Status: **proposal**, written 2026-11-07. Nothing here is decided until the owner says go. When it is, the stack section of `CLAUDE.md` changes and the decision goes in `docs/DECISIONS.md`.
+
+## 1. What and why
+
+Moshpit becomes a native desktop app in Rust: no browser, no Electron, no ffmpeg. It is a combination of three things:
+
+- **FilmCraft** (github.com/storytold/filmcraft), a Rust NLE, gives the media foundations: its own codecs and containers, exact time, audio analysis.
+- **EffectCraft** (github.com/storytold/effectcraft), a Rust compositor, gives image foundations: raster ops and optical flow, keyframe curves, blend modes, a pure-Rust face landmarker.
+- **Moshpit** keeps what neither has: the stateful glitch engine, the 40 effects, modulation (curves, LFOs, audio followers, macros, triggers, tempo grid), the timeline with inserts and sends, live performance, and the command layer as it is.
+
+It is not a fork of either app. Both are clones of their category (Premiere, After Effects). Their engines rebuild earlier frames on demand and keep no state between frames, they have no modulation and no live I/O, and their UIs are tied to their own documents. Their low-level crates are another matter: self-contained, MIT/Apache-2.0, and very close to what Moshpit needs.
+
+Why go native at all:
+
+| | Electron today | Native target |
+|---|---|---|
+| Installed size | 652 MB (Chromium 357, ffmpeg 256) | around 100 MB or less (N0 measures it) |
+| Frames between threads | copied (workers, IPC, ffmpeg pipes) | shared memory and GPU textures |
+| Datamosh | ffmpeg spawned on a file, offline | in-process, live, on the beat |
+| Audio | Web Audio | cpal, low latency, the audio clock |
+| Memory per worker | a JavaScript heap each | one process |
+
+## 2. The stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Language | Rust, edition 2024 | MSRV follows FilmCraft's (1.95 today) so their crates build |
+| GPU | wgpu | DirectX 12, Vulkan, Metal. Shaders in WGSL; the 14 GLSL ES shaders are ported by hand (they are short), checked against the CPU path |
+| UI | egui (eframe on wgpu) + egui_dock | the monitor is a wgpu texture registered with egui: no copy |
+| Video decode/encode | FilmCraft codecs | H.264 (forked for datamosh), HEVC, ProRes, VP9, AV1, AAC, Opus; MP4/MOV and Matroska containers |
+| Audio I/O | cpal | output and input (mic as a source) |
+| Audio analysis | filmcraft-audio-dsp | FFT, spectral-flux onsets, tempo, beat tracker |
+| Image ops | effectcraft-raster, -color, -keyframe | warps, blurs, optical flow, 38 blend modes, curve interpolation |
+| Face landmarks | effectcraft-segment | MediaPipe Face Landmarker in pure Rust, no ML runtime |
+| 2D drawing and text | tiny-skia + cosmic-text | labels, Type, tracker overlays; or EffectCraft's text engine (see §7) |
+| CPU parallelism | rayon | effects split by rows or tiles |
+| MIDI, OSC | midir, rosc | |
+| Camera | nokhwa | webcam input for Perform |
+| Spout / Syphon | a small FFI crate | the only `unsafe` in the workspace, kept in `platform` |
+| Files, commands | serde | `.mosh` stays the same JSON |
+| Control API, MCP | tokio + tungstenite; rmcp | the same WebSocket JSON-RPC protocol, so scripts keep working |
+| Packaging | cargo-packager | Windows installer and portable; signed Mac app later |
+
+Licences: everything above is MIT, Apache-2.0, BSD or Zlib, apart from symphonia (MPL-2.0, used unmodified by FilmCraft's audio decoding). Their notices go in our NOTICE file. The ArtCraft name and logos stay out.
+
+## 3. What we take from them
+
+All as git dependencies **pinned to a commit**, updated on purpose, never floating. Their workspaces patch egui and winit with their own forks; we use upstream egui unless a crate we take forces the fork.
+
+| Crate | From | For | How |
+|---|---|---|---|
+| `filmcraft-h264` | FilmCraft | decode, and native datamosh | **forked** into `crates/mosh-h264` (see §5.3) |
+| `filmcraft-hevc`, `-vp9`, `-av1`, `-prores`, `-aac`, `-opus` | FilmCraft | decode | git dep |
+| `filmcraft-isobmff`, `-matroska` | FilmCraft | demux both; mux MP4/MOV (moshed streams included) | git dep |
+| `filmcraft-h264enc`, `filmcraft-prores` (encode); `effectcraft-vp9enc` | both | export: H.264, ProRes 4444 with alpha, VP9 | git dep |
+| `filmcraft-time` | FilmCraft | exact rational time for media | git dep |
+| `filmcraft-audio-dsp` | FilmCraft | analysis for followers, Detect, onset seeds | git dep (no dependencies of its own) |
+| `effectcraft-raster`, `-color`, `-keyframe` | EffectCraft | image ops, flow, blends, curves | git dep |
+| `effectcraft-segment` | EffectCraft | face landmarks | git dep |
+
+What we copy as **patterns**, not code: one command registry for UI, CLI, control channel and MCP; undo as immutable project snapshots; a crash-recovery journal; a prioritised, cancellable frame server; a CI check that the engine never imports UI crates; CPU-reference vs GPU parity tests with NaN-filled scratch textures; a registry test that every time-dependent effect says so.
+
+What we leave: their project models, render pipelines, effect catalogues and UIs.
+
+## 4. Workspace layout
+
+```
+native/
+  crates/
+    model/      project model, .mosh serde, migrations v1 to current        (L0)
+    commands/   the command layer: every edit, typed args, undo snapshots  (L1)
+    engine/     frames, effects, base mixes, pipeline, stage cache         (L1)
+    timeline/   comp evaluation: tracks, clips, inserts, sends, transitions (L2)
+    modulate/   automation, LFOs, followers, macros, triggers, seed modes  (L2)
+    mosh-h264/  FilmCraft's H.264 decoder, forked for datamosh             (L0)
+    media/      decode, encode, mux, probe, proxies (on FilmCraft codecs)   (L2)
+    audio/      analysis, mixdown, playback clock                          (L2)
+    vision/     face landmarks, segmentation, tracking                     (L2)
+    gpu/        wgpu effect shaders, compositing                           (L2)
+    session/    the app session: project, history, jobs, playback          (L3)
+    control/    WebSocket JSON-RPC and the MCP server                      (L4)
+    platform/   Spout/Syphon, OS bits; the only crate allowed `unsafe`     (L4)
+    ui/         egui panels: rack, monitor, bin, timeline, lanes, mixer    (L5)
+  apps/
+    moshpit/      the desktop app
+    moshpit-cli/  render, variations, batch, watch, mcp
+  xtask/          ci: fmt, clippy, tests, layering check, goldens
+```
+
+It lives in `native/` inside this repo, so the TypeScript engine stays next to it as the reference until the switch-over.
+
+## 5. Key designs
+
+### 5.1 Frames and determinism
+- A frame stays **RGBA8, straight alpha**, as today. JPEG corruption, crush and dither depend on 8-bit quantisation, and every golden is 8-bit. Effects that need precision use f32 scratch buffers inside themselves. (This is a deliberate difference from both Craft apps, which work in linear f32.)
+- Sizes are authored at 1024 px on the long side and scaled by `k`, as now.
+- Every RNG is seeded from `(projectSeed, seedKey, frameSeedIndex)` with the same mixing as `rng.ts`, so a seed gives the same look in both engines. No global randomness anywhere in the engine.
+- Small differences between machines are accepted (DECISIONS, M5); differences between the Rust and TypeScript engines are bounded by the parity tolerance (§6).
+
+### 5.2 Effects and stateful time
+- One effect = one Rust module with a param schema (the same keys, kinds, ranges and defaults as the TypeScript schema, so `.mosh` files load), a CPU function (the reference), and optionally a WGSL kernel.
+- Temporal effects get `ctx.history(n)` (earlier inputs, rebuilt or cached, as now) **and** `ctx.previous(n)` (their own earlier output from the stage cache). The second is what neither Craft app has, and what Feedback, Datamosh bleed and stateful glitches need. A cold seek replays a short window, exactly like the TypeScript engine.
+- The stage cache keys each step on its input key, type, params and seed index, as now, and is shared across render threads in one process (no copying between workers).
+
+### 5.3 Native datamosh
+The headline new capability. FilmCraft's H.264 decoder decodes access units we hand it and keeps its reference pictures across them, and it survives corrupt input (a panic becomes a grey picture). The fork adds:
+- a **mosh mode** that relaxes two checks: an inter slice with no reference picture (it predicts from grey or the last picture) and the 16-frame `frame_num` gap limit;
+- hooks to **read and rewrite motion vectors and residuals** per macroblock as they are decoded;
+- a stream API so the timeline can **drop IDR frames, repeat P-frames, or splice clip B's P-frames onto clip A's pictures** at any point, in real time.
+
+So "Codec mosh" stops being an offline ffmpeg job and becomes an effect and a transition that play live, can be automated, and can follow the beat. Moshed results can still be written out with the H.264 encoder and MP4 muxer.
+
+### 5.4 Time and the timeline
+- The file model stays: comp frames as integers at the comp's rate, media in-points in seconds. `filmcraft-time` does the exact conversions where media meets the comp.
+- Tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, takes, freeze and flatten all port as they are. The editing commands (ripple, roll, slip, slide, auto-select) port from `packages/project`, with its unit tests translated.
+
+### 5.5 Modulation and audio
+- Curves, LFOs, audio followers, macros, triggers and the musical seed modes port from `automation.ts`, resolved per frame into plain values before a comp renders, as now.
+- Audio plays through cpal with the audio clock leading and the frame-clock fallback when the device stalls. Analysis (level, 8 bands, flux, onsets, tempo) runs on `filmcraft-audio-dsp` and is cached per file.
+
+### 5.6 Live
+MIDI learn (midir), OSC on UDP 9000 (rosc), webcam (nokhwa) and mic (cpal input) as sources, an output window on a second screen (an egui viewport), and Spout/Syphon through the `platform` crate.
+
+### 5.7 Commands, control and files
+- Every edit is a command with typed args, as now; the same names (`clip.move`, `macro.map`…), so the CLI, the control API and the MCP server keep their vocabulary. Undo keeps project snapshots.
+- The control API keeps today's WebSocket JSON-RPC with the token and origin checks; `packages/cli`'s MCP server works against the native app unchanged, and later moves into `moshpit-cli mcp`.
+- `.mosh` files: every version from 1 to current opens, through the same migration chain, translated and tested against the same fixtures. The native app writes the next version only when the format changes.
+
+### 5.8 UI
+egui with egui_dock. The panels follow today's app (rack on the left, monitor, bin, timeline with lanes, mixer, nodes, perform), styled to the prototype's edit-bay theme: dark, cyan and magenta, IBM Plex. Every widget gets an automation id so e2e tests and agents can drive it.
+
+## 6. Proving it matches
+
+- **The TypeScript engine is the oracle.** `pnpm moshpit render` renders reference PNGs for every effect alone, every base mix and every recipe at fixed seeds and frames, the way `pnpm goldens` once used the prototype. The Rust engine must match each within the current thresholds (mean delta < 1.5, SSIM > 0.97). Intentional deviations go in DECISIONS.md.
+- **Temporal effects** are checked over a run of frames, played in order and cold.
+- **GPU kernels** are checked against the Rust CPU reference.
+- **Commands** keep their unit tests, translated test by test from `packages/project/test`.
+- **The app** is driven end to end through the control API, replacing the Playwright e2e suites one by one.
+- **Speed** is measured against the ARCHITECTURE.md budgets from the first playback milestone, with `cargo xtask bench`.
+
+## 7. Milestones
+
+Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. Sizes are relative.
+
+### N0: Spike (go / no-go), small
+- [ ] `native/` workspace builds on Windows with FilmCraft's H.264 and MP4 crates pinned.
+- [ ] Decode a real phone clip and show it in an egui window from a wgpu texture, at full rate.
+- [ ] Mosh it live: drop the IDR frames and splice a second clip's P-frames onto the first, toggled by a key.
+- [ ] Measure: decode fps at 1080p, frame-to-screen latency, build time, binary size.
+- **Go if** it decodes your own footage, moshes without crashing and holds 30 fps at 1080p on this machine. Otherwise stop and record why.
+
+### N1: Engine core and stills parity, large
+- [ ] Model and `.mosh` loading for v1 to current; migrations tested on fixtures.
+- [ ] Every effect and base mix on the CPU, matching the TypeScript goldens.
+- [ ] Recipes and seeds match.
+- [ ] `moshpit-cli render` writes PNGs from a `.mosh`.
+
+### N2: Video, timeline and temporal effects, large
+- [ ] Comp evaluation: tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, freeze.
+- [ ] Temporal effects with `history` and `previous`; matching in order and cold.
+- [ ] Modulation resolved per frame: curves, LFOs, followers, macros, triggers, seed modes.
+- [ ] Export H.264, ProRes 4444 and PNG sequences from the CLI, with sound (VP9 with alpha and GIF follow by N5).
+- [ ] GPU kernels for the effects that have them today, checked against the CPU.
+
+### N3: Playback and audio, medium
+- [ ] Real-time playback with the stage cache, the audio clock and the stall fallback.
+- [ ] Audio analysis and Detect.
+- [ ] The control API and MCP server work against it.
+- [ ] Meets the ARCHITECTURE.md playback budgets.
+
+### N4: Desktop app, part 1: usable, large
+- [ ] Rack (sources, base mix, chain, generated from schemas), monitor, bin, timeline with editing tools, transport, export queue, undo.
+- [ ] Opens and saves your existing projects.
+- [ ] Packaged Windows build. **From here new features land in the native app first.**
+
+### N5: Desktop app, part 2: everything, large
+- [ ] Lanes and the curve editor, mixer, nodes, takes, variations, triggers, macros, controls.
+- [ ] Live: MIDI, OSC, camera, mic, output window, Spout.
+- [ ] Vision: face mesh, face glitch, AI cut-out, tracker.
+
+### N6: Switch-over, medium
+- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped.
+- [ ] Tester build, TESTERS.md rewritten, installers for Windows (and Mac from CI).
+- [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.
+
+## 8. The Electron app meanwhile
+
+It stays the daily driver until N4. Bug fixes and small features continue; large new features wait for the native app, so nothing is built twice. Every TypeScript change that affects pixels updates the oracle goldens.
+
+## 9. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The Craft apps are five weeks old, agent-written, alpha, mostly tested on macOS | take only low-level crates with their own tests; pin commits; N0 tests them on this machine first |
+| Their decoders are less tested on real-world camera and phone files | test with the owner's footage in N0; keep a fallback decoder path (ffmpeg as an optional external tool) if real files fail |
+| EffectCraft reports DirectX 12 problems on Windows | we don't use its GPU crate; wgpu picks Vulkan or DX12, and N0 checks both |
+| Their crates depend on forks of egui/winit and on craft-libs | take crates below their UI layer; vendor the few files we need rather than pull a whole UI stack |
+| The H.264 fork drifts from upstream | keep the fork's changes small and behind a mode flag; pull upstream fixes on a schedule |
+| egui looks like a tool by default | a theme pass in N4, against the prototype's look |
+| Text and canvas drawing won't match Chrome pixel for pixel | effects with text compare within tolerance; recorded in DECISIONS |
+| Scope: the UI is the long pole | N4 ships a usable subset; the Electron app covers the rest until N5 |
+
+## 10. Questions for the owner
+
+1. **Go after the spike?** N0 is cheap and answers most of the risk; nothing else starts before it.
+2. **No ffmpeg at all, or ffmpeg as an optional fallback** for files the Rust decoders can't read?
+3. **Mac and Linux:** Mac stays a target (from CI, once there's a remote). Linux too? It comes nearly free with this stack.
+4. **Name and look:** keep Moshpit and the prototype's edit-bay theme? (Assumed yes.)
+5. **Upstream:** contribute the H.264 mosh hooks back to FilmCraft, so the fork can stay thin?

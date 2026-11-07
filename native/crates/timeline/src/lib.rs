@@ -1,0 +1,743 @@
+//! Comp evaluation (L2), a port of timeline.ts `renderComp`: each live track's clip (base mix and chain, seeded by
+//! its clip-local frame, or its node graph) or the transition into it, through the track's insert, composited
+//! bottom-up with the track's blend and opacity; returns summing their senders; frozen tracks playing their
+//! proxy; then the comp's final chain or graph. Automation resolves the comp at each frame first (modulate).
+//! Temporal effects read earlier frames by re-rendering them (cold), or from a session's stage cache when frames
+//! play in order; carrying effects continue from their own cached output.
+
+pub mod graph;
+pub mod transitions;
+
+use engine::basemix::base_params;
+use engine::canvas::Canvas;
+use engine::generators::draw_generator;
+use engine::params::{Params, resolve};
+use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_still_with, run_chain, stage_key, still_key};
+use engine::rng::hash_str;
+use engine::still::{Still, StillClip};
+use engine::util::js_round;
+use engine::Frame;
+use graph::{GraphEnv, Linked, run_graph};
+use model::jsnum::to_js_string;
+use model::{EffectInstance, Obj};
+use modulate::triggers::RESAMPLE_DEPTH;
+use modulate::{Clip, Comp, FeatureSampler, Graph, Media, NodeSource, SourceLib, Timeline, Track, apply_automation, generator_at};
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+use transitions::{render_transition, transition_memory};
+
+/// Rendered pictures by key, shared within one render (and with the renders of its history).
+pub type Memo = RefCell<HashMap<String, Option<Rc<Frame>>>>;
+
+/// Where a host gets pixels.
+pub trait Provider {
+    /// A still image's pixels, at its own size.
+    fn image(&self, m: &Media) -> Option<Frame>;
+    /// Frame `index` of a video (counted at the comp's rate from the start of the file), scaled to `w`×`h`.
+    fn video(&self, m: &Media, index: i64, w: usize, h: usize) -> Option<Frame>;
+}
+
+// ---------- the stage cache ----------
+
+/// A size-capped LRU of render stages (cache.ts), kept for a session: the frame after each step of a chain,
+/// keyed by everything upstream of it.
+pub struct StageCache {
+    map: RefCell<HashMap<String, (Rc<Frame>, u64)>>,
+    used: Cell<usize>,
+    tick: Cell<u64>,
+    pub max_bytes: usize,
+}
+
+impl StageCache {
+    pub fn new(max_bytes: usize) -> StageCache {
+        StageCache { map: RefCell::new(HashMap::new()), used: Cell::new(0), tick: Cell::new(0), max_bytes }
+    }
+    fn touch(&self) -> u64 {
+        self.tick.set(self.tick.get() + 1);
+        self.tick.get()
+    }
+    pub fn len(&self) -> usize {
+        self.map.borrow().len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl StageStore for StageCache {
+    fn get(&self, key: &str) -> Option<Frame> {
+        let t = self.touch();
+        let mut m = self.map.borrow_mut();
+        let e = m.get_mut(key)?;
+        e.1 = t;
+        Some((*e.0).clone())
+    }
+    fn set(&self, key: String, frame: &Frame) {
+        let bytes = frame.data.len();
+        let t = self.touch();
+        let mut m = self.map.borrow_mut();
+        if let Some(old) = m.remove(&key) {
+            self.used.set(self.used.get() - old.0.data.len());
+        }
+        if bytes > self.max_bytes {
+            return;
+        }
+        m.insert(key, (Rc::new(frame.clone()), t));
+        self.used.set(self.used.get() + bytes);
+        while self.used.get() > self.max_bytes {
+            let Some(k) = m.iter().min_by_key(|e| e.1.1).map(|e| e.0.clone()) else { break };
+            let e = m.remove(&k).unwrap();
+            self.used.set(self.used.get() - e.0.data.len());
+        }
+    }
+}
+
+// ---------- clip timing ----------
+
+/// How a clip plays its source: speed, direction, and what happens past the source's end.
+#[derive(Clone, Debug, Default)]
+pub struct ClipTime {
+    pub speed: Option<f64>,
+    pub reverse: bool,
+    pub end: Option<String>,
+}
+
+impl ClipTime {
+    pub fn of(c: &Clip) -> ClipTime {
+        ClipTime { speed: c.speed, reverse: c.reverse, end: c.end.clone() }
+    }
+}
+
+/// The source-local frame a clip-local frame plays, for a source of `n` frames from the in-point (frame-exact).
+pub fn source_local(clip: Option<&ClipTime>, local: f64, n: f64) -> f64 {
+    if n <= 0.0 {
+        return 0.0;
+    }
+    let mut f = js_round(local * clip.and_then(|c| c.speed).unwrap_or(1.0));
+    if clip.is_some_and(|c| c.reverse) {
+        f = n - 1.0 - f;
+    }
+    match clip.and_then(|c| c.end.as_deref()).unwrap_or("hold") {
+        "loop" => ((f % n) + n) % n,
+        "ping-pong" => {
+            let p = (2.0 * n - 2.0).max(1.0);
+            f = ((f % p) + p) % p;
+            if f >= n { p - f } else { f }
+        }
+        _ => f.max(0.0).min(n - 1.0),
+    }
+}
+
+/// A video frame index at the comp's rate: the in-point plus the clip's playing of the rest of the video.
+pub fn video_frame_index(m: &Media, in_seconds: f64, local: f64, fps: f64, clip: Option<&ClipTime>) -> f64 {
+    let total = (m.video.as_ref().map(|v| v.duration).unwrap_or(0.0) * fps).floor().max(1.0);
+    let from = (total - 1.0).min(js_round(in_seconds * fps).max(0.0));
+    from + source_local(clip, local, total - from)
+}
+
+/// The frame of a nested comp a clip-local frame plays (the in-point is in frames).
+pub fn nested_frame_of(c: &Comp, in_frames: f64, local: f64, clip: Option<&ClipTime>) -> f64 {
+    let from = (c.frames - 1.0).max(0.0).min(in_frames.max(0.0));
+    from + source_local(clip, local, c.frames - from)
+}
+
+/// Cover size for a source of natural size sw×sh in a W×H frame, rounded to even pixels.
+pub fn cover_size(sw: f64, sh: f64, w: usize, h: usize) -> (usize, usize) {
+    let sc = (w as f64 / sw).max(h as f64 / sh);
+    let even = |v: f64| (js_round(v / 2.0) * 2.0).max(2.0) as usize;
+    (even(sw * sc), even(sh * sc))
+}
+
+pub(crate) fn empty(w: usize, h: usize) -> Frame {
+    Frame::new(w, h)
+}
+
+/// Draw a layer over a composite with a blend and an opacity (timeline.ts `composite`). An opaque normal layer on
+/// nothing is the result as-is.
+pub(crate) fn composite_over(acc: Option<&Frame>, layer: &Frame, blend: &str, opacity: f64, w: usize, h: usize) -> Frame {
+    if acc.is_none() && opacity >= 1.0 && blend == "normal" {
+        return layer.clone();
+    }
+    let mut c = match acc {
+        Some(a) => Canvas::from_frame(a),
+        None => Canvas::new(w, h),
+    };
+    let l = Canvas::from_frame(layer);
+    {
+        let mut x = c.ctx();
+        x.set_alpha(opacity.clamp(0.0, 1.0));
+        x.set_composite(if blend == "normal" { "source-over" } else { blend });
+        x.draw_image(&l.pix, 0.0, 0.0);
+    }
+    c.to_frame()
+}
+
+/// A media clip's "base mix": its single source, placed by the clip's own fit params.
+fn base_of(k: &Clip) -> Obj {
+    if k.kind != "media" {
+        return k.base.clone();
+    }
+    let own = resolve(base_params(), &k.base);
+    let mut b = resolve(base_params(), json!({ "mode": "single", "a": 0 }).as_object().unwrap());
+    for f in ["fit", "px", "py", "scale", "turn"] {
+        b.insert(f.into(), own.get(f).cloned().unwrap_or(Value::Null));
+    }
+    b
+}
+
+fn key_of(f: f64) -> String {
+    to_js_string(f)
+}
+
+// ---------- the session ----------
+
+/// Options for one render: run the final chain only up to a step, share a memo, or return one track's picture.
+#[derive(Default, Clone)]
+pub struct RenderOpts {
+    pub final_cut: Option<usize>,
+    pub memo: Option<Rc<Memo>>,
+    /// One track's picture (after its insert, before its blend): what freeze renders.
+    pub only_track: Option<String>,
+}
+
+/// A render session over a timeline: the provider, audio features, and (when frames play in order) a stage cache.
+pub struct Session<'a> {
+    pub tl: &'a Timeline,
+    pub provider: &'a dyn Provider,
+    pub sampler: Option<&'a dyn FeatureSampler>,
+    pub cache: Option<StageCache>,
+    images: RefCell<HashMap<String, Option<Rc<Frame>>>>,
+}
+
+enum Fetched {
+    /// The source is gone: skip it.
+    Gone,
+    Got(Frame, Option<String>),
+    /// Only the key was asked for.
+    Key(Option<String>),
+}
+
+impl<'a> Session<'a> {
+    pub fn new(tl: &'a Timeline, provider: &'a dyn Provider) -> Session<'a> {
+        Session { tl, provider, sampler: None, cache: None, images: RefCell::new(HashMap::new()) }
+    }
+    /// Keep a stage cache of up to `max_bytes` across renders (frames played in order continue from it).
+    pub fn with_cache(mut self, max_bytes: usize) -> Self {
+        self.cache = Some(StageCache::new(max_bytes));
+        self
+    }
+    pub fn with_sampler(mut self, s: &'a dyn FeatureSampler) -> Self {
+        self.sampler = Some(s);
+        self
+    }
+
+    /// A comp at a frame, at a long side (default: the comp's).
+    pub fn render(&self, comp_id: &str, frame: f64, long_side: Option<f64>) -> Result<Frame, String> {
+        self.render_comp(comp_id, frame, long_side, 0, RenderOpts::default())
+    }
+
+    /// A comp's output size at a long side. "first image" takes the first source of the earliest clip.
+    pub fn comp_size(&self, comp: &Comp, long_side: f64, depth: usize) -> (usize, usize) {
+        let mut first = None;
+        if comp.aspect == "first image" {
+            let mut clips: Vec<&Clip> = comp.tracks.iter().flat_map(|t| &t.clips).collect();
+            clips.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+            for c in clips {
+                let Some(s) = c.all_sources().into_iter().find(|s| s.below != Some(true)) else { continue };
+                let size = if let Some(id) = &s.media {
+                    self.tl.media(id).filter(|m| m.width > 0.0).map(|m| (m.width as usize, m.height as usize))
+                } else if let Some(n) = s.comp.as_ref().and_then(|id| self.tl.comp(id)).filter(|_| depth < 8) {
+                    Some(self.comp_size(n, n.long_side, depth + 1))
+                } else {
+                    None
+                };
+                if size.is_some() {
+                    first = size;
+                    break;
+                }
+            }
+        }
+        frame_size(long_side, &comp.aspect, first)
+    }
+
+    /// A nested comp renders at its own aspect, scaled like its parent.
+    fn nested_size(&self, n: &Comp, parent: &Comp, w: usize, h: usize) -> (usize, usize) {
+        let scale = w.max(h) as f64 / parent.long_side;
+        self.comp_size(n, js_round(n.long_side * scale).max(8.0), 0)
+    }
+
+    fn image(&self, m: &Media) -> Option<Frame> {
+        if let Some(f) = self.images.borrow().get(&m.hash) {
+            return f.as_ref().map(|f| (**f).clone());
+        }
+        let f = match &m.generator {
+            Some(g) => Some(draw_generator(&g.kind, &g.params, (m.width as usize).max(1), (m.height as usize).max(1))),
+            None => self.provider.image(m),
+        };
+        let f = f.map(Rc::new);
+        self.images.borrow_mut().insert(m.hash.clone(), f.clone());
+        f.map(|f| (*f).clone())
+    }
+
+    pub fn render_comp(&self, comp_id: &str, frame: f64, long_side: Option<f64>, depth: usize, opts: RenderOpts) -> Result<Frame, String> {
+        let found = self.tl.comp(comp_id).ok_or_else(|| format!("No comp {comp_id}."))?;
+        let r = Render::new(self, found, frame, long_side, depth, opts.memo.clone());
+        Ok(r.run(&opts))
+    }
+}
+
+/// One renderComp call.
+struct Render<'s, 'a> {
+    s: &'s Session<'a>,
+    found: &'a Comp,
+    frame: f64,
+    long_side: Option<f64>,
+    depth: usize,
+    comp: Rc<Comp>,
+    w: usize,
+    h: usize,
+    sig: String,
+    memo: Rc<Memo>,
+    graph_memo: Memo,
+    ats: RefCell<HashMap<String, Rc<Comp>>>,
+}
+
+impl<'s, 'a> Render<'s, 'a> {
+    fn new(s: &'s Session<'a>, found: &'a Comp, frame: f64, long_side: Option<f64>, depth: usize, memo: Option<Rc<Memo>>) -> Self {
+        let mut r = Render {
+            s,
+            found,
+            frame,
+            long_side,
+            depth,
+            comp: Rc::new(found.clone()),
+            w: 0,
+            h: 0,
+            sig: format!("{}:{depth}", found.id),
+            memo: memo.unwrap_or_default(),
+            graph_memo: Memo::default(),
+            ats: RefCell::new(HashMap::new()),
+        };
+        r.comp = r.at(frame);
+        let (w, h) = s.comp_size(&r.comp, long_side.unwrap_or(r.comp.long_side), 0);
+        r.w = w;
+        r.h = h;
+        r
+    }
+
+    /// The comp as its automation makes it at a frame.
+    fn at(&self, f: f64) -> Rc<Comp> {
+        let k = key_of(f);
+        if let Some(c) = self.ats.borrow().get(&k) {
+            return c.clone();
+        }
+        let tl = self.s.tl;
+        let c = Rc::new(apply_automation(self.found, f, &tl.patterns, &tl.tempo, self.s.sampler, &tl.markers, SourceLib { media: &tl.media, comps: &tl.comps }));
+        self.ats.borrow_mut().insert(k, c.clone());
+        c
+    }
+
+    fn memo(&self, key: String, make: impl FnOnce() -> Option<Frame>) -> Option<Frame> {
+        if let Some(v) = self.memo.borrow().get(&key) {
+            return v.as_ref().map(|f| (**f).clone());
+        }
+        let v = make().map(Rc::new);
+        self.memo.borrow_mut().insert(key, v.clone());
+        v.map(|f| (*f).clone())
+    }
+
+    fn cache(&self) -> Option<&StageCache> {
+        self.s.cache.as_ref()
+    }
+
+    /// A source's raw frame at comp frame `f` (clip-local `local`), with a stage-cache key when it has one.
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_source(&self, s: &NodeSource, c: &Comp, local: f64, f: f64, below: Option<&Frame>, time: Option<&ClipTime>, pixels: bool) -> Fetched {
+        let (w, h) = (self.w, self.h);
+        if s.is_composite() {
+            return Fetched::Gone;
+        }
+        if s.is_below() {
+            return if pixels { Fetched::Got(below.cloned().unwrap_or_else(|| empty(w, h)), None) } else { Fetched::Key(None) };
+        }
+        if let Some(mid) = &s.media {
+            let Some(m) = self.s.tl.media(mid) else { return Fetched::Gone };
+            let m = if m.generator.is_some() { generator_at(c, f, &self.s.tl.patterns, &self.s.tl.tempo, m, self.s.sampler) } else { m.clone() };
+            if m.video.is_none() {
+                let key = Some(format!(":{}", m.hash));
+                if !pixels {
+                    return Fetched::Key(key);
+                }
+                return match self.s.image(&m) {
+                    Some(img) => Fetched::Got(img, key),
+                    None => Fetched::Gone,
+                };
+            }
+            let (vw, vh) = cover_size(m.width, m.height, w, h);
+            let index = video_frame_index(&m, s.in_.unwrap_or(0.0), local, c.fps, time);
+            let key = Some(format!("{}:{}@{}@{vw}x{vh}", m.hash, m.id, to_js_string(index)));
+            if !pixels {
+                return Fetched::Key(key);
+            }
+            return match self.s.provider.video(&m, index as i64, vw, vh) {
+                Some(v) => Fetched::Got(v, key),
+                None => Fetched::Gone,
+            };
+        }
+        let Some(cid) = &s.comp else { return Fetched::Gone };
+        let Some(n) = self.s.tl.comp(cid) else { return Fetched::Gone };
+        if !pixels {
+            return Fetched::Key(None);
+        }
+        let (nw, nh) = self.s.nested_size(n, c, w, h);
+        let nf = nested_frame_of(n, js_round(s.in_.unwrap_or(0.0)), local, time);
+        match self.s.render_comp(cid, nf, Some(nw.max(nh) as f64), self.depth + 1, RenderOpts::default()) {
+            Ok(f) => Fetched::Got(f, None),
+            Err(_) => Fetched::Gone,
+        }
+    }
+
+    /// One clip at comp frame `f`, its chain run up to step `cut`. `beyond` lets it play on past its end (under a
+    /// transition). `cached_only` answers only from the stage cache.
+    #[allow(clippy::too_many_arguments)]
+    fn clip_image(&self, clip_id: &str, f: f64, cut: Option<usize>, below: Option<&Frame>, rdepth: usize, cached_only: bool, beyond: bool) -> Option<Frame> {
+        let c = if f == self.frame { self.comp.clone() } else { self.at(f) };
+        let clip = c.clip(clip_id)?;
+        if f < clip.start || (!beyond && f >= clip.start + clip.length) {
+            return None;
+        }
+        let local = f - clip.start;
+        let time = ClipTime::of(clip);
+        let (w, h) = (self.w, self.h);
+        if clip.graph.is_some() {
+            if cached_only {
+                return None;
+            }
+            let env = ClipGraph { r: self, clip_id, start: clip.start, seed: clip.seed.unwrap_or(c.seed), below, time: time.clone(), scope: format!("{}:{clip_id}", self.depth) };
+            return run_graph(&env, f);
+        }
+        let mut frames = Vec::new();
+        let mut ids: Vec<Value> = vec![json!(""), json!(clip.kind), json!(w), json!(h)];
+        let mut cacheable = self.cache().is_some();
+        for s in &clip.sources {
+            match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only) {
+                Fetched::Gone => continue,
+                Fetched::Got(img, key) => {
+                    frames.push(img);
+                    match key {
+                        Some(k) => ids.push(json!(k)),
+                        None => cacheable = false,
+                    }
+                }
+                Fetched::Key(key) => match key {
+                    Some(k) => ids.push(json!(k)),
+                    None => cacheable = false,
+                },
+            }
+        }
+        // A resample trigger feeds the clip's own output at its last hit back in as a source.
+        if let (Some(from), true, None) = (clip.resample_from, rdepth < RESAMPLE_DEPTH, cut) {
+            if !cached_only {
+                let key = format!("{}:{clip_id}:resample:{}", self.depth, key_of(from));
+                if let Some(r) = self.memo(key, || self.clip_image(clip_id, from, None, below, rdepth + 1, false, false)) {
+                    frames.push(r);
+                }
+            }
+            ids.extend([json!("resample"), json!(from), json!(self.sig)]);
+        }
+        let chain: Vec<EffectInstance> = match cut {
+            Some(n) => clip.chain[..n.min(clip.chain.len())].to_vec(),
+            None => clip.chain.clone(),
+        };
+        let still = Still {
+            version: 1,
+            seed: clip.seed.unwrap_or(c.seed),
+            long_side: w.max(h) as f64,
+            aspect: format!("{w}:{h}"),
+            background: c.background.clone(),
+            clip: StillClip { base: base_of(clip), chain },
+        };
+        let cache = match (cacheable, self.cache()) {
+            (true, Some(store)) => Some(ChainCache { store, key: stage_key("clip", &Value::Array(ids)), temporal_sig: self.sig.clone() }),
+            _ => None,
+        };
+        let source_frames: Vec<Frame> = if clip.kind == "media" { frames.into_iter().take(1).collect() } else { frames };
+        let long = w.max(h) as f64;
+        if cached_only {
+            let cache = cache?;
+            return cache.store.get(&still_key(&still, &source_frames, long, local, &cache));
+        }
+        // A history frame already cached (a host playing in order rendered it).
+        if let (Some(cache), Some(_)) = (&cache, cut) {
+            if f != self.frame {
+                if let Some(hit) = cache.store.get(&still_key(&still, &source_frames, long, local, cache)) {
+                    return Some(hit);
+                }
+            }
+        }
+        let history = |i: usize, n: usize| {
+            let g = f - n as f64;
+            self.memo(format!("{}:{clip_id}:{}:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i), below, 0, false, false))
+        };
+        let previous = |i: usize, n: usize| {
+            let g = f - n as f64;
+            self.memo(format!("{}:{clip_id}:{}:prev:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i + 1), below, 0, true, false))
+        };
+        Some(render_still_with(&still, &source_frames, long, local, Some(&history), Some(&previous), cache.as_ref()).frame)
+    }
+
+    /// A track's picture at comp frame `f`: its clip (or the returns' sum, or its frozen proxy) through its
+    /// insert cut at step `cut`. None where nothing is live.
+    fn track_image(&self, track_id: &str, f: f64, cut: Option<usize>, below: Option<&Frame>) -> Option<Frame> {
+        let c = if f == self.frame { self.comp.clone() } else { self.at(f) };
+        let track = c.track(track_id)?;
+        let (w, h) = (self.w, self.h);
+        if let Some(fr) = &track.frozen {
+            if f < fr.from || f >= fr.to {
+                return None;
+            }
+            let src = NodeSource { media: Some(fr.media.clone()), ..Default::default() };
+            let Fetched::Got(img, _) = self.fetch_source(&src, &c, f - fr.from, f, None, None, true) else { return None };
+            if img.width == w && img.height == h {
+                return Some(img);
+            }
+            return Some(fit_sources(&[img], w, h, &cover()).remove(0).frame);
+        }
+        let img = if track.is_return {
+            // The tracks that send to it, each at its send level, summed bottom-up. Tracks above it that mix from
+            // below, and other returns above it, can't be heard.
+            let order = c.live_tracks();
+            let at = order.iter().position(|x| x.id == track_id).map(|i| i as i64).unwrap_or(-1);
+            let mut img: Option<Frame> = None;
+            for (i, tr) in order.iter().enumerate().rev() {
+                let i = i as i64;
+                let level = if i == at { 0.0 } else { tr.send_level(track_id) };
+                if level == 0.0 || level.is_nan() {
+                    continue;
+                }
+                if i < at && (tr.is_return || (tr.frozen.is_none() && tr.clips.iter().any(|k| k.all_sources().iter().any(|s| s.below == Some(true))))) {
+                    continue;
+                }
+                if let Some(pic) = self.track_pic(&tr.id, f, if i < at { None } else { below }) {
+                    img = Some(composite_over(img.as_ref(), &pic, "normal", level, w, h));
+                }
+            }
+            img?
+        } else {
+            let clip = if f >= 0.0 { track.clip_at(f)? } else { return None };
+            self.clip_picture(&c, track, clip, f, below)?
+        };
+        let full = track.insert();
+        let chain = match cut {
+            Some(n) => &full[..n.min(full.len())],
+            None => full,
+        };
+        if !chain.iter().any(|fx| fx.on) {
+            return Some(img);
+        }
+        let history = |i: usize, n: usize| {
+            let g = f - n as f64;
+            self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(g)), || self.track_image(track_id, g, Some(i), below))
+        };
+        let sources = fit_sources(std::slice::from_ref(&img), w, h, &cover());
+        Some(run_chain(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history)))
+    }
+
+    /// A track's picture with its whole insert, once per frame.
+    fn track_pic(&self, track_id: &str, f: f64, below: Option<&Frame>) -> Option<Frame> {
+        self.memo(format!("{}:tpic:{track_id}:{}", self.depth, key_of(f)), || self.track_image(track_id, f, None, below))
+    }
+
+    /// The live clip's picture: the clip, or the transition into it with the clip before played on.
+    fn clip_picture(&self, c: &Comp, track: &Track, clip: &Clip, f: f64, below: Option<&Frame>) -> Option<Frame> {
+        let i = f - clip.start;
+        let Some((from, t)) = track.transition_into(clip).filter(|(_, t)| i < t.length) else {
+            return self.clip_image(&clip.id, f, None, below, 0, false, false);
+        };
+        let b = self.clip_image(&clip.id, f, None, below, 0, false, false);
+        let a = self.clip_image(&from.id, f, None, below, 0, false, true);
+        let tkey = |g: f64| stage_key("transition", &json!(["", self.sig, track.id, g, self.w, self.h]));
+        let (mut prev, mut b_prev) = (None, None);
+        if transition_memory(&t.kind) {
+            prev = self.cache().and_then(|cache| cache.get(&tkey(f - 1.0)));
+            if prev.is_none() {
+                let g = f - 1.0;
+                prev = self.memo(format!("{}:track:{}:{}:0", self.depth, track.id, key_of(g)), || self.track_image(&track.id, g, Some(0), below));
+            }
+            b_prev = if i == 0.0 { prev.clone() } else { self.clip_image(&clip.id, f - 1.0, None, below, 0, false, false) };
+        }
+        let seed = hash_str(&format!("{}:{}:{}:{}", to_js_string(c.seed), track.id, from.id, key_of(f)));
+        let img = render_transition(t, a, b, prev.as_ref(), b_prev.as_ref(), i, seed);
+        if let (Some(img), Some(cache)) = (&img, self.cache()) {
+            if transition_memory(&t.kind) {
+                cache.set(tkey(f), img);
+            }
+        }
+        img
+    }
+
+    fn run(&self, opts: &RenderOpts) -> Frame {
+        let (w, h) = (self.w, self.h);
+        let comp = self.comp.clone();
+        let mut acc: Option<Frame> = None;
+        for track in comp.live_tracks().into_iter().rev() {
+            if self.depth > 8 {
+                continue;
+            }
+            let img = self.track_pic(&track.id, self.frame, acc.as_ref());
+            if opts.only_track.as_deref() == Some(&track.id) {
+                return img.unwrap_or_else(|| empty(w, h));
+            }
+            if let Some(img) = img {
+                acc = Some(composite_over(acc.as_ref(), &img, &track.blend, track.opacity, w, h));
+            }
+        }
+        let out = acc.unwrap_or_else(|| empty(w, h));
+        if comp.final_graph.is_some() && opts.final_cut.is_none() {
+            let env = FinalGraph { r: self, composite: out.clone() };
+            return run_graph(&env, self.frame).unwrap_or(out);
+        }
+        let chain: &[EffectInstance] = match opts.final_cut {
+            Some(n) => &comp.final_chain[..n.min(comp.final_chain.len())],
+            None => &comp.final_chain,
+        };
+        if !chain.iter().any(|f| f.on) {
+            return out;
+        }
+        let sources = fit_sources(std::slice::from_ref(&out), w, h, &cover());
+        let history = |i: usize, n: usize| {
+            let g = self.frame - n as f64;
+            if g < 0.0 {
+                return None;
+            }
+            self.memo(format!("{}:final:{}:{i}", self.depth, key_of(g)), || self.composite_at(g, Some(i)))
+        };
+        run_chain(out, chain, comp.seed, self.frame, &sources, &mut BTreeMap::new(), Some(&history))
+    }
+
+    /// The comp at another frame with its final chain cut at a step (sharing this render's memo).
+    fn composite_at(&self, g: f64, final_cut: Option<usize>) -> Option<Frame> {
+        let opts = RenderOpts { final_cut, memo: Some(self.memo.clone()), only_track: None };
+        self.s.render_comp(&self.found.id, g, self.long_side, self.depth, opts).ok()
+    }
+}
+
+fn cover() -> Params {
+    Params(resolve(base_params(), &Obj::new()))
+}
+
+/// A clip's node graph, read through the render.
+struct ClipGraph<'r, 's, 'a> {
+    r: &'r Render<'s, 'a>,
+    clip_id: &'r str,
+    start: f64,
+    seed: f64,
+    below: Option<&'r Frame>,
+    time: ClipTime,
+    scope: String,
+}
+
+impl GraphEnv for ClipGraph<'_, '_, '_> {
+    fn size(&self) -> (usize, usize) {
+        (self.r.w, self.r.h)
+    }
+    fn seed(&self) -> f64 {
+        self.seed
+    }
+    fn local(&self, f: f64) -> f64 {
+        f - self.start
+    }
+    fn graph_at(&self, g: f64) -> Option<Rc<Graph>> {
+        let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
+        let k = c.clip(self.clip_id)?;
+        if g >= k.start && g < k.start + k.length { k.graph.clone().map(Rc::new) } else { None }
+    }
+    fn source(&self, s: &NodeSource, g: f64) -> Option<Frame> {
+        if s.is_composite() {
+            return None;
+        }
+        let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
+        match self.r.fetch_source(s, &c, g - self.start, g, self.below, Some(&self.time), true) {
+            Fetched::Got(f, _) => Some(f),
+            _ => None,
+        }
+    }
+    fn linked(&self, g: f64) -> Option<Linked> {
+        let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
+        let k = c.clip(self.clip_id)?;
+        if g < k.start || g >= k.start + k.length {
+            return None;
+        }
+        let time = ClipTime::of(k);
+        let list: Vec<_> = if k.kind == "media" { k.sources.iter().take(1).collect() } else { k.sources.iter().collect() };
+        let mut sources = Vec::new();
+        for s in list {
+            match self.r.fetch_source(&NodeSource::of(s), &c, g - k.start, g, self.below, Some(&time), true) {
+                Fetched::Got(f, _) => sources.push(f),
+                Fetched::Gone => {}
+                Fetched::Key(_) => return None,
+            }
+        }
+        Some(Linked { sources, base: base_of(k), chain: k.chain.clone() })
+    }
+    fn memo(&self) -> &Memo {
+        &self.r.graph_memo
+    }
+    fn scope(&self) -> &str {
+        &self.scope
+    }
+}
+
+/// A comp's final graph: its composite sources read this frame's composite, or another frame's.
+struct FinalGraph<'r, 's, 'a> {
+    r: &'r Render<'s, 'a>,
+    composite: Frame,
+}
+
+impl FinalGraph<'_, '_, '_> {
+    fn composite(&self, g: f64) -> Option<Frame> {
+        if g == self.r.frame { Some(self.composite.clone()) } else { self.r.composite_at(g, Some(0)) }
+    }
+}
+
+impl GraphEnv for FinalGraph<'_, '_, '_> {
+    fn size(&self) -> (usize, usize) {
+        (self.r.w, self.r.h)
+    }
+    fn seed(&self) -> f64 {
+        self.r.comp.seed
+    }
+    fn local(&self, f: f64) -> f64 {
+        f
+    }
+    fn graph_at(&self, g: f64) -> Option<Rc<Graph>> {
+        if g < 0.0 {
+            return None;
+        }
+        let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
+        c.final_graph.clone().map(Rc::new)
+    }
+    fn source(&self, s: &NodeSource, g: f64) -> Option<Frame> {
+        if !s.is_composite() {
+            return None;
+        }
+        self.composite(g)
+    }
+    fn linked(&self, g: f64) -> Option<Linked> {
+        if g < 0.0 {
+            return None;
+        }
+        let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
+        let frame = self.composite(g)?;
+        let base = resolve(base_params(), json!({ "mode": "single", "a": 0 }).as_object().unwrap());
+        Some(Linked { sources: vec![frame], base, chain: c.final_chain.clone() })
+    }
+    fn memo(&self) -> &Memo {
+        &self.r.graph_memo
+    }
+    fn scope(&self) -> &str {
+        "final"
+    }
+}

@@ -85,6 +85,20 @@ pub struct RenderResult {
 /// Render one frame of a still. `frame` is the comp frame index; it only matters to instances whose seed mode
 /// re-rolls over time and to time effects (a still is frame 0).
 pub fn render_still(still: &Still, source_frames: &[Frame], long_side: f64, frame: f64, history: Option<ChainHistory>) -> RenderResult {
+    render_still_with(still, source_frames, long_side, frame, history, None, None)
+}
+
+/// render_still with a stage cache (each step's output kept under a key of everything upstream of it) and
+/// `previous`, a step's own earlier output when the cache has it (carrying effects continue from it).
+pub fn render_still_with(
+    still: &Still,
+    source_frames: &[Frame],
+    long_side: f64,
+    frame: f64,
+    history: Option<ChainHistory>,
+    previous: Option<ChainHistory>,
+    cache: Option<&ChainCache>,
+) -> RenderResult {
     let (w, h) = frame_size(long_side, &still.aspect, source_frames.first().map(|f| (f.width, f.height)));
     let k = w.max(h) as f64 / 1024.0;
     let base = Params(resolve(base_params(), &still.clip.base));
@@ -98,13 +112,61 @@ pub fn render_still(still: &Still, source_frames: &[Frame], long_side: f64, fram
         base_mix(&sources, w, h, &mut base_mix_rng(still.seed), &base, k)
     };
     let mut notes = BTreeMap::new();
-    let out = run_chain(img, &still.clip.chain, still.seed, frame, &sources, &mut notes, history);
+    let chain_cache = cache.map(|c| ChainCache { store: c.store, key: mix_key(c, w, h, still), temporal_sig: c.temporal_sig.clone() });
+    let out = run_chain_with(img, &still.clip.chain, still.seed, frame, &sources, &mut notes, history, previous, chain_cache.as_ref());
     RenderResult { frame: out, notes }
+}
+
+/// Where a chain keeps its stages: any key-value store of frames (a host keeps one per render session).
+pub trait StageStore {
+    fn get(&self, key: &str) -> Option<Frame>;
+    fn set(&self, key: String, frame: &Frame);
+}
+
+/// Stage caching for a chain: the store, the key of the chain's input, and (for temporal effects, whose output
+/// depends on earlier frames) a signature of everything those earlier frames depend on.
+pub struct ChainCache<'a> {
+    pub store: &'a dyn StageStore,
+    pub key: String,
+    pub temporal_sig: String,
+}
+
+/// Chain a key with more inputs (cache.ts `stageKey`): two 32-bit hashes of the key and the parts' JSON.
+pub fn stage_key(prev: &str, parts: &serde_json::Value) -> String {
+    let s = format!("{prev}|{parts}");
+    format!("{:x}.{:x}", crate::rng::hash_str(&s), crate::rng::hash_str(&format!("~{s}")))
+}
+
+fn mix_key(c: &ChainCache, w: usize, h: usize, still: &Still) -> String {
+    let base = resolve(base_params(), &still.clip.base);
+    stage_key(&c.key, &serde_json::json!([w, h, still.seed, base]))
+}
+
+/// The stage key after each step of a chain (an off or unknown step keeps its input's key).
+pub fn chain_keys(cache: &ChainCache, chain: &[EffectInstance], frame: f64) -> Vec<String> {
+    let mut key = cache.key.clone();
+    chain
+        .iter()
+        .map(|fx| {
+            if let Some(def) = effect(&fx.kind).filter(|_| fx.on) {
+                let t = if def.temporal { serde_json::json!([frame, cache.temporal_sig]) } else { serde_json::Value::Null };
+                key = stage_key(&key, &serde_json::json!([fx.kind, fx.rng_key(), fx.params, fx.seed_mode.seed_index(frame), t]));
+            }
+            key.clone()
+        })
+        .collect()
+}
+
+/// The stage key of a still's chain output (the mix when the chain is empty).
+pub fn still_key(still: &Still, source_frames: &[Frame], long_side: f64, frame: f64, cache: &ChainCache) -> String {
+    let (w, h) = frame_size(long_side, &still.aspect, source_frames.first().map(|f| (f.width, f.height)));
+    let mk = ChainCache { store: cache.store, key: mix_key(cache, w, h, still), temporal_sig: cache.temporal_sig.clone() };
+    chain_keys(&mk, &still.clip.chain, frame).pop().unwrap_or(mk.key)
 }
 
 /// Run an effect chain over a frame. `frame` is the frame index seed modes count from.
 pub fn run_chain(
-    mut img: Frame,
+    img: Frame,
     chain: &[EffectInstance],
     seed: f64,
     frame: f64,
@@ -112,15 +174,48 @@ pub fn run_chain(
     notes: &mut BTreeMap<String, String>,
     history: Option<ChainHistory>,
 ) -> Frame {
+    run_chain_with(img, chain, seed, frame, sources, notes, history, None, None)
+}
+
+/// run_chain with `previous` (step `i`'s own output `n` frames back, when cached) and a stage cache: the chain
+/// starts after the last step already cached, and keeps each step's output.
+#[allow(clippy::too_many_arguments)]
+pub fn run_chain_with(
+    mut img: Frame,
+    chain: &[EffectInstance],
+    seed: f64,
+    frame: f64,
+    sources: &[Source],
+    notes: &mut BTreeMap<String, String>,
+    history: Option<ChainHistory>,
+    previous: Option<ChainHistory>,
+    cache: Option<&ChainCache>,
+) -> Frame {
     let k = img.width.max(img.height) as f64 / 1024.0;
-    for (i, fx) in chain.iter().enumerate() {
+    let keys = cache.map(|c| chain_keys(c, chain, frame)).unwrap_or_default();
+    let mut start = 0;
+    if let Some(c) = cache {
+        for i in (0..chain.len()).rev() {
+            if let Some(hit) = c.store.get(&keys[i]) {
+                img = hit;
+                start = i + 1;
+                break;
+            }
+        }
+    }
+    for (i, fx) in chain.iter().enumerate().skip(start) {
         let Some(def) = effect(&fx.kind) else { continue };
         if !fx.on {
             continue;
         }
         let params = Params(resolve(&def.params, &fx.params));
         let hist = history.map(|h| move |n: usize| h(i, n));
+        let prev = previous.map(|h| move |n: usize| h(i, n));
         let hist_ref: Option<&dyn Fn(usize) -> Option<Frame>> = match (&hist, def.temporal) {
+            (Some(h), true) => Some(h),
+            _ => None,
+        };
+        let prev_ref: Option<&dyn Fn(usize) -> Option<Frame>> = match (&prev, def.temporal) {
             (Some(h), true) => Some(h),
             _ => None,
         };
@@ -130,12 +225,15 @@ pub fn run_chain(
             sources,
             frame,
             history: hist_ref,
-            previous: None,
+            previous: prev_ref,
             note: None,
         };
         img = (def.run)(img, &params, &mut ctx);
         if let Some(n) = ctx.note {
             notes.insert(fx.id.clone(), n);
+        }
+        if let Some(c) = cache {
+            c.store.set(keys[i].clone(), &img);
         }
     }
     img

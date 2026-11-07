@@ -176,6 +176,11 @@ pub fn measure(spec: &FontSpec, s: &str) -> f64 {
 }
 
 pub fn layout(spec: &FontSpec, s: &str) -> Option<Laid> {
+    layout_spaced(spec, s, 0.0)
+}
+
+/// Layout with `spacing` pixels added after every character (CSS letter-spacing).
+pub fn layout_spaced(spec: &FontSpec, s: &str, spacing: f64) -> Option<Laid> {
     let (glyphs, ascent, descent) = shape(spec, s);
     let f = fonts();
     let mut pb = PathBuilder::new();
@@ -199,7 +204,7 @@ pub fn layout(spec: &FontSpec, s: &str) -> Option<Laid> {
         if let Some(p) = outline.and_then(|p| p.transform(Transform::from_row(*scale as f32, 0.0, 0.0, *scale as f32, x as f32, 0.0))) {
             pb.push_path(&p);
         }
-        x += adv;
+        x += adv + spacing;
     }
     Some(Laid { path: pb.finish(), width: x, ascent, descent })
 }

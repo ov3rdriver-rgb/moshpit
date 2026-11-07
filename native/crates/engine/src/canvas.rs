@@ -76,6 +76,26 @@ pub enum Baseline {
 pub enum Align {
     Left,
     Center,
+    Right,
+}
+
+/// A canvas gradient (createLinearGradient / createRadialGradient with an inner radius of 0 at the same centre).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Gradient {
+    Linear { x0: f64, y0: f64, x1: f64, y1: f64, stops: Vec<(f64, [u8; 4])> },
+    Radial { cx: f64, cy: f64, r: f64, stops: Vec<(f64, [u8; 4])> },
+}
+
+impl Gradient {
+    /// addColorStop: stops keep the order they were added in (equal offsets stay in that order).
+    pub fn add_stop(&mut self, at: f64, css: &str) {
+        let Some(c) = parse_color(css) else { return };
+        let stops = match self {
+            Gradient::Linear { stops, .. } | Gradient::Radial { stops, .. } => stops,
+        };
+        let i = stops.iter().position(|s| s.0 > at).unwrap_or(stops.len());
+        stops.insert(i, (at.clamp(0.0, 1.0), c));
+    }
 }
 
 #[derive(Clone)]
@@ -84,6 +104,8 @@ struct State {
     alpha: f32,
     op: BlendMode,
     fill: [u8; 4],
+    gradient: Option<Gradient>,
+    letter_spacing: f64,
     stroke: [u8; 4],
     line_width: f32,
     cap: LineCap,
@@ -102,6 +124,8 @@ impl Default for State {
             alpha: 1.0,
             op: BlendMode::SourceOver,
             fill: [0, 0, 0, 255],
+            gradient: None,
+            letter_spacing: 0.0,
             stroke: [0, 0, 0, 255],
             line_width: 1.0,
             cap: LineCap::Butt,
@@ -187,7 +211,45 @@ impl<'a> Ctx<'a> {
     pub fn set_fill(&mut self, css: &str) {
         if let Some(c) = parse_color(css) {
             self.st.fill = c;
+            self.st.gradient = None;
         }
+    }
+    pub fn set_fill_gradient(&mut self, g: Gradient) {
+        self.st.gradient = Some(g);
+    }
+    /// letterSpacing in pixels: added after every character.
+    pub fn set_letter_spacing(&mut self, px: f64) {
+        self.st.letter_spacing = if px.is_finite() { px } else { 0.0 };
+    }
+
+    /// The fill paint: the colour, or the gradient as a shader.
+    fn fill_paint(&self) -> Paint<'static> {
+        let mut p = self.paint_color(self.st.fill);
+        let Some(g) = &self.st.gradient else { return p };
+        let stop = |(at, c): &(f64, [u8; 4])| {
+            tiny_skia::GradientStop::new(*at as f32, Color::from_rgba8(c[0], c[1], c[2], (c[3] as f32 * self.st.alpha).round() as u8))
+        };
+        let shader = match g {
+            Gradient::Linear { x0, y0, x1, y1, stops } => tiny_skia::LinearGradient::new(
+                tiny_skia::Point::from_xy(*x0 as f32, *y0 as f32),
+                tiny_skia::Point::from_xy(*x1 as f32, *y1 as f32),
+                stops.iter().map(stop).collect(),
+                SpreadMode::Pad,
+                Transform::identity(),
+            ),
+            Gradient::Radial { cx, cy, r, stops } => tiny_skia::RadialGradient::new(
+                tiny_skia::Point::from_xy(*cx as f32, *cy as f32),
+                tiny_skia::Point::from_xy(*cx as f32, *cy as f32),
+                *r as f32,
+                stops.iter().map(stop).collect(),
+                SpreadMode::Pad,
+                Transform::identity(),
+            ),
+        };
+        if let Some(s) = shader {
+            p.shader = s;
+        }
+        p
     }
     pub fn set_stroke(&mut self, css: &str) {
         if let Some(c) = parse_color(css) {
@@ -307,6 +369,12 @@ impl<'a> Ctx<'a> {
             self.composite(&layer, x0, y0, None);
             return;
         }
+        if !whole && lowp_mode(op) && turned {
+            // A turned draw leaves the legacy shader (it handles scale and translate only): Skia's float raster
+            // pipeline samples and blends it.
+            self.draw_highp(src, t.pre_concat(pat_t), r);
+            return;
+        }
         if !whole && op == BlendMode::SourceOver {
             // Chrome's software canvas draws source-over images through Skia's legacy bitmap shader: fixed-point
             // stepping and 4-bit bilinear weights. Sampled here into a device-space layer, then blended.
@@ -348,6 +416,113 @@ impl<'a> Ctx<'a> {
         }
         let Some(layer) = legacy_sample(src, m, x0, y0, x1, y1) else { return };
         self.composite(&layer, x0, y0, cov.as_ref());
+    }
+
+    /// A source-over draw of `src` mapped to the device by `m` over user rect `r` (antialiased), as Skia's highp
+    /// raster pipeline runs it: the inverse matrix in f32 with fused multiply-adds, bilinear taps clamped to the
+    /// image with f32 weights, the paint alpha, source-over and the coverage lerp in f32, stored rounded.
+    fn draw_highp(&mut self, src: &Pixmap, m: Transform, r: Rect) {
+        let t = self.st.t;
+        let (cw, ch) = (self.c.pix.width() as i64, self.c.pix.height() as i64);
+        let Some(dev) = PathBuilder::from_rect(r).transform(t) else { return };
+        let b = dev.bounds();
+        let mut cov = Mask::new(cw as u32, ch as u32).unwrap();
+        cov.fill_path(&dev, FillRule::Winding, true, Transform::identity());
+        let (x0, y0) = ((b.left().floor() as i64).max(0), (b.top().floor() as i64).max(0));
+        let (x1, y1) = ((b.right().ceil() as i64).min(cw), (b.bottom().ceil() as i64).min(ch));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let (a, bb, c, d, e, f) = (m.sx as f64, m.ky as f64, m.kx as f64, m.sy as f64, m.tx as f64, m.ty as f64);
+        let det = a * d - bb * c;
+        if det == 0.0 || !det.is_finite() {
+            return;
+        }
+        let (isx, iky, ikx, isy) = ((d / det) as f32, (-bb / det) as f32, (-c / det) as f32, (a / det) as f32);
+        let (itx, ity) = (((c * f - d * e) / det) as f32, ((bb * e - a * f) / det) as f32);
+        let op = self.st.op;
+        let (sw, sh) = (src.width() as usize, src.height() as usize);
+        let sp = src.pixels();
+        let px = |x: f32, y: f32| -> [f32; 4] {
+            let xi = x.clamp(0.0, (sw - 1) as f32) as usize;
+            let yi = y.clamp(0.0, (sh - 1) as f32) as usize;
+            let p = sp[yi * sw + xi];
+            let k = 1.0f32 / 255.0;
+            [p.red() as f32 * k, p.green() as f32 * k, p.blue() as f32 * k, p.alpha() as f32 * k]
+        };
+        // The paint alpha as 8 bits (from_float: ×255, rounded half up).
+        let a8 = (self.st.alpha * 255.0 + 0.5) as u32;
+        let clip = self.st.clip.as_ref().map(|m| m.data().to_vec());
+        let covd = cov.data();
+        let cov8 = |di: usize| -> u32 {
+            let c = covd[di] as u32;
+            match &clip {
+                Some(cm) => (c * cm[di] as u32 + 255) >> 8,
+                None => c,
+            }
+        };
+        let dp = self.c.pix.pixels_mut();
+        // The bilinear result to 8 bits: clamp, scale, round to nearest even (cvtps2dq).
+        let store = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round_ties_even() as u8;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let di = (y * cw + x) as usize;
+                if cov8(di) == 0 {
+                    continue;
+                }
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let cx = fx.mul_add(isx, fy.mul_add(ikx, itx));
+                let cy = fx.mul_add(iky, fy.mul_add(isy, ity));
+                let (wx1, wy1) = ((cx + 0.5) - (cx + 0.5).floor(), (cy + 0.5) - (cy + 0.5).floor());
+                let (wx, wy) = ([1.0 - wx1, wx1], [1.0 - wy1, wy1]);
+                let mut s = [0f32; 4];
+                let mut sy_ = cy - 0.5;
+                for wyj in wy {
+                    let mut sx_ = cx - 0.5;
+                    for wxi in wx {
+                        let p = px(sx_, sy_);
+                        let w = wxi * wyj;
+                        for k in 0..4 {
+                            s[k] = w.mul_add(p[k], s[k]);
+                        }
+                        sx_ += 1.0;
+                    }
+                    sy_ += 1.0;
+                }
+                // Then Skia's 8-bit stages: the paint alpha (fast div255), source-over (div255_accurate), the
+                // coverage lerp (fast div255).
+                let div255 = |v: u32| (v + 255) >> 8;
+                let div255_accurate = |v: u32| {
+                    let v = v + 128;
+                    (v + (v >> 8)) >> 8
+                };
+                let mut sv = [0u32; 4];
+                for k in 0..4 {
+                    sv[k] = store(s[k]) as u32;
+                    if a8 < 255 {
+                        sv[k] = div255(sv[k] * a8);
+                    }
+                }
+                let dpx = dp[di];
+                let dv = [dpx.red() as u32, dpx.green() as u32, dpx.blue() as u32, dpx.alpha() as u32];
+                let c8 = cov8(di);
+                let blended = if op == BlendMode::SourceOver {
+                    std::array::from_fn(|k| sv[k] + div255_accurate(dv[k] * (255 - sv[3])))
+                } else if op == BlendMode::Screen {
+                    std::array::from_fn(|k| sv[k] + dv[k] - div255_accurate(sv[k] * dv[k]))
+                } else {
+                    lowp_blend(op, sv, dv)
+                };
+                let mut o = [0u8; 4];
+                for k in 0..4 {
+                    let so = blended[k];
+                    let v = if c8 < 255 { div255(dv[k] * (255 - c8) + so * c8) } else { so };
+                    o[k] = v.min(255) as u8;
+                }
+                let al = o[3];
+                dp[di] = PremultipliedColorU8::from_rgba(o[0].min(al), o[1].min(al), o[2].min(al), al).unwrap();
+            }
+        }
     }
 
     /// Blend a device-space layer (premultiplied) onto the canvas at (x0, y0) with the current composite op,
@@ -515,7 +690,7 @@ impl<'a> Ctx<'a> {
                 pm.fill_path(path, &p, FillRule::Winding, t, None);
             });
         }
-        let paint = self.paint_color(self.st.fill);
+        let paint = self.fill_paint();
         self.c.pix.fill_path(path, &paint, FillRule::Winding, self.st.t, clip.as_ref());
     }
 
@@ -545,10 +720,11 @@ impl<'a> Ctx<'a> {
     }
     pub fn fill_text(&mut self, s: &str, x: f64, y: f64) {
         let font = self.st.font.clone();
-        let Some(laid) = fonts::layout(&font, s) else { return };
+        let Some(laid) = fonts::layout_spaced(&font, s, self.st.letter_spacing) else { return };
         let ox = match self.st.align {
             Align::Left => x,
             Align::Center => x - laid.width / 2.0,
+            Align::Right => x - laid.width,
         };
         let oy = match self.st.baseline {
             Baseline::Alphabetic => y,
@@ -578,7 +754,7 @@ impl<'a> Ctx<'a> {
                 *v = ((*v as u32 * *cv as u32 + 127) / 255) as u8;
             }
         }
-        let mut paint = self.paint_color(self.st.fill);
+        let mut paint = self.fill_paint();
         paint.anti_alias = false;
         self.c.pix.fill_rect(Rect::from_xywh(0.0, 0.0, w as f32, h as f32).unwrap(), &paint, Transform::identity(), Some(&m));
     }

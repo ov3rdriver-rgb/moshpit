@@ -189,3 +189,304 @@ fn crop_compare() {
     }
     engine::io::save_png(dir.join(format!("{id}.crop.png")), &out).unwrap();
 }
+/// Rotated and scaled draws, opaque and at a global alpha, against Chrome (packages/engine/oracle/probe.oracle.ts
+/// writes target/probe). Reports interior and edge pixels apart.
+#[test]
+#[ignore]
+fn probe_rotated_draws() {
+    use engine::canvas::Canvas;
+    let dir = root().join("../../target/probe");
+    let (w, h) = (96usize, 72usize);
+    let mut d = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let j = (y * w + x) * 4;
+            d[j] = ((x * 7 + y * 3) & 255) as u8;
+            d[j + 1] = ((x * y) & 255) as u8;
+            d[j + 2] = (((x ^ y) * 5) & 255) as u8;
+            d[j + 3] = 255;
+        }
+    }
+    let src = Canvas::from_frame(&Frame::from_data(w, h, d));
+    for (name, rot, s, alpha) in [("rot5", 5.0, 1.0, 1.0), ("rot5-a95", 5.0, 1.0, 0.95), ("rot5-z106", 5.0, 1.06, 1.0), ("rot5-z106-a95", 5.0, 1.06, 0.95), ("z106-a95", 0.0, 1.06, 0.95), ("rot30", 30.0, 1.0, 1.0)] {
+        let mut c = Canvas::new(w, h);
+        {
+            let mut x = c.ctx();
+            x.set_fill("#204060");
+            x.fill_rect(0.0, 0.0, w as f64, h as f64);
+            x.translate(w as f64 / 2.0, h as f64 / 2.0);
+            x.rotate(f64::to_radians(rot));
+            x.scale(s, s);
+            x.set_alpha(alpha);
+            x.draw_image(&src.pix, -(w as f64) / 2.0, -(h as f64) / 2.0);
+        }
+        let ours = c.to_frame();
+        let want = load_png(dir.join(format!("{name}.png"))).unwrap();
+        let bg = [0x20u8, 0x40, 0x60];
+        let (mut n_in, mut d_in, mut max_in, mut n_bad_in, mut n_edge, mut d_edge) = (0, 0u64, 0u8, 0, 0, 0u64);
+        let mut signed = 0i64;
+        let mut hist = [0usize; 8];
+        for i in (0..ours.data.len()).step_by(4) {
+            let (x, y) = ((i / 4) % w, (i / 4) / w);
+            // An edge pixel: a neighbour shows the background in Chrome's output while this one doesn't, or the reverse.
+            let is_bg = |xx: i64, yy: i64| {
+                if xx < 0 || yy < 0 || xx >= w as i64 || yy >= h as i64 { return true; }
+                let j = (yy as usize * w + xx as usize) * 4;
+                want.data[j..j + 3] == bg
+            };
+            let edge = (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).any(|(a, b)| is_bg(x as i64 + a, y as i64 + b) != is_bg(x as i64, y as i64));
+            let dd: Vec<u8> = (0..3).map(|k| ours.data[i + k].abs_diff(want.data[i + k])).collect();
+            let m = *dd.iter().max().unwrap();
+            let s: u64 = dd.iter().map(|v| *v as u64).sum();
+            if edge { n_edge += 1; d_edge += s; } else {
+                n_in += 1; d_in += s; max_in = max_in.max(m);
+                if m > 0 { n_bad_in += 1; }
+                signed += (0..3).map(|k| ours.data[i + k] as i64 - want.data[i + k] as i64).sum::<i64>();
+                hist[(m as usize).min(7)] += 1;
+            }
+        }
+        println!("{name:14} signed {:+.3} interior: {n_bad_in}/{n_in} differ, mean {:.3}, max {max_in}, hist {hist:?} | edge: mean {:.2} over {n_edge}", signed as f64 / (3 * n_in) as f64, d_in as f64 / (3 * n_in) as f64, d_edge as f64 / (3 * n_edge.max(1)) as f64);
+    }
+}
+
+/// Candidate samplers for rotated draws, scored on the interior of Chrome's rot5 / rot30 probes.
+#[test]
+#[ignore]
+fn probe_rotated_samplers() {
+    let dir = root().join("../../target/probe");
+    let (w, h) = (96usize, 72usize);
+    let mut d = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let j = (y * w + x) * 4;
+            d[j] = ((x * 7 + y * 3) & 255) as u8;
+            d[j + 1] = ((x * y) & 255) as u8;
+            d[j + 2] = (((x ^ y) * 5) & 255) as u8;
+            d[j + 3] = 255;
+        }
+    }
+    let src = Frame::from_data(w, h, d);
+    let get = |x: i64, y: i64| -> [f32; 3] {
+        let (x, y) = (x.clamp(0, w as i64 - 1) as usize, y.clamp(0, h as i64 - 1) as usize);
+        let j = (y * w + x) * 4;
+        [src.data[j] as f32, src.data[j + 1] as f32, src.data[j + 2] as f32]
+    };
+    for (name, rot) in [("rot5", 5.0f64), ("rot30", 30.0)] {
+        let want = load_png(dir.join(format!("{name}.png"))).unwrap();
+        let (s, c) = (rot.to_radians().sin() as f32, rot.to_radians().cos() as f32);
+        // Device → source: rotate back about the centre.
+        let inv = |x: f32, y: f32| {
+            let (dx, dy) = (x - 48.0, y - 36.0);
+            (c * dx + s * dy + 48.0, -s * dx + c * dy + 36.0)
+        };
+        let candidates: Vec<(&str, Box<dyn Fn(f32, f32) -> [u8; 3]>)> = vec![
+            ("float, round", Box::new(|u: f32, v: f32| {
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (x0, y0) = (u.floor(), v.floor());
+                let (fx, fy) = (u - x0, v - y0);
+                let (a, b, cc, dd) = (get(x0 as i64, y0 as i64), get(x0 as i64 + 1, y0 as i64), get(x0 as i64, y0 as i64 + 1), get(x0 as i64 + 1, y0 as i64 + 1));
+                std::array::from_fn(|k| ((a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (cc[k] * (1.0 - fx) + dd[k] * fx) * fy).round() as u8)
+            })),
+            ("float, trunc", Box::new(|u: f32, v: f32| {
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (x0, y0) = (u.floor(), v.floor());
+                let (fx, fy) = (u - x0, v - y0);
+                let (a, b, cc, dd) = (get(x0 as i64, y0 as i64), get(x0 as i64 + 1, y0 as i64), get(x0 as i64, y0 as i64 + 1), get(x0 as i64 + 1, y0 as i64 + 1));
+                std::array::from_fn(|k| ((a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (cc[k] * (1.0 - fx) + dd[k] * fx) * fy) as u8)
+            })),
+            ("4-bit per pixel", Box::new(|u: f32, v: f32| {
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (x0, y0) = (u.floor(), v.floor());
+                let (wx, wy) = (((u - x0) * 16.0) as u32, ((v - y0) * 16.0) as u32);
+                let (a, b, cc, dd) = (get(x0 as i64, y0 as i64), get(x0 as i64 + 1, y0 as i64), get(x0 as i64, y0 as i64 + 1), get(x0 as i64 + 1, y0 as i64 + 1));
+                std::array::from_fn(|k| ((a[k] as u32 * (16 - wx) * (16 - wy) + b[k] as u32 * wx * (16 - wy) + cc[k] as u32 * (16 - wx) * wy + dd[k] as u32 * wx * wy) >> 8) as u8)
+            })),
+            ("8-bit weights lowp", Box::new(|u: f32, v: f32| {
+                let (u, v) = (u - 0.5, v - 0.5);
+                let (x0, y0) = (u.floor(), v.floor());
+                let (wx, wy) = (((u - x0) * 256.0).round() as u32, ((v - y0) * 256.0).round() as u32);
+                let (a, b, cc, dd) = (get(x0 as i64, y0 as i64), get(x0 as i64 + 1, y0 as i64), get(x0 as i64, y0 as i64 + 1), get(x0 as i64 + 1, y0 as i64 + 1));
+                std::array::from_fn(|k| {
+                    let top = a[k] as u32 * (256 - wx) + b[k] as u32 * wx;
+                    let bot = cc[k] as u32 * (256 - wx) + dd[k] as u32 * wx;
+                    ((top * (256 - wy) + bot * wy + 32768) >> 16) as u8
+                })
+            })),
+            ("nearest", Box::new(|u: f32, v: f32| {
+                let p = get(u.floor() as i64, v.floor() as i64);
+                [p[0] as u8, p[1] as u8, p[2] as u8]
+            })),
+        ];
+        for (cname, f) in &candidates {
+            let (mut n, mut exact, mut sum, mut mx) = (0, 0, 0u64, 0u8);
+            for y in 3..h - 3 {
+                for x in 3..w - 3 {
+                    let (u, v) = inv(x as f32 + 0.5, y as f32 + 0.5);
+                    if u < 2.0 || v < 2.0 || u > w as f32 - 2.0 || v > h as f32 - 2.0 {
+                        continue;
+                    }
+                    let p = f(u, v);
+                    let j = (y * w + x) * 4;
+                    let dd: Vec<u8> = (0..3).map(|k| p[k].abs_diff(want.data[j + k])).collect();
+                    n += 1;
+                    if dd.iter().all(|v| *v == 0) {
+                        exact += 1;
+                    }
+                    sum += dd.iter().map(|v| *v as u64).sum::<u64>();
+                    mx = mx.max(*dd.iter().max().unwrap());
+                }
+            }
+            println!("{name:6} {cname:20} exact {exact}/{n}  mean {:.3}  max {mx}", sum as f64 / (3 * n) as f64);
+        }
+    }
+}
+
+/// Which blend turns the (exact) opaque rotated sample into Chrome's output at globalAlpha 0.95 over #204060.
+#[test]
+#[ignore]
+fn probe_alpha_blend() {
+    let dir = root().join("../../target/probe");
+    let (w, h) = (96usize, 72usize);
+    let opaque = load_png(dir.join("rot5.png")).unwrap();
+    let want = load_png(dir.join("rot5-a95.png")).unwrap();
+    let bg = [0x20u32, 0x40, 0x60];
+    let div255 = |v: u32| (v + 255) >> 8;
+    let cands: Vec<(&str, Box<dyn Fn(u32, u32) -> u32>)> = vec![
+        ("float round", Box::new(|s, d| ((s as f32 / 255.0 * 0.95 + d as f32 / 255.0 * (1.0 - 0.95)) * 255.0).round_ties_even() as u32)),
+        ("float mad", Box::new(|s, d| { let (s, d) = (s as f32 / 255.0 * 0.95f32, d as f32 / 255.0); (d.mul_add(1.0 - 0.95f32, s) * 255.0).round_ties_even() as u32 })),
+        ("lowp a242", Box::new(move |s, d| { let s2 = div255(s * 242); s2 + div255(d * (255 - 242)) })),
+        ("legacy a243", Box::new(|s, d| { let s2 = (s * 243) >> 8; s2 + ((d * (256 - 243)) >> 8) })),
+        ("exact 242", Box::new(|s, d| (s * 242 + d * 13 + 127) / 255)),
+        ("s242 + d12 up", Box::new(|s, d| ((s * 242 + 255) >> 8) + ((d * 12 + 255) >> 8))),
+        ("s242 + d13 up", Box::new(|s, d| ((s * 242 + 255) >> 8) + ((d * 13 + 255) >> 8))),
+        ("s242 + d(256-243)", Box::new(|s, d| ((s * 242 + 255) >> 8) + ((d * 13) >> 8))),
+        ("legacy scale 242", Box::new(|s, d| { let s2 = (s * 242) >> 8; s2 + ((d * (256 - 242 + 1)) >> 8) })),
+        ("srcover premul a then", Box::new(|s, d| { let sa = (255 * 243) >> 8; let s2 = (s * 243) >> 8; s2 + ((d * (256 - sa)) >> 8) })),
+    ];
+    for (name, f) in &cands {
+        let (mut n, mut exact) = (0, 0);
+        for y in 6..h - 6 {
+            for x in 6..w - 6 {
+                let j = (y * w + x) * 4;
+                if opaque.data[j..j + 3] == [0x20, 0x40, 0x60] {
+                    continue;
+                }
+                n += 1;
+                if (0..3).all(|k| f(opaque.data[j + k] as u32, bg[k]) == want.data[j + k] as u32) {
+                    exact += 1;
+                }
+            }
+        }
+        println!("{name:22} exact {exact}/{n}");
+    }
+}
+
+/// Is Chrome's alpha output a function of the 8-bit opaque sample (per channel)? Counts conflicting groups.
+#[test]
+#[ignore]
+fn probe_alpha_determinism() {
+    let dir = root().join("../../target/probe");
+    let (w, h) = (96usize, 72usize);
+    let opaque = load_png(dir.join("rot5.png")).unwrap();
+    let want = load_png(dir.join("rot5-a95.png")).unwrap();
+    for k in 0..3 {
+        let mut seen: std::collections::BTreeMap<u8, std::collections::BTreeMap<u8, usize>> = Default::default();
+        for y in 6..h - 6 {
+            for x in 6..w - 6 {
+                let j = (y * w + x) * 4;
+                if opaque.data[j..j + 3] == [0x20, 0x40, 0x60] {
+                    continue;
+                }
+                *seen.entry(opaque.data[j + k]).or_default().entry(want.data[j + k]).or_default() += 1;
+            }
+        }
+        let conflicts: Vec<String> = seen.iter().filter(|(_, m)| m.len() > 1).take(6).map(|(s, m)| format!("{s}->{m:?}")).collect();
+        println!("channel {k}: {} values, {} ambiguous; e.g. {}", seen.len(), seen.values().filter(|m| m.len() > 1).count(), conflicts.join("  "));
+        let pairs: Vec<String> = seen.iter().filter(|(s, _)| **s % 16 == 0 || **s > 250 || **s < 4).map(|(s, m)| format!("{s}:{}", m.keys().next().unwrap())).collect();
+        println!("  {}", pairs.join(" "));
+    }
+}
+
+/// Fit, per global alpha, the integer blend of Chrome's turned draws: out = ((S·A + r1) >> 8) + ((D·K + r2) >> 8).
+#[test]
+#[ignore]
+fn probe_alpha_fit() {
+    let dir = root().join("../../target/probe");
+    let (w, h) = (96usize, 72usize);
+    let opaque = load_png(dir.join("rot5.png")).unwrap();
+    let bg = [0x20u32, 0x40, 0x60];
+    for (name, alpha) in [("rot5-a10", 0.1), ("rot5-a30", 0.3), ("rot5-a50", 0.5), ("rot5-a80", 0.8), ("rot5-a95", 0.95), ("rot5-a99", 0.99)] {
+        let want = load_png(dir.join(format!("{name}.png"))).unwrap();
+        let mut px = Vec::new();
+        for y in 6..h - 6 {
+            for x in 6..w - 6 {
+                let j = (y * w + x) * 4;
+                if opaque.data[j..j + 3] == [0x20, 0x40, 0x60] {
+                    continue;
+                }
+                for k in 0..3 {
+                    px.push((opaque.data[j + k] as u32, bg[k], want.data[j + k] as u32));
+                }
+            }
+        }
+        let mut best = (0, 0, 0, 0, 0);
+        for a in 0..=256u32 {
+            for r1 in [0u32, 128, 255] {
+                // The colour part alone must leave a remainder that only depends on D.
+                let mut rem: std::collections::BTreeMap<u32, std::collections::BTreeSet<i64>> = Default::default();
+                for (s, d, c) in &px {
+                    rem.entry(*d).or_default().insert(*c as i64 - ((s * a + r1) >> 8) as i64);
+                }
+                if rem.values().all(|v| v.len() == 1) {
+                    let r: Vec<(u32, i64)> = rem.iter().map(|(d, v)| (*d, *v.iter().next().unwrap())).collect();
+                    best = (a, r1, r[0].1 as u32, r[1].1 as u32, r[2].1 as u32);
+                    println!("{name}: alpha {alpha} (×255 = {:.2}): colour (S·{a} + {r1}) >> 8, background parts {:?}", alpha * 255.0, r);
+                }
+            }
+        }
+        let _ = best;
+    }
+}
+
+/// Whole blend models for turned draws at a global alpha, scored over every alpha probe.
+#[test]
+#[ignore]
+fn probe_alpha_models() {
+    let dir = root().join("../../target/probe");
+    let (w, h) = (96usize, 72usize);
+    let opaque = load_png(dir.join("rot5.png")).unwrap();
+    let bg = [0x20u32, 0x40, 0x60];
+    let d255 = |v: u32| (v + 255) >> 8;
+    let models: Vec<(&str, Box<dyn Fn(u32, u32, f64) -> u32>)> = vec![
+        ("lowp srcover", Box::new(move |s, d, a| { let a8 = (a * 255.0 + 0.5) as u32; let sa = d255(255 * a8); d255(s * a8) + d255(d * (255 - sa)) })),
+        ("float a8", Box::new(|s, d, a| { let a8 = (a * 255.0 + 0.5).floor(); ((s as f64 * a8 + d as f64 * (255.0 - a8)) / 255.0).round() as u32 })),
+        ("float a", Box::new(|s, d, a| (s as f64 * a + d as f64 * (1.0 - a)).round() as u32)),
+        ("f32 lerp a8", Box::new(|s, d, a| { let a8 = ((a * 255.0 + 0.5).floor() / 255.0) as f32; let (s, d) = (s as f32 / 255.0, d as f32 / 255.0); (((s - d) * a8 + d) * 255.0).round_ties_even() as u32 })),
+        ("lowp lerp", Box::new(move |s, d, a| { let a8 = (a * 255.0 + 0.5) as u32; d255(d * (255 - a8) + s * a8) })),
+        ("lowp scale then lerp-ish", Box::new(move |s, d, a| { let a8 = (a * 255.0 + 0.5) as u32; d255(s * a8) + d255(d * (256 - a8)) - (d * (256 - a8) > 0) as u32 * 0 })),
+        ("u16 premul srcover 256", Box::new(move |s, d, a| { let a8 = (a * 255.0 + 0.5) as u32; let s2 = d255(s * a8); let sa = d255(255 * a8); s2 + ((d * (256 - sa) + 128) >> 8) - 0 })),
+    ];
+    for (mname, f) in &models {
+        let mut row = String::new();
+        for (name, alpha) in [("rot5-a10", 0.1), ("rot5-a30", 0.3), ("rot5-a50", 0.5), ("rot5-a80", 0.8), ("rot5-a95", 0.95), ("rot5-a99", 0.99)] {
+            let want = load_png(dir.join(format!("{name}.png"))).unwrap();
+            let (mut n, mut ok) = (0, 0);
+            for y in 6..h - 6 {
+                for x in 6..w - 6 {
+                    let j = (y * w + x) * 4;
+                    if opaque.data[j..j + 3] == [0x20, 0x40, 0x60] {
+                        continue;
+                    }
+                    for k in 0..3 {
+                        n += 1;
+                        if f(opaque.data[j + k] as u32, bg[k], alpha) == want.data[j + k] as u32 {
+                            ok += 1;
+                        }
+                    }
+                }
+            }
+            row += &format!(" {:5.1}%", 100.0 * ok as f64 / n as f64);
+        }
+        println!("{mname:26}{row}");
+    }
+}

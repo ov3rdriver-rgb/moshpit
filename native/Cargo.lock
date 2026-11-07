@@ -1151,6 +1151,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "modulate"
+version = "0.0.1"
+dependencies = [
+ "engine",
+ "model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2194,6 +2204,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "timeline"
+version = "0.0.1"
+dependencies = [
+ "engine",
+ "model",
+ "modulate",
+ "png 0.17.16",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

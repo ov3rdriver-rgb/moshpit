@@ -1,0 +1,408 @@
+{
+ "cases": [
+  {
+   "id": "tracks",
+   "project": "tracks.mosh",
+   "frames": [
+    {
+     "frame": 0,
+     "mode": "cold",
+     "file": "tracks-cold-0.png"
+    },
+    {
+     "frame": 7,
+     "mode": "cold",
+     "file": "tracks-cold-7.png"
+    },
+    {
+     "frame": 19,
+     "mode": "cold",
+     "file": "tracks-cold-19.png"
+    },
+    {
+     "frame": 33,
+     "mode": "cold",
+     "file": "tracks-cold-33.png"
+    }
+   ]
+  },
+  {
+   "id": "transitions",
+   "project": "transitions.mosh",
+   "frames": [
+    {
+     "frame": 27,
+     "mode": "cold",
+     "file": "transitions-cold-27.png"
+    },
+    {
+     "frame": 35,
+     "mode": "cold",
+     "file": "transitions-cold-35.png"
+    },
+    {
+     "frame": 1,
+     "mode": "order",
+     "file": "transitions-order-1.png"
+    },
+    {
+     "frame": 3,
+     "mode": "order",
+     "file": "transitions-order-3.png"
+    },
+    {
+     "frame": 8,
+     "mode": "order",
+     "file": "transitions-order-8.png"
+    },
+    {
+     "frame": 10,
+     "mode": "order",
+     "file": "transitions-order-10.png"
+    },
+    {
+     "frame": 12,
+     "mode": "order",
+     "file": "transitions-order-12.png"
+    },
+    {
+     "frame": 16,
+     "mode": "order",
+     "file": "transitions-order-16.png"
+    },
+    {
+     "frame": 18,
+     "mode": "order",
+     "file": "transitions-order-18.png"
+    },
+    {
+     "frame": 20,
+     "mode": "order",
+     "file": "transitions-order-20.png"
+    },
+    {
+     "frame": 24,
+     "mode": "order",
+     "file": "transitions-order-24.png"
+    },
+    {
+     "frame": 26,
+     "mode": "order",
+     "file": "transitions-order-26.png"
+    },
+    {
+     "frame": 29,
+     "mode": "order",
+     "file": "transitions-order-29.png"
+    },
+    {
+     "frame": 32,
+     "mode": "order",
+     "file": "transitions-order-32.png"
+    },
+    {
+     "frame": 34,
+     "mode": "order",
+     "file": "transitions-order-34.png"
+    },
+    {
+     "frame": 36,
+     "mode": "order",
+     "file": "transitions-order-36.png"
+    },
+    {
+     "frame": 40,
+     "mode": "order",
+     "file": "transitions-order-40.png"
+    },
+    {
+     "frame": 42,
+     "mode": "order",
+     "file": "transitions-order-42.png"
+    },
+    {
+     "frame": 48,
+     "mode": "order",
+     "file": "transitions-order-48.png"
+    }
+   ]
+  },
+  {
+   "id": "returns",
+   "project": "returns.mosh",
+   "frames": [
+    {
+     "frame": 0,
+     "mode": "cold",
+     "file": "returns-cold-0.png"
+    },
+    {
+     "frame": 10,
+     "mode": "cold",
+     "file": "returns-cold-10.png"
+    },
+    {
+     "frame": 24,
+     "mode": "cold",
+     "file": "returns-cold-24.png"
+    }
+   ]
+  },
+  {
+   "id": "graphs",
+   "project": "graphs.mosh",
+   "frames": [
+    {
+     "frame": 6,
+     "mode": "cold",
+     "file": "graphs-cold-6.png"
+    },
+    {
+     "frame": 13,
+     "mode": "cold",
+     "file": "graphs-cold-13.png"
+    },
+    {
+     "frame": 0,
+     "mode": "order",
+     "file": "graphs-order-0.png"
+    },
+    {
+     "frame": 1,
+     "mode": "order",
+     "file": "graphs-order-1.png"
+    },
+    {
+     "frame": 2,
+     "mode": "order",
+     "file": "graphs-order-2.png"
+    },
+    {
+     "frame": 5,
+     "mode": "order",
+     "file": "graphs-order-5.png"
+    },
+    {
+     "frame": 6,
+     "mode": "order",
+     "file": "graphs-order-6.png"
+    }
+   ]
+  },
+  {
+   "id": "automation",
+   "project": "automation.mosh",
+   "frames": [
+    {
+     "frame": 0,
+     "mode": "cold",
+     "file": "automation-cold-0.png"
+    },
+    {
+     "frame": 3,
+     "mode": "cold",
+     "file": "automation-cold-3.png"
+    },
+    {
+     "frame": 8,
+     "mode": "cold",
+     "file": "automation-cold-8.png"
+    },
+    {
+     "frame": 13,
+     "mode": "cold",
+     "file": "automation-cold-13.png"
+    },
+    {
+     "frame": 17,
+     "mode": "cold",
+     "file": "automation-cold-17.png"
+    },
+    {
+     "frame": 22,
+     "mode": "cold",
+     "file": "automation-cold-22.png"
+    },
+    {
+     "frame": 29,
+     "mode": "cold",
+     "file": "automation-cold-29.png"
+    },
+    {
+     "frame": 36,
+     "mode": "cold",
+     "file": "automation-cold-36.png"
+    },
+    {
+     "frame": 44,
+     "mode": "cold",
+     "file": "automation-cold-44.png"
+    },
+    {
+     "frame": 57,
+     "mode": "cold",
+     "file": "automation-cold-57.png"
+    }
+   ]
+  },
+  {
+   "id": "triggers",
+   "project": "triggers.mosh",
+   "frames": [
+    {
+     "frame": 0,
+     "mode": "cold",
+     "file": "triggers-cold-0.png"
+    },
+    {
+     "frame": 5,
+     "mode": "cold",
+     "file": "triggers-cold-5.png"
+    },
+    {
+     "frame": 9,
+     "mode": "cold",
+     "file": "triggers-cold-9.png"
+    },
+    {
+     "frame": 13,
+     "mode": "cold",
+     "file": "triggers-cold-13.png"
+    },
+    {
+     "frame": 16,
+     "mode": "cold",
+     "file": "triggers-cold-16.png"
+    },
+    {
+     "frame": 22,
+     "mode": "cold",
+     "file": "triggers-cold-22.png"
+    },
+    {
+     "frame": 31,
+     "mode": "cold",
+     "file": "triggers-cold-31.png"
+    }
+   ]
+  },
+  {
+   "id": "temporal",
+   "project": "temporal.mosh",
+   "frames": [
+    {
+     "frame": 5,
+     "mode": "cold",
+     "file": "temporal-cold-5.png"
+    },
+    {
+     "frame": 9,
+     "mode": "cold",
+     "file": "temporal-cold-9.png"
+    },
+    {
+     "frame": 15,
+     "mode": "cold",
+     "file": "temporal-cold-15.png"
+    },
+    {
+     "frame": 0,
+     "mode": "order",
+     "file": "temporal-order-0.png"
+    },
+    {
+     "frame": 1,
+     "mode": "order",
+     "file": "temporal-order-1.png"
+    },
+    {
+     "frame": 2,
+     "mode": "order",
+     "file": "temporal-order-2.png"
+    },
+    {
+     "frame": 3,
+     "mode": "order",
+     "file": "temporal-order-3.png"
+    },
+    {
+     "frame": 5,
+     "mode": "order",
+     "file": "temporal-order-5.png"
+    },
+    {
+     "frame": 8,
+     "mode": "order",
+     "file": "temporal-order-8.png"
+    },
+    {
+     "frame": 9,
+     "mode": "order",
+     "file": "temporal-order-9.png"
+    },
+    {
+     "frame": 12,
+     "mode": "order",
+     "file": "temporal-order-12.png"
+    },
+    {
+     "frame": 15,
+     "mode": "order",
+     "file": "temporal-order-15.png"
+    }
+   ]
+  },
+  {
+   "id": "carry-feedback",
+   "project": "carry-feedback.mosh",
+   "frames": [
+    {
+     "frame": 8,
+     "mode": "cold",
+     "file": "carry-feedback-cold-8.png"
+    },
+    {
+     "frame": 12,
+     "mode": "cold",
+     "file": "carry-feedback-cold-12.png"
+    },
+    {
+     "frame": 4,
+     "mode": "order",
+     "file": "carry-feedback-order-4.png"
+    },
+    {
+     "frame": 8,
+     "mode": "order",
+     "file": "carry-feedback-order-8.png"
+    },
+    {
+     "frame": 12,
+     "mode": "order",
+     "file": "carry-feedback-order-12.png"
+    }
+   ]
+  },
+  {
+   "id": "carry-bleed",
+   "project": "carry-bleed.mosh",
+   "frames": [
+    {
+     "frame": 10,
+     "mode": "cold",
+     "file": "carry-bleed-cold-10.png"
+    },
+    {
+     "frame": 6,
+     "mode": "order",
+     "file": "carry-bleed-order-6.png"
+    },
+    {
+     "frame": 10,
+     "mode": "order",
+     "file": "carry-bleed-order-10.png"
+    }
+   ]
+  }
+ ]
+}

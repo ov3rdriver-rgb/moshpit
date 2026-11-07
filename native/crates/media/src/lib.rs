@@ -31,7 +31,7 @@ impl Library {
         if let Some(s) = self.sources.lock().unwrap().get(path) {
             return s.clone();
         }
-        let direct = filmcraft_media::open_path(Path::new(path), &filmcraft_codecs::openers()).map_err(|e| format!("{path}: {e}"));
+        let direct = open_streaming(Path::new(path)).map_err(|e| format!("{path}: {e}"));
         let s = match direct {
             Ok(src) if decodable(&src) => Ok(src),
             other => {
@@ -40,7 +40,7 @@ impl Library {
                     Err(e) => e.clone(),
                 };
                 match proxy::make(path) {
-                    Ok(Some(p)) => filmcraft_media::open_path(&p, &filmcraft_codecs::openers()).map_err(|e| format!("{path} (proxy {}): {e}", p.display())),
+                    Ok(Some(p)) => open_streaming(&p).map_err(|e| format!("{path} (proxy {}): {e}", p.display())),
                     Ok(None) => Err(format!("{why}. An ffmpeg that can write ProRes or DNxHD (on the PATH, or set MOSHPIT_FFMPEG) opens it through a proxy")),
                     Err(e) => Err(format!("{why}; making a proxy failed: {e}")),
                 }
@@ -89,6 +89,14 @@ impl Library {
     pub fn audio_duration(&self, path: &str) -> f64 {
         self.open(path).map(|s| if s.info().has_audio() { s.info().duration.seconds() } else { 0.0 }).unwrap_or(0.0)
     }
+}
+
+/// Open a file read in place as the decoder asks for it (MP4/MOV, Matroska, WAV…), or whole when no streaming
+/// reader takes its format.
+fn open_streaming(path: &Path) -> Result<SharedSource, String> {
+    let reader: filmcraft_media::SharedReader = std::sync::Arc::new(filmcraft_media::reader::FileReader::open(path).map_err(|e| e.to_string())?);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    filmcraft_media::reader::open_reader(&name, reader, &filmcraft_codecs::reader_openers(), &filmcraft_codecs::openers()).map_err(|e| e.to_string())
 }
 
 /// Whether a source's picture (if it has one) decodes.

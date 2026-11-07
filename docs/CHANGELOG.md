@@ -325,6 +325,14 @@ A group is now a row with its tracks shown beneath it, indented and editable in 
 - **Ungroup asks first** when the group has effects on it, since they're dropped.
 - Still open: the Mac build has never run (no CI remote yet).
 
+## Native N1: engine core and stills parity (2026-11-07)
+
+The Rust rebuild's engine (docs/NATIVE-PLAN.md, N1), in `native/`:
+- **`crates/model`**: `.mosh` files of every version (1 to 6) through the ported migration chain, typed where the engine reads them and lossless elsewhere; the TypeScript format tests translated, on files written by packages/project.
+- **`crates/engine`**: all 40 effects and the 6 base mixes on the CPU, with the TypeScript schemas key for key; the RNG bit-exact with `rng.ts`; prototype presets and all 12 recipes; the still pipeline (fit, mix, chain). Its canvas reproduces Chrome's where it matters (Skia's bilinear sampler and blend arithmetic), and its JPEG codec writes Chrome's bytes and decodes as Chrome does, so JPEG corrupt matches pixel for pixel.
+- **Parity**: 159 of 162 references within delta 1.5 / SSIM 0.97 (117 pixel-exact): the 44 prototype goldens and 118 renders from the TypeScript engine (`pnpm --filter @moshpit/engine oracle`, new). ASCII's tiny glyphs are the one recorded deviation.
+- **`apps/cli`** (working name): `cli render <project.mosh> -o out.png [--comp] [--frame] [--size]` renders image comps (tracks, blends, opacity, inserts, nested comps, final chain) and `cli render <preset.json> --source … [--recipe]` renders presets. Video, automation and transitions come with N2.
+- `cargo test` in `native/`: 28 tests; the spike still builds.
 ## Macros (2026-11-04)
 
 - A comp has up to eight **macros** (Ableton's rack macros): knobs on the Comp tab that turn several settings at once, each over a range of its own. Right-click any slider → "Map to macro …" or "Map to a new macro"; the Macros panel lists each macro's settings with their lo → hi range (% of the setting's range) and lets you rename, turn and remove it. A setting maps to one macro at a time, mapping it again moves it, and a setting that goes (an effect removed) drops off.

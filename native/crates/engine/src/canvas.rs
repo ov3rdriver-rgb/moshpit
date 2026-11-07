@@ -6,7 +6,7 @@ use crate::fonts;
 use crate::frame::Frame;
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PremultipliedColorU8, Rect,
-    Shader, SpreadMode, Stroke, Transform,
+    SpreadMode, Stroke, Transform,
 };
 
 /// A canvas: premultiplied pixels, like Chrome's backing store.

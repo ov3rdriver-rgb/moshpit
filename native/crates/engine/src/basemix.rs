@@ -55,7 +55,7 @@ pub fn base_mix(srcs: &[Source], w: usize, h: usize, rng: &mut Rng, b: &Params, 
         let mut x = c.ctx();
         match mode {
             "strips" => {
-                let mut pick = |prev: i64, rng: &mut Rng| -> i64 {
+                let pick = |prev: i64, rng: &mut Rng| -> i64 {
                     if n < 2 {
                         return 0;
                     }

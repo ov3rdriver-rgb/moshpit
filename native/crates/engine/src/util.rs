@@ -185,7 +185,7 @@ pub fn fill_holes(m: &mut [u8], w: usize, h: usize) {
     let mut out = vec![0u8; w * h];
     let mut q = vec![0usize; w * h];
     let (mut hd, mut t) = (0, 0);
-    let mut push = |i: usize, out: &mut [u8], q: &mut [usize], t: &mut usize| {
+    let push = |i: usize, out: &mut [u8], q: &mut [usize], t: &mut usize| {
         if m[i] == 0 && out[i] == 0 {
             out[i] = 1;
             q[*t] = i;

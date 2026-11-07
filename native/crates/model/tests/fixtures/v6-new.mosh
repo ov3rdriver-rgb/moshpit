@@ -1,7 +1,7 @@
 {
  "app": "moshpit",
  "version": 6,
- "mainComp": "comp_b50b6cd2f4",
+ "mainComp": "comp_6c4a4235de",
  "patterns": {},
  "media": [
   {
@@ -16,7 +16,7 @@
  ],
  "comps": [
   {
-   "id": "comp_b50b6cd2f4",
+   "id": "comp_6c4a4235de",
    "name": "Main",
    "fps": 30,
    "frames": 1,
@@ -26,7 +26,7 @@
    "seed": 4417,
    "tracks": [
     {
-     "id": "trk_3bbf286f42",
+     "id": "trk_68a0f774b2",
      "name": "Track 1",
      "blend": "normal",
      "opacity": 1,
@@ -34,7 +34,7 @@
      "solo": false,
      "clips": [
       {
-       "id": "clip_062c6e81ef",
+       "id": "clip_7dae380409",
        "kind": "mosh",
        "start": 0,
        "length": 1,
@@ -64,7 +64,7 @@
        },
        "chain": [
         {
-         "id": "fx_d01edf0da4d7",
+         "id": "fx_3dea546f2ed4",
          "type": "face",
          "on": true,
          "params": {
@@ -81,7 +81,7 @@
          "seedKey": "0:face"
         },
         {
-         "id": "fx_e7f0a6260dc9",
+         "id": "fx_885301e0a734",
          "type": "datamosh",
          "on": true,
          "params": {
@@ -98,7 +98,7 @@
          "seedKey": "1:datamosh"
         },
         {
-         "id": "fx_45a1a641c109",
+         "id": "fx_e08a23865380",
          "type": "jpeg",
          "on": true,
          "params": {
@@ -112,7 +112,7 @@
          "seedKey": "2:jpeg"
         },
         {
-         "id": "fx_91ccfde92a31",
+         "id": "fx_33fd67d8f836",
          "type": "pixelsort",
          "on": true,
          "params": {
@@ -129,7 +129,7 @@
          "seedKey": "3:pixelsort"
         },
         {
-         "id": "fx_b6f41f50d7d8",
+         "id": "fx_0fbe4abb1333",
          "type": "rgb",
          "on": true,
          "params": {
@@ -144,7 +144,7 @@
          "seedKey": "4:rgb"
         },
         {
-         "id": "fx_7a9aeff0e7d6",
+         "id": "fx_7e35bba345e1",
          "type": "noise",
          "on": true,
          "params": {

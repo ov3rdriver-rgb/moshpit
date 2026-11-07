@@ -1,0 +1,347 @@
+{
+ "app": "moshpit",
+ "version": 6,
+ "mainComp": "comp_97706051db",
+ "patterns": {},
+ "media": [
+  {
+   "id": "src0",
+   "name": "src0.png",
+   "hash": "h0",
+   "width": 900,
+   "height": 1125,
+   "origin": "file",
+   "path": "../../../../../packages/engine/test/goldens/sources/src0.png"
+  },
+  {
+   "id": "src1",
+   "name": "src1.png",
+   "hash": "h1",
+   "width": 1200,
+   "height": 900,
+   "origin": "file",
+   "path": "../../../../../packages/engine/test/goldens/sources/src1.png"
+  },
+  {
+   "id": "src2",
+   "name": "src2.png",
+   "hash": "h2",
+   "width": 1000,
+   "height": 1000,
+   "origin": "file",
+   "path": "../../../../../packages/engine/test/goldens/sources/src2.png"
+  }
+ ],
+ "comps": [
+  {
+   "id": "comp_97706051db",
+   "name": "Main",
+   "fps": 30,
+   "frames": 1,
+   "longSide": 384,
+   "aspect": "first image",
+   "background": "black",
+   "seed": 77,
+   "tracks": [
+    {
+     "id": "trk_291c8ac399",
+     "name": "Top",
+     "blend": "difference",
+     "opacity": 0.9,
+     "mute": false,
+     "solo": false,
+     "clips": [
+      {
+       "id": "clip_9a8478f973",
+       "kind": "mosh",
+       "start": 0,
+       "length": 1,
+       "sources": [
+        {
+         "media": "src2"
+        }
+       ],
+       "base": {
+        "mode": "strips",
+        "count": 6,
+        "snap": 12,
+        "zoom": 1.2,
+        "rot": 0.3,
+        "dir": "horizontal",
+        "op": "difference",
+        "alpha": 0.7,
+        "a": 0,
+        "b": 1,
+        "thr": 120,
+        "inv": false,
+        "fit": "cover",
+        "px": 0,
+        "py": 0,
+        "scale": 0.5,
+        "turn": 15
+       },
+       "chain": [
+        {
+         "id": "fx_1f58a82e9ac5",
+         "type": "cutout",
+         "on": true,
+         "params": {
+          "key": "background colour",
+          "thr": 60,
+          "keep": "largest shape",
+          "holes": true,
+          "block": 1,
+          "inv": false,
+          "smooth": 2
+         },
+         "seedMode": {
+          "kind": "fixed"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "trk_117c017c9c",
+     "name": "Mid",
+     "blend": "screen",
+     "opacity": 0.8,
+     "mute": false,
+     "solo": false,
+     "clips": [
+      {
+       "id": "clip_23b0f5bd1c",
+       "kind": "mosh",
+       "start": 0,
+       "length": 1,
+       "sources": [
+        {
+         "media": "src1"
+        },
+        {
+         "below": true
+        }
+       ],
+       "base": {
+        "mode": "blocks",
+        "count": 6,
+        "snap": 12,
+        "zoom": 1.2,
+        "rot": 0.3,
+        "dir": "horizontal",
+        "op": "difference",
+        "alpha": 0.7,
+        "a": 0,
+        "b": 1,
+        "thr": 120,
+        "inv": false,
+        "fit": "cover",
+        "px": 0,
+        "py": 0,
+        "scale": 1,
+        "turn": 0
+       },
+       "chain": [
+        {
+         "id": "fx_339f3fdda5cc",
+         "type": "mirror",
+         "on": true,
+         "params": {
+          "mode": "quad",
+          "seg": 6,
+          "rot": 0,
+          "zoom": 1
+         },
+         "seedMode": {
+          "kind": "fixed"
+         }
+        }
+       ]
+      }
+     ],
+     "chain": [
+      {
+       "id": "fx_a31d62d9574e",
+       "type": "rgb",
+       "on": true,
+       "params": {
+        "rx": 20,
+        "ry": 0,
+        "bx": -10,
+        "by": 4
+       },
+       "seedMode": {
+        "kind": "fixed"
+       }
+      }
+     ]
+    },
+    {
+     "id": "trk_ae1988843e",
+     "name": "Track 1",
+     "blend": "normal",
+     "opacity": 1,
+     "mute": false,
+     "solo": false,
+     "clips": [
+      {
+       "id": "clip_1f2d36819a",
+       "kind": "mosh",
+       "start": 0,
+       "length": 1,
+       "sources": [
+        {
+         "media": "src0"
+        }
+       ],
+       "base": {
+        "mode": "single",
+        "count": 6,
+        "snap": 12,
+        "zoom": 1.2,
+        "rot": 0.3,
+        "dir": "horizontal",
+        "op": "difference",
+        "alpha": 0.7,
+        "a": 0,
+        "b": 1,
+        "thr": 120,
+        "inv": false,
+        "fit": "cover",
+        "px": 0,
+        "py": 0,
+        "scale": 1,
+        "turn": 0
+       },
+       "chain": [
+        {
+         "id": "fx_ee9d7815fffa",
+         "type": "face",
+         "on": true,
+         "params": {
+          "method": "auto",
+          "action": "melt",
+          "size": 40,
+          "pad": 15,
+          "src": 1,
+          "outline": false
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "0:face"
+        },
+        {
+         "id": "fx_fff04b638432",
+         "type": "datamosh",
+         "on": true,
+         "params": {
+          "block": 16,
+          "amount": 0.4,
+          "drift": 7,
+          "frames": 6,
+          "swirl": 0.35,
+          "motion": -1
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "1:datamosh"
+        },
+        {
+         "id": "fx_af6892c4bbd1",
+         "type": "jpeg",
+         "on": true,
+         "params": {
+          "quality": 0.45,
+          "hits": 10,
+          "passes": 1
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "2:jpeg"
+        },
+        {
+         "id": "fx_d403b60e1002",
+         "type": "pixelsort",
+         "on": true,
+         "params": {
+          "dir": "vertical",
+          "key": "brightness",
+          "lo": 70,
+          "hi": 205,
+          "chunk": 0,
+          "rev": false
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "3:pixelsort"
+        },
+        {
+         "id": "fx_fc2aa6898cbf",
+         "type": "rgb",
+         "on": true,
+         "params": {
+          "rx": 14,
+          "ry": 0,
+          "bx": -10,
+          "by": 4
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "4:rgb"
+        },
+        {
+         "id": "fx_713ee35eb5b1",
+         "type": "noise",
+         "on": true,
+         "params": {
+          "grain": 0.12,
+          "scan": 0.25,
+          "spacing": 3,
+          "mono": true
+         },
+         "seedMode": {
+          "kind": "fixed"
+         },
+         "seedKey": "5:noise"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "finalChain": [
+    {
+     "id": "fx_f043e018c2e5",
+     "type": "noise",
+     "on": true,
+     "params": {
+      "grain": 0.2,
+      "scan": 0.25,
+      "spacing": 3,
+      "mono": true
+     },
+     "seedMode": {
+      "kind": "fixed"
+     }
+    }
+   ],
+   "audio": [],
+   "automation": []
+  }
+ ],
+ "tempo": {
+  "bpm": 120,
+  "offset": 0,
+  "beatsPerBar": 4
+ },
+ "markers": [],
+ "presets": [],
+ "modulators": [],
+ "routings": []
+}

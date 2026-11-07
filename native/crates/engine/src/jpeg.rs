@@ -1,6 +1,6 @@
 //! Baseline JPEG, written to produce the bytes and pixels Chrome's canvas does (Skia's encoder and Blink's
 //! decoder, both libjpeg-turbo): RGB→YCbCr and back in its fixed-point tables, 4:2:0 with its downsampling bias
-//! and "fancy" upsampling, the integer ("islow") DCTs, the IJG quality scaling and the standard Huffman tables.
+//! and "fancy" upsampling, the integer ("islow") DCTs (the decoder's as libjpeg-turbo's SIMD code computes it), the IJG quality scaling and the standard Huffman tables.
 //! The JPEG effect hits bytes of the scan and decodes the result, so both directions must agree with Chrome
 //! for a seed to give the same look; the decoder follows libjpeg-turbo's handling of corrupt data.
 
@@ -20,32 +20,6 @@ const NATURAL: [usize; 80] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29,
     22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63,
     63,
-];
-
-// Standard Huffman tables (Annex K.3): code-length counts (1..16) and values.
-const DC_LUM_BITS: [u8; 16] = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
-const DC_LUM_VAL: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-const DC_CHR_BITS: [u8; 16] = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
-const DC_CHR_VAL: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-const AC_LUM_BITS: [u8; 16] = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d];
-const AC_LUM_VAL: [u8; 162] = [
-    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23,
-    0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a,
-    0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64,
-    0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94,
-    0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2,
-    0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8,
-    0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa,
-];
-const AC_CHR_BITS: [u8; 16] = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77];
-const AC_CHR_VAL: [u8; 162] = [
-    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1,
-    0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26, 0x27, 0x28,
-    0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63,
-    0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92,
-    0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9,
-    0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7,
-    0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa,
 ];
 
 /// jpeg_quality_scaling + jpeg_add_quant_table (force_baseline), in natural order.
@@ -291,7 +265,6 @@ fn quant_div(t: i32, d: u32) -> i32 {
 /// A component plane, padded as libjpeg pads it.
 struct Plane {
     w: usize,
-    h: usize,
     px: Vec<u8>,
 }
 
@@ -328,7 +301,7 @@ pub fn encode(rgba: &[u8], width: usize, height: usize, quality: u32) -> Vec<u8>
     // Y: copied, right edge expanded to whole blocks, bottom padded to whole MCUs (by repeating the last row).
     let ypw = yw_blocks * 8;
     let yph = mcuy * 16;
-    let mut yp = Plane { w: ypw, h: yph, px: vec![0; ypw * yph] };
+    let mut yp = Plane { w: ypw, px: vec![0; ypw * yph] };
     for y in 0..yph {
         let sy = y.min(he - 1);
         for x in 0..ypw {
@@ -340,7 +313,7 @@ pub fn encode(rgba: &[u8], width: usize, height: usize, quality: u32) -> Vec<u8>
     let cph = mcuy * 8;
     let mut cps = Vec::new();
     for p in &planes[1..] {
-        let mut out = Plane { w: cpw, h: cph, px: vec![0; cpw * cph] };
+        let mut out = Plane { w: cpw, px: vec![0; cpw * cph] };
         let rows = he / 2;
         for oy in 0..rows {
             let (r0, r1) = (2 * oy, 2 * oy + 1);
@@ -575,18 +548,6 @@ fn extend(v: u32, s: u32) -> i32 {
     if v < (1 << (s - 1)) { v + ((-1) << s) + 1 } else { v }
 }
 
-/// The post-IDCT range limit: x & 1023 indexes a table that clamps x + 128 for |x| < 512 and wraps beyond.
-#[inline]
-fn idct_limit(x: i32) -> u8 {
-    let i = x & 1023;
-    match i {
-        0..=127 => (i + 128) as u8,
-        128..=511 => 255,
-        512..=895 => 0,
-        _ => (i - 896) as u8,
-    }
-}
-
 /// libjpeg-turbo's SIMD islow IDCT (jidctint-sse2/avx2), which Chrome runs: 16-bit dequantisation and sums,
 /// 32-bit products (pmaddwd), the workspace saturated to 16 bits, the output saturated (not wrapped) to 0–255.
 /// Equal to the C version for valid data; differs only on corrupt coefficients, where Chrome's picture is this.
@@ -650,81 +611,6 @@ fn idct_simd(coef: &[i16; 64], q: &[u32; 64], out: &mut [u8; 64]) {
             // packssdw, packsswb, then + 128 (CENTERJSAMPLE).
             out[r * 8 + c] = (sat16(row[c]) as i32).clamp(-128, 127).wrapping_add(128) as u8;
         }
-    }
-}
-
-/// jpeg_idct_islow: dequantized coefficients (natural order) → 8×8 samples. 32-bit wrapping arithmetic.
-fn idct_islow(coef: &[i16; 64], q: &[u32; 64], out: &mut [u8; 64]) {
-    const CB: i32 = 13;
-    const P1: i32 = 2;
-    let descale = |x: i32, n: i32| x.wrapping_add(1 << (n - 1)) >> n;
-    let m = |a: i32, b: i32| a.wrapping_mul(b);
-    let (f0298, f0390, f0541, f0765, f0899, f1175, f1501, f1847, f1961, f2053, f2562, f3072) =
-        (2446, 3196, 4433, 6270, 7373, 9633, 12299, 15137, 16069, 16819, 20995, 25172);
-    let mut ws = [0i32; 64];
-    for c in 0..8 {
-        let dq = |r: usize| (coef[r * 8 + c] as i32).wrapping_mul(q[r * 8 + c] as i32);
-        if (1..8).all(|r| coef[r * 8 + c] == 0) {
-            let dc = dq(0) << P1;
-            for r in 0..8 {
-                ws[r * 8 + c] = dc;
-            }
-            continue;
-        }
-        let (z2, z3) = (dq(2), dq(6));
-        let z1 = m(z2.wrapping_add(z3), f0541);
-        let tmp2 = z1.wrapping_add(m(z3, -f1847));
-        let tmp3 = z1.wrapping_add(m(z2, f0765));
-        let (z2, z3) = (dq(0), dq(4));
-        let tmp0 = z2.wrapping_add(z3) << CB;
-        let tmp1 = z2.wrapping_sub(z3) << CB;
-        let (tmp10, tmp13, tmp11, tmp12) = (tmp0.wrapping_add(tmp3), tmp0.wrapping_sub(tmp3), tmp1.wrapping_add(tmp2), tmp1.wrapping_sub(tmp2));
-        let (t0, t1, t2, t3) = (dq(7), dq(5), dq(3), dq(1));
-        let (z1, z2, z3, z4) = (t0.wrapping_add(t3), t1.wrapping_add(t2), t0.wrapping_add(t2), t1.wrapping_add(t3));
-        let z5 = m(z3.wrapping_add(z4), f1175);
-        let (t0, t1, t2, t3) = (m(t0, f0298), m(t1, f2053), m(t2, f3072), m(t3, f1501));
-        let (z1, z2, z3, z4) = (m(z1, -f0899), m(z2, -f2562), m(z3, -f1961).wrapping_add(z5), m(z4, -f0390).wrapping_add(z5));
-        let (t0, t1, t2, t3) = (t0.wrapping_add(z1).wrapping_add(z3), t1.wrapping_add(z2).wrapping_add(z4), t2.wrapping_add(z2).wrapping_add(z3), t3.wrapping_add(z1).wrapping_add(z4));
-        let s = CB - P1;
-        ws[c] = descale(tmp10.wrapping_add(t3), s);
-        ws[56 + c] = descale(tmp10.wrapping_sub(t3), s);
-        ws[8 + c] = descale(tmp11.wrapping_add(t2), s);
-        ws[48 + c] = descale(tmp11.wrapping_sub(t2), s);
-        ws[16 + c] = descale(tmp12.wrapping_add(t1), s);
-        ws[40 + c] = descale(tmp12.wrapping_sub(t1), s);
-        ws[24 + c] = descale(tmp13.wrapping_add(t0), s);
-        ws[32 + c] = descale(tmp13.wrapping_sub(t0), s);
-    }
-    for r in 0..8 {
-        let w = &ws[r * 8..r * 8 + 8];
-        let o = &mut out[r * 8..r * 8 + 8];
-        if w[1..].iter().all(|&v| v == 0) {
-            let v = idct_limit(descale(w[0], P1 + 3));
-            o.fill(v);
-            continue;
-        }
-        let (z2, z3) = (w[2], w[6]);
-        let z1 = m(z2.wrapping_add(z3), f0541);
-        let tmp2 = z1.wrapping_add(m(z3, -f1847));
-        let tmp3 = z1.wrapping_add(m(z2, f0765));
-        let tmp0 = w[0].wrapping_add(w[4]) << CB;
-        let tmp1 = w[0].wrapping_sub(w[4]) << CB;
-        let (tmp10, tmp13, tmp11, tmp12) = (tmp0.wrapping_add(tmp3), tmp0.wrapping_sub(tmp3), tmp1.wrapping_add(tmp2), tmp1.wrapping_sub(tmp2));
-        let (t0, t1, t2, t3) = (w[7], w[5], w[3], w[1]);
-        let (z1, z2, z3, z4) = (t0.wrapping_add(t3), t1.wrapping_add(t2), t0.wrapping_add(t2), t1.wrapping_add(t3));
-        let z5 = m(z3.wrapping_add(z4), f1175);
-        let (t0, t1, t2, t3) = (m(t0, f0298), m(t1, f2053), m(t2, f3072), m(t3, f1501));
-        let (z1, z2, z3, z4) = (m(z1, -f0899), m(z2, -f2562), m(z3, -f1961).wrapping_add(z5), m(z4, -f0390).wrapping_add(z5));
-        let (t0, t1, t2, t3) = (t0.wrapping_add(z1).wrapping_add(z3), t1.wrapping_add(z2).wrapping_add(z4), t2.wrapping_add(z2).wrapping_add(z3), t3.wrapping_add(z1).wrapping_add(z4));
-        let s = CB + P1 + 3;
-        o[0] = idct_limit(descale(tmp10.wrapping_add(t3), s));
-        o[7] = idct_limit(descale(tmp10.wrapping_sub(t3), s));
-        o[1] = idct_limit(descale(tmp11.wrapping_add(t2), s));
-        o[6] = idct_limit(descale(tmp11.wrapping_sub(t2), s));
-        o[2] = idct_limit(descale(tmp12.wrapping_add(t1), s));
-        o[5] = idct_limit(descale(tmp12.wrapping_sub(t1), s));
-        o[3] = idct_limit(descale(tmp13.wrapping_add(t0), s));
-        o[4] = idct_limit(descale(tmp13.wrapping_sub(t0), s));
     }
 }
 
@@ -816,7 +702,7 @@ pub fn decode(data: &[u8]) -> Option<Decoded> {
     let (mcuw, mcuh) = (8 * hmax, 8 * vmax);
     let (mcux, mcuy) = (w.div_ceil(mcuw), h.div_ceil(mcuh));
     // Each component's samples over whole MCUs.
-    let mut planes: Vec<Plane> = comps.iter().map(|c| Plane { w: mcux * c.1 * 8, h: mcuy * c.2 * 8, px: vec![0; mcux * c.1 * 8 * mcuy * c.2 * 8] }).collect();
+    let mut planes: Vec<Plane> = comps.iter().map(|c| Plane { w: mcux * c.1 * 8, px: vec![0; mcux * c.1 * 8 * mcuy * c.2 * 8] }).collect();
     let mut br = BitReader { d: &data[start..], pos: 0, buf: 0, n: 0, zeros: 0, hit_marker: false, insufficient: false, warnings: 0 };
     let mut last_dc = vec![0i32; comps.len()];
     let mut blk = [0i16; 64];
@@ -889,7 +775,8 @@ pub fn decode(data: &[u8]) -> Option<Decoded> {
                             row[1] = ((t * 4 + 7) >> 4) as u8;
                             continue;
                         }
-                        let (mut last, mut this) = (colsum(0), colsum(0));
+                        let mut last;
+                        let mut this = colsum(0);
                         let mut next = colsum(1);
                         row[0] = ((this * 4 + 8) >> 4) as u8;
                         row[1] = ((this * 3 + next + 7) >> 4) as u8;

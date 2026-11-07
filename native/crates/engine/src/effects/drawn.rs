@@ -629,7 +629,7 @@ fn tracker(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
         true
     };
     let mut cv = Canvas::from_frame(&img);
-    let mut note = String::new();
+    let note: String;
     {
         let mut x = cv.ctx();
         x.set_stroke(col);

@@ -1,6 +1,6 @@
 # Moshpit native: the plan
 
-Status: **under way.** The owner approved the program on the condition that the N0 spike passed (2026-11-07); it passed the same day (§7, N0). The decision is in `docs/DECISIONS.md`, and `CLAUDE.md` describes both stacks until the switch-over. Owner's answers to the questions are in §10.
+Status: **under way.** The owner approved the program on the condition that the N0 spike passed (2026-11-07); it passed the same day (§7, N0). N1 (engine core and stills parity) is done; N2 is next. The decision is in `docs/DECISIONS.md`, and `CLAUDE.md` describes both stacks until the switch-over. Owner's answers to the questions are in §10.
 
 **No product name yet.** "Moshpit" below means today's app and its features. The native app, its crates and binaries get neutral working names (`app`, `cli`, crates named for what they do) until the owner picks a name.
 
@@ -36,7 +36,7 @@ Why go native at all:
 | Audio analysis | filmcraft-audio-dsp | FFT, spectral-flux onsets, tempo, beat tracker |
 | Image ops | effectcraft-raster, -color, -keyframe | warps, blurs, optical flow, 38 blend modes, curve interpolation |
 | Face landmarks | effectcraft-segment | MediaPipe Face Landmarker in pure Rust, no ML runtime |
-| 2D drawing and text | tiny-skia + cosmic-text | labels, Type, tracker overlays; or EffectCraft's text engine (see §7) |
+| 2D drawing and text | tiny-skia, fontdb + ttf-parser | the canvas the effects draw on (N1: Skia's own sampling and blend arithmetic where Chrome's differs from tiny-skia's); text from the system's fonts |
 | CPU parallelism | rayon | effects split by rows or tiles |
 | MIDI, OSC | midir, rosc | |
 | Camera | nokhwa | webcam input for Perform |
@@ -138,7 +138,7 @@ The Rust decoders come first. For a file they can't read, the app can use an ffm
 
 ## 6. Proving it matches
 
-- **The TypeScript engine is the oracle.** `pnpm moshpit render` renders reference PNGs for every effect alone, every base mix and every recipe at fixed seeds and frames, the way `pnpm goldens` once used the prototype. The Rust engine must match each within the current thresholds (mean delta < 1.5, SSIM > 0.97). Intentional deviations go in DECISIONS.md.
+- **The TypeScript engine is the oracle.** `pnpm --filter @moshpit/engine oracle` renders reference PNGs for every effect alone, every base mix and every recipe at fixed seeds and frames (in headless Chromium, on the CPU), the way `pnpm goldens` once used the prototype, plus `.mosh` fixtures and a whole-comp render from packages/project. They live in `native/crates/engine/tests/oracle`, `native/crates/model/tests/fixtures` and `native/apps/cli/tests/fixtures`; re-run it when a TypeScript change affects pixels (§8). The Rust engine must match each within the current thresholds (mean delta < 1.5, SSIM > 0.97). Intentional deviations go in DECISIONS.md.
 - **Temporal effects** are checked over a run of frames, played in order and cold.
 - **GPU kernels** are checked against the Rust CPU reference.
 - **Commands** keep their unit tests, translated test by test from `packages/project/test`.
@@ -172,11 +172,27 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - **Latency is the live-use number to beat.** Most of it is pipeline depth: decoder in-flight pictures (threads + 2), B-frame reordering, and the queue to the screen. Live playback should run the decoder with 2 threads and a 1-frame queue now, and the decoder settings above in N3; the goal for live triggers is under 100 ms.
 - **Software decode is enough.** No hardware decode is needed for 1080p, which also keeps moshing (which needs software decode) on the same path as playback.
 
-### N1: Engine core and stills parity, large
-- [ ] Model and `.mosh` loading for v1 to current; migrations tested on fixtures.
-- [ ] Every effect and base mix on the CPU, matching the TypeScript goldens.
-- [ ] Recipes and seeds match.
-- [ ] The native `cli render` writes PNGs from a `.mosh`.
+### N1: Engine core and stills parity, large: **done 2026-11-07**
+- [x] Model and `.mosh` loading for v1 to current; migrations tested on fixtures (`crates/model`: the format tests from packages/project, on files the TypeScript project package wrote; v6 files load exactly as `fromFile` loads them and save back unchanged).
+- [x] Every effect and base mix on the CPU, matching the TypeScript goldens (`crates/engine`: all 40 effects and the 6 base mixes, schemas identical key for key; ASCII is the one recorded deviation, see below).
+- [x] Recipes and seeds match (all 12 recipes build the same chains; project seeds, seed keys, `everyFrame`, `everyN` and `index` seed modes render the same).
+- [x] The native `cli render` writes PNGs from a `.mosh` (`apps/cli`: image comps with tracks, blends, opacity, track inserts, nested comps and the final chain; also v1 presets over source images).
+
+**Results** (this laptop, `cargo test` in `native/`: 28 tests, about 40 s with the build):
+
+| | |
+|---|---|
+| References | 162: the 44 prototype goldens (which the TypeScript engine matches) and 118 renders from the TypeScript engine itself (`pnpm --filter @moshpit/engine oracle`: every other effect, more modes, temporal effects over a synthetic history, seeds and seed modes, all 12 recipes) |
+| Within delta 1.5 / SSIM 0.97 | 159 of 162; **117 pixel-exact**, 147 under delta 0.5. Worst passing: Echo in exclusion mode, 1.38 (turned, blended draws) |
+| Deviation | ASCII (3 cases): 4–5 px glyphs, which Chrome hints through DirectWrite; held to bounds (DECISIONS) |
+| JPEG corrupt | pixel-exact: the native codec writes Chrome's scan byte for byte and decodes corrupt scans as Chrome does |
+| A whole comp | `cli render` of a three-track comp (fit, tracks below, blends, opacity, an insert, a final chain) against `renderComp`: delta 0.22 |
+| Speed (release, one thread, PNG in and out included) | Classic mosh at 1024 px: 202 ms; at 2048 px: 659 ms |
+
+**What it changes in the plan:**
+- **The canvas is emulated, not just approximated.** Chrome's canvas is Skia, and the parts the effects lean on are reproduced exactly: image draws through Skia's legacy bilinear sampler (4-bit weights, fixed-point stepping), the separable blend modes in Skia's 8-bit pipeline arithmetic, non-antialiased rect edges rounded as Skia rounds them. tiny-skia does the rest (paths, strokes, antialiased edges, hue and dodge). The GPU kernels of N2 should be checked against this CPU path, not against tiny-skia.
+- **Text needs a decision before N4.** It is drawn from the system's fonts with Chromium's default families, so it matches on this machine and will differ on others (as the TypeScript engine's does). Bundling a small set of fonts with the app would make text the same everywhere; that is a look decision (§10.4).
+- **comp evaluation in `apps/cli` is a stopgap.** It renders image comps at one frame without automation, video, transitions, graphs, returns or freezes, and says so; N2's `crates/timeline` replaces it.
 
 ### N2: Video, timeline and temporal effects, large
 - [ ] Comp evaluation: tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, freeze.

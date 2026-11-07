@@ -203,7 +203,7 @@ It stays the daily driver until N4. Bug fixes and small features continue; large
 | Their decoders are less tested on real-world camera and phone files | test with the owner's footage in N0; the optional ffmpeg fallback (§5.9) covers files they can't read |
 | EffectCraft reports DirectX 12 problems on Windows | we don't use its GPU crate; wgpu picks Vulkan or DX12, and N0 checks both |
 | Their crates depend on forks of egui/winit and on craft-libs | take crates below their UI layer; vendor the few files we need rather than pull a whole UI stack |
-| The H.264 fork drifts from upstream | keep the fork's changes small and behind a mode flag; pull upstream fixes on a schedule |
+| The H.264 fork drifts from upstream | the changes are small and behind a mode flag, and offered upstream as a pull request (§10.5); until then, pull upstream fixes on a schedule |
 | egui looks like a tool by default | the look is a design decision for later; tokens keep the restyle in one place |
 | Text and canvas drawing won't match Chrome pixel for pixel | effects with text compare within tolerance; recorded in DECISIONS |
 | Scope: the UI is the long pole | N4 ships a usable subset; the Electron app covers the rest until N5 |
@@ -214,4 +214,4 @@ It stays the daily driver until N4. Bug fixes and small features continue; large
 2. **ffmpeg:** an optional fallback, never bundled (§5.9).
 3. **Platforms:** Windows, macOS and Linux.
 4. **Name and look:** neither is kept for now. No names until later; the look is decided later too.
-5. **Upstream:** open. Whether to offer the H.264 mosh hooks (§5.3) back to FilmCraft as a pull request, so our fork stays a thin layer on theirs rather than a copy we maintain alone. Not needed for N0.
+5. **Upstream:** yes. The H.264 mosh hooks (§5.3) are offered back to FilmCraft as a pull request: an optional mosh mode, off by default, that their decoder behaves exactly as before without. Until it's accepted we build on a pinned fork that carries only that change. If they take it, the fork goes away; if they decline, the fork stays as thin as it is.

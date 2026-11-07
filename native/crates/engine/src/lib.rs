@@ -1,1 +1,37 @@
-//! stub
+//! The engine (L1): frames, the 40 effects and the base mixes on the CPU, and the still pipeline. A port of
+//! packages/engine, which stays the reference: the parity tests render its outputs again here.
+
+pub mod basemix;
+pub mod canvas;
+pub mod compare;
+pub mod effect;
+pub mod effects;
+pub mod fonts;
+pub mod frame;
+pub mod io;
+pub mod params;
+pub mod pipeline;
+pub mod rng;
+pub mod still;
+pub mod util;
+
+pub use effect::{Ctx, EffectDef, Source};
+pub use effects::{effect, effects};
+pub use frame::Frame;
+pub use pipeline::{flatten, frame_size, render_still, run_chain};
+pub use still::{Still, apply_recipe, import_preset_v1};
+
+/// What the model crate asks of the engine when loading a project: which effects exist, and their params.
+pub struct Schemas;
+
+impl model::Resolver for Schemas {
+    fn knows(&self, t: &str) -> bool {
+        effect(t).is_some()
+    }
+    fn effect_params(&self, t: &str, v: &model::Obj) -> model::Obj {
+        effect(t).map(|d| params::resolve(&d.params, v)).unwrap_or_else(|| v.clone())
+    }
+    fn base_params(&self, v: &model::Obj) -> model::Obj {
+        params::resolve(basemix::base_params(), v)
+    }
+}

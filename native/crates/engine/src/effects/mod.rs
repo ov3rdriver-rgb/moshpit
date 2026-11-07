@@ -1,0 +1,49 @@
+//! Every effect, in the TypeScript registry's order (registry.ts EFFECT_LIST): the prototype's fifteen, the
+//! motion and time effects, then the glitch and look sets.
+
+pub mod drawn;
+pub mod glitch;
+pub mod jpeg;
+pub mod look;
+pub mod motion;
+pub mod pixel;
+pub mod subject;
+pub mod time;
+pub mod track;
+
+use crate::effect::EffectDef;
+use std::sync::OnceLock;
+
+pub fn effects() -> &'static [EffectDef] {
+    static E: OnceLock<Vec<EffectDef>> = OnceLock::new();
+    E.get_or_init(|| {
+        let mut by: Vec<EffectDef> = Vec::new();
+        by.extend(subject::defs());
+        by.extend(drawn::defs_tracker_labels());
+        by.extend(pixel::defs());
+        by.extend(jpeg::defs());
+        by.extend(drawn::defs_echo());
+        by.extend(pixel::defs_tail());
+        by.extend(motion::defs());
+        by.extend(time::defs());
+        by.extend(track::defs());
+        by.extend(glitch::defs());
+        by.extend(look::defs());
+        let order = [
+            "cutout", "quad", "drag", "tracker", "labels", "face", "datamosh", "jpeg", "pixelsort", "rgb", "slices", "mirror", "echo", "crush", "noise",
+            "transform", "wave", "feedback", "bleed", "stutter", "slitscan", "flowsort", "vectors", "track", "lens", "splitter", "smear", "stretch", "melt",
+            "shake", "glitch", "strobe", "ascii", "color", "glow", "blur", "solarize", "duotone", "dither", "edges",
+        ];
+        let mut out = Vec::with_capacity(order.len());
+        for k in order {
+            let i = by.iter().position(|e| e.kind == k).unwrap_or_else(|| panic!("effect {k} missing"));
+            out.push(by.swap_remove(i));
+        }
+        assert!(by.is_empty(), "effects not in the order list");
+        out
+    })
+}
+
+pub fn effect(kind: &str) -> Option<&'static EffectDef> {
+    effects().iter().find(|e| e.kind == kind)
+}

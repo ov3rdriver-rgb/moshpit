@@ -1,0 +1,655 @@
+//! The slice of the Canvas 2D API the effects draw with (types.ts `Ctx2D`), on tiny-skia. Chrome's canvas is
+//! Skia too, and tiny-skia ports Skia's raster pipeline, so composite ops, image sampling and coverage agree
+//! closely. Text is drawn from the system's fonts (fonts.rs) and is close to Chrome, not exact.
+
+use crate::fonts;
+use crate::frame::Frame;
+use tiny_skia::{
+    BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PremultipliedColorU8, Rect,
+    Shader, SpreadMode, Stroke, Transform,
+};
+
+/// A canvas: premultiplied pixels, like Chrome's backing store.
+#[derive(Clone)]
+pub struct Canvas {
+    pub pix: Pixmap,
+}
+
+impl Canvas {
+    /// A transparent canvas (never zero-sized).
+    pub fn new(w: usize, h: usize) -> Canvas {
+        Canvas { pix: Pixmap::new(w.max(1) as u32, h.max(1) as u32).unwrap() }
+    }
+    pub fn width(&self) -> usize {
+        self.pix.width() as usize
+    }
+    pub fn height(&self) -> usize {
+        self.pix.height() as usize
+    }
+    /// putImageData onto a fresh canvas.
+    pub fn from_frame(f: &Frame) -> Canvas {
+        let mut c = Canvas::new(f.width, f.height);
+        let px = c.pix.pixels_mut();
+        for (i, s) in f.data.chunks_exact(4).enumerate() {
+            px[i] = premul(s[0], s[1], s[2], s[3]);
+        }
+        c
+    }
+    /// getImageData of the whole canvas.
+    pub fn to_frame(&self) -> Frame {
+        let mut out = Vec::with_capacity(self.width() * self.height() * 4);
+        for p in self.pix.pixels() {
+            let a = p.alpha();
+            if a == 255 {
+                out.extend_from_slice(&[p.red(), p.green(), p.blue(), 255]);
+            } else if a == 0 {
+                out.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                let un = |c: u8| ((c as f32 * 255.0 / a as f32) + 0.5).min(255.0) as u8;
+                out.extend_from_slice(&[un(p.red()), un(p.green()), un(p.blue()), a]);
+            }
+        }
+        Frame { width: self.width(), height: self.height(), data: out }
+    }
+    pub fn ctx(&mut self) -> Ctx<'_> {
+        Ctx { c: self, st: State::default(), stack: Vec::new(), path: PathBuilder::new() }
+    }
+}
+
+/// Skia's SkPremultiplyARGBInline: c·a/255, rounded.
+#[inline]
+fn premul(r: u8, g: u8, b: u8, a: u8) -> PremultipliedColorU8 {
+    let m = |c: u8| {
+        let p = c as u32 * a as u32 + 128;
+        ((p + (p >> 8)) >> 8) as u8
+    };
+    PremultipliedColorU8::from_rgba(m(r), m(g), m(b), a).unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Baseline {
+    Alphabetic,
+    Top,
+    Middle,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Align {
+    Left,
+    Center,
+}
+
+#[derive(Clone)]
+struct State {
+    t: Transform,
+    alpha: f32,
+    op: BlendMode,
+    fill: [u8; 4],
+    stroke: [u8; 4],
+    line_width: f32,
+    cap: LineCap,
+    font: fonts::FontSpec,
+    baseline: Baseline,
+    align: Align,
+    shadow: [u8; 4],
+    shadow_blur: f32,
+    clip: Option<Mask>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            t: Transform::identity(),
+            alpha: 1.0,
+            op: BlendMode::SourceOver,
+            fill: [0, 0, 0, 255],
+            stroke: [0, 0, 0, 255],
+            line_width: 1.0,
+            cap: LineCap::Butt,
+            font: fonts::FontSpec::parse("10px sans-serif"),
+            baseline: Baseline::Alphabetic,
+            align: Align::Left,
+            shadow: [0, 0, 0, 0],
+            shadow_blur: 0.0,
+            clip: None,
+        }
+    }
+}
+
+/// A 2D context on a canvas: state stack, current path, the drawing calls.
+pub struct Ctx<'a> {
+    c: &'a mut Canvas,
+    st: State,
+    stack: Vec<State>,
+    path: PathBuilder,
+}
+
+/// A canvas `globalCompositeOperation`.
+pub fn blend_mode(op: &str) -> BlendMode {
+    match op {
+        "difference" => BlendMode::Difference,
+        "screen" => BlendMode::Screen,
+        "multiply" => BlendMode::Multiply,
+        "exclusion" => BlendMode::Exclusion,
+        "overlay" => BlendMode::Overlay,
+        "hard-light" => BlendMode::HardLight,
+        "soft-light" => BlendMode::SoftLight,
+        "lighter" => BlendMode::Plus,
+        "hue" => BlendMode::Hue,
+        "saturation" => BlendMode::Saturation,
+        "color" => BlendMode::Color,
+        "luminosity" => BlendMode::Luminosity,
+        "color-dodge" => BlendMode::ColorDodge,
+        "color-burn" => BlendMode::ColorBurn,
+        "darken" => BlendMode::Darken,
+        "lighten" => BlendMode::Lighten,
+        "destination-out" => BlendMode::DestinationOut,
+        "destination-in" => BlendMode::DestinationIn,
+        "source-in" => BlendMode::SourceIn,
+        "copy" => BlendMode::Source,
+        _ => BlendMode::SourceOver,
+    }
+}
+
+impl<'a> Ctx<'a> {
+    pub fn width(&self) -> usize {
+        self.c.width()
+    }
+    pub fn height(&self) -> usize {
+        self.c.height()
+    }
+    pub fn save(&mut self) {
+        self.stack.push(self.st.clone());
+    }
+    pub fn restore(&mut self) {
+        if let Some(s) = self.stack.pop() {
+            self.st = s;
+        }
+    }
+    pub fn translate(&mut self, x: f64, y: f64) {
+        self.st.t = self.st.t.pre_translate(x as f32, y as f32);
+    }
+    pub fn rotate(&mut self, a: f64) {
+        let (s, c) = (a.sin() as f32, a.cos() as f32);
+        self.st.t = self.st.t.pre_concat(Transform::from_row(c, s, -s, c, 0.0, 0.0));
+    }
+    pub fn scale(&mut self, x: f64, y: f64) {
+        self.st.t = self.st.t.pre_scale(x as f32, y as f32);
+    }
+    pub fn set_composite(&mut self, op: &str) {
+        self.st.op = blend_mode(op);
+    }
+    pub fn set_alpha(&mut self, a: f64) {
+        // Out-of-range values are ignored, as in the browser.
+        if (0.0..=1.0).contains(&a) {
+            self.st.alpha = a as f32;
+        }
+    }
+    pub fn set_fill(&mut self, css: &str) {
+        if let Some(c) = parse_color(css) {
+            self.st.fill = c;
+        }
+    }
+    pub fn set_stroke(&mut self, css: &str) {
+        if let Some(c) = parse_color(css) {
+            self.st.stroke = c;
+        }
+    }
+    pub fn set_line_width(&mut self, w: f64) {
+        if w > 0.0 && w.is_finite() {
+            self.st.line_width = w as f32;
+        }
+    }
+    pub fn set_line_cap_round(&mut self) {
+        self.st.cap = LineCap::Round;
+    }
+    pub fn set_font(&mut self, css: &str) {
+        self.st.font = fonts::FontSpec::parse(css);
+    }
+    pub fn set_baseline(&mut self, b: Baseline) {
+        self.st.baseline = b;
+    }
+    pub fn set_align(&mut self, a: Align) {
+        self.st.align = a;
+    }
+    pub fn set_shadow(&mut self, css: &str, blur: f64) {
+        if let Some(c) = parse_color(css) {
+            self.st.shadow = c;
+        }
+        self.st.shadow_blur = blur.max(0.0) as f32;
+    }
+
+    fn paint_color(&self, c: [u8; 4]) -> Paint<'static> {
+        let mut p = Paint::default();
+        let a = (c[3] as f32 / 255.0) * self.st.alpha;
+        p.set_color(Color::from_rgba(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, a).unwrap());
+        p.blend_mode = self.st.op;
+        p.anti_alias = true;
+        p
+    }
+
+    // ---------- images ----------
+
+    /// drawImage(img, dx, dy).
+    pub fn draw_image(&mut self, src: &Pixmap, dx: f64, dy: f64) {
+        let (w, h) = (src.width() as f64, src.height() as f64);
+        self.draw_image_sub(src, 0.0, 0.0, w, h, dx, dy, w, h);
+    }
+    /// drawImage(img, dx, dy, dw, dh).
+    pub fn draw_image_sized(&mut self, src: &Pixmap, dx: f64, dy: f64, dw: f64, dh: f64) {
+        let (w, h) = (src.width() as f64, src.height() as f64);
+        self.draw_image_sub(src, 0.0, 0.0, w, h, dx, dy, dw, dh);
+    }
+    /// drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_image_sub(&mut self, src: &Pixmap, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) {
+        // Negative sizes flip to positive ones covering the same area (the browser's normalisation).
+        let (mut sx, mut sy, mut sw, mut sh, mut dx, mut dy, mut dw, mut dh) = (sx, sy, sw, sh, dx, dy, dw, dh);
+        if sw < 0.0 {
+            sx += sw;
+            sw = -sw;
+        }
+        if sh < 0.0 {
+            sy += sh;
+            sh = -sh;
+        }
+        if dw < 0.0 {
+            dx += dw;
+            dw = -dw;
+        }
+        if dh < 0.0 {
+            dy += dh;
+            dh = -dh;
+        }
+        if sw == 0.0 || sh == 0.0 || dw == 0.0 || dh == 0.0 {
+            return;
+        }
+        // The source rect is clipped to the image, and the destination with it (as Blink does).
+        let (iw, ih) = (src.width() as f64, src.height() as f64);
+        let (cx0, cy0, cx1, cy1) = (sx.max(0.0), sy.max(0.0), (sx + sw).min(iw), (sy + sh).min(ih));
+        if cx1 <= cx0 || cy1 <= cy0 {
+            return;
+        }
+        let (kx, ky) = (dw / sw, dh / sh);
+        let (ndx, ndy, ndw, ndh) = (dx + (cx0 - sx) * kx, dy + (cy0 - sy) * ky, (cx1 - cx0) * kx, (cy1 - cy0) * ky);
+        let (sx, sy, sw, sh, dx, dy, dw, dh) = (cx0, cy0, cx1 - cx0, cy1 - cy0, ndx, ndy, ndw, ndh);
+        let (kx, ky) = (dw / sw, dh / sh);
+        let t = self.st.t;
+        // Exact copies at whole-pixel translations.
+        let whole = !t.has_skew()
+            && t.sx == 1.0
+            && t.sy == 1.0
+            && (kx - 1.0).abs() < 1e-9
+            && (ky - 1.0).abs() < 1e-9
+            && ((dx - sx + t.tx as f64).fract()).abs() < 1e-9
+            && ((dy - sy + t.ty as f64).fract()).abs() < 1e-9;
+        // Blink antialiases drawImage only when the transform turns or skews it (or it's under a pixel).
+        let turned = t.kx != 0.0 || t.ky != 0.0;
+        let dev_w = dw * (t.sx as f64).hypot(t.ky as f64);
+        let dev_h = dh * (t.kx as f64).hypot(t.sy as f64);
+        let aa = turned || dev_w < 1.0 || dev_h < 1.0;
+        let Some(r) = Rect::from_xywh(dx as f32, dy as f32, dw as f32, dh as f32) else { return };
+        // Source pixels → user space.
+        let pat_t = Transform::from_row(kx as f32, 0.0, 0.0, ky as f32, (dx - sx * kx) as f32, (dy - sy * ky) as f32);
+        if !whole && self.st.op == BlendMode::SourceOver {
+            // Chrome's software canvas draws source-over images through Skia's legacy bitmap shader: fixed-point
+            // stepping and 4-bit bilinear weights. Sampled here into a device-space layer, then filled.
+            self.draw_legacy(src, t.pre_concat(pat_t), r, aa);
+            return;
+        }
+        let quality = if whole { FilterQuality::Nearest } else { FilterQuality::Bilinear };
+        let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, quality, self.st.alpha, pat_t);
+        let paint = Paint { shader, blend_mode: self.st.op, anti_alias: aa, ..Paint::default() };
+        self.fill_rect_paint(r, &paint);
+    }
+
+    /// Fill user-space rect `r` with `src` mapped to the device by `m`, sampled as Skia's legacy bilinear does.
+    fn draw_legacy(&mut self, src: &Pixmap, m: Transform, r: Rect, aa: bool) {
+        let t = self.st.t;
+        let (cw, ch) = (self.c.pix.width() as i64, self.c.pix.height() as i64);
+        let Some(dev) = (if aa { PathBuilder::from_rect(r).transform(t) } else { None }).or_else(|| Some(PathBuilder::from_rect(r))) else { return };
+        // Device bounds of the covered pixels.
+        let (x0, y0, x1, y1) = if aa {
+            let b = dev.bounds();
+            (b.left().floor() as i64, b.top().floor() as i64, b.right().ceil() as i64, b.bottom().ceil() as i64)
+        } else {
+            let Some(d) = r.transform(t) else { return };
+            let rd = |v: f32| (v + 0.5).floor() as i64;
+            (rd(d.left()), rd(d.top()), rd(d.right()), rd(d.bottom()))
+        };
+        let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(cw), y1.min(ch));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let Some(layer) = legacy_sample(src, m, x0, y0, x1, y1) else { return };
+        let shader = Pattern::new(layer.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, self.st.alpha, Transform::from_translate(x0 as f32, y0 as f32));
+        let paint = Paint { shader, blend_mode: BlendMode::SourceOver, anti_alias: aa, ..Paint::default() };
+        let clip = self.st.clip.as_ref();
+        if aa {
+            self.c.pix.fill_path(&dev, &paint, FillRule::Winding, Transform::identity(), clip);
+        } else if let Some(ir) = Rect::from_ltrb(x0 as f32, y0 as f32, x1 as f32, y1 as f32) {
+            self.c.pix.fill_rect(ir, &paint, Transform::identity(), clip);
+        }
+    }
+    fn fill_rect_paint(&mut self, r: Rect, paint: &Paint) {
+        let t = self.st.t;
+        let clip = self.st.clip.as_ref();
+        if !paint.anti_alias && !t.has_skew() {
+            // Skia's non-antialiased rect: each edge rounded to the nearest pixel (SkRect::round), so a pixel is
+            // covered when its centre is inside. The shader keeps the transform.
+            if let Some(d) = r.transform(t) {
+                let rd = |v: f32| (v + 0.5).floor();
+                let (l, tp, rt, b) = (rd(d.left()).max(0.0), rd(d.top()).max(0.0), rd(d.right()), rd(d.bottom()));
+                if let Some(ir) = Rect::from_ltrb(l, tp, rt.min(self.c.pix.width() as f32), b.min(self.c.pix.height() as f32)) {
+                    let mut p = paint.clone();
+                    p.shader.transform(t);
+                    self.c.pix.fill_rect(ir, &p, Transform::identity(), clip);
+                }
+            }
+            return;
+        }
+        self.c.pix.fill_rect(r, paint, t, clip);
+    }
+
+    // ---------- rects and paths ----------
+
+    pub fn fill_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        let Some(r) = norm_rect(x, y, w, h) else { return };
+        let path = PathBuilder::from_rect(r);
+        self.fill_path_with_shadow(&path);
+    }
+    pub fn stroke_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        let Some(r) = norm_rect(x, y, w, h) else { return };
+        let path = PathBuilder::from_rect(r);
+        let paint = self.paint_color(self.st.stroke);
+        let stroke = self.stroke_style();
+        let clip = self.st.clip.clone();
+        self.c.pix.stroke_path(&path, &paint, &stroke, self.st.t, clip.as_ref());
+    }
+    pub fn begin_path(&mut self) {
+        self.path = PathBuilder::new();
+    }
+    pub fn move_to(&mut self, x: f64, y: f64) {
+        self.path.move_to(x as f32, y as f32);
+    }
+    pub fn line_to(&mut self, x: f64, y: f64) {
+        if self.path.is_empty() {
+            self.path.move_to(x as f32, y as f32);
+        } else {
+            self.path.line_to(x as f32, y as f32);
+        }
+    }
+    /// A full circle (arc(x, y, r, 0, 2π)): the only arc the effects draw.
+    pub fn circle(&mut self, x: f64, y: f64, r: f64) {
+        self.path.push_circle(x as f32, y as f32, r as f32);
+    }
+    /// A full ellipse (ellipse(x, y, rx, ry, 0, 0, 2π)).
+    pub fn ellipse(&mut self, x: f64, y: f64, rx: f64, ry: f64) {
+        if let Some(r) = Rect::from_xywh((x - rx) as f32, (y - ry) as f32, (2.0 * rx) as f32, (2.0 * ry) as f32) {
+            self.path.push_oval(r);
+        }
+    }
+    fn current_path(&self) -> Option<tiny_skia::Path> {
+        self.path.clone().finish()
+    }
+    pub fn fill(&mut self) {
+        if let Some(p) = self.current_path() {
+            self.fill_path_with_shadow(&p);
+        }
+    }
+    pub fn stroke(&mut self) {
+        if let Some(p) = self.current_path() {
+            let paint = self.paint_color(self.st.stroke);
+            let stroke = self.stroke_style();
+            let clip = self.st.clip.clone();
+            self.c.pix.stroke_path(&p, &paint, &stroke, self.st.t, clip.as_ref());
+        }
+    }
+    /// Intersect the clip with the current path (anti-aliased, as Chrome's).
+    pub fn clip(&mut self) {
+        let Some(p) = self.current_path() else { return };
+        let (w, h) = (self.c.pix.width(), self.c.pix.height());
+        match &mut self.st.clip {
+            Some(m) => m.intersect_path(&p, FillRule::Winding, true, self.st.t),
+            None => {
+                let mut m = Mask::new(w, h).unwrap();
+                m.fill_path(&p, FillRule::Winding, true, self.st.t);
+                self.st.clip = Some(m);
+            }
+        }
+    }
+    fn stroke_style(&self) -> Stroke {
+        Stroke { width: self.st.line_width, miter_limit: 10.0, line_cap: self.st.cap, line_join: LineJoin::Miter, dash: None }
+    }
+
+    fn fill_path_with_shadow(&mut self, path: &tiny_skia::Path) {
+        let clip = self.st.clip.clone();
+        if self.st.shadow[3] > 0 && self.st.shadow_blur > 0.0 {
+            self.draw_shadow(|pm, t| {
+                let mut p = Paint::default();
+                p.set_color_rgba8(255, 255, 255, 255);
+                p.anti_alias = true;
+                pm.fill_path(path, &p, FillRule::Winding, t, None);
+            });
+        }
+        let paint = self.paint_color(self.st.fill);
+        self.c.pix.fill_path(path, &paint, FillRule::Winding, self.st.t, clip.as_ref());
+    }
+
+    /// Blink's shadow: the shape's coverage blurred (sigma = shadowBlur / 2) in the shadow colour, drawn first.
+    fn draw_shadow(&mut self, draw: impl Fn(&mut Pixmap, Transform)) {
+        let (w, h) = (self.c.pix.width(), self.c.pix.height());
+        let mut m = Pixmap::new(w, h).unwrap();
+        draw(&mut m, self.st.t);
+        let mut a: Vec<f32> = m.pixels().iter().map(|p| p.alpha() as f32 / 255.0).collect();
+        gaussian(&mut a, w as usize, h as usize, self.st.shadow_blur / 2.0);
+        let s = self.st.shadow;
+        let mut layer = Pixmap::new(w, h).unwrap();
+        for (i, px) in layer.pixels_mut().iter_mut().enumerate() {
+            let cov = (a[i] * s[3] as f32 / 255.0).clamp(0.0, 1.0);
+            let al = (cov * 255.0 + 0.5) as u8;
+            *px = premul(s[0], s[1], s[2], al);
+        }
+        let paint = tiny_skia::PixmapPaint { opacity: self.st.alpha, blend_mode: self.st.op, quality: FilterQuality::Nearest };
+        let clip = self.st.clip.clone();
+        self.c.pix.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::identity(), clip.as_ref());
+    }
+
+    // ---------- text ----------
+
+    pub fn measure_text(&self, s: &str) -> f64 {
+        fonts::measure(&self.st.font, s)
+    }
+    pub fn fill_text(&mut self, s: &str, x: f64, y: f64) {
+        let font = self.st.font.clone();
+        let Some(laid) = fonts::layout(&font, s) else { return };
+        let ox = match self.st.align {
+            Align::Left => x,
+            Align::Center => x - laid.width / 2.0,
+        };
+        let oy = match self.st.baseline {
+            Baseline::Alphabetic => y,
+            Baseline::Top => y + laid.ascent,
+            Baseline::Middle => y + (laid.ascent - laid.descent) / 2.0,
+        };
+        let Some(path) = laid.path.and_then(|p| p.transform(Transform::from_translate(ox as f32, oy as f32))) else { return };
+        self.fill_path_with_shadow(&path);
+    }
+}
+
+fn norm_rect(x: f64, y: f64, w: f64, h: f64) -> Option<Rect> {
+    let (x, w) = if w < 0.0 { (x + w, -w) } else { (x, w) };
+    let (y, h) = if h < 0.0 { (y + h, -h) } else { (y, h) };
+    Rect::from_xywh(x as f32, y as f32, w as f32, h as f32)
+}
+
+/// Skia's legacy bilinear sampler (SkBitmapProcState): the inverse matrix in f32, 32.32 fixed-point stepping
+/// along each row from its first pixel, 4-bit weights, truncation, clamped edges, premultiplied pixels. It
+/// reproduces Chrome's canvas downscales bit for bit (tests/canvas.rs). Returns the device rect [x0,x1)×[y0,y1).
+pub fn legacy_sample(src: &Pixmap, m: Transform, x0: i64, y0: i64, x1: i64, y1: i64) -> Option<Pixmap> {
+    // Invert in double, store as float (SkMatrix::invert).
+    let (a, b, c, d, e, f) = (m.sx as f64, m.ky as f64, m.kx as f64, m.sy as f64, m.tx as f64, m.ty as f64);
+    let det = a * d - b * c;
+    if det == 0.0 || !det.is_finite() {
+        return None;
+    }
+    let inv = |v: f64| v as f32;
+    let (isx, iky, ikx, isy) = (inv(d / det), inv(-b / det), inv(-c / det), inv(a / det));
+    let itx = inv((c * f - d * e) / det);
+    let ity = inv((b * e - a * f) / det);
+    let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+    let mut out = Pixmap::new(w, h)?;
+    let sp = src.pixels();
+    let sw = src.width() as usize;
+    let (maxx, maxy) = (src.width() as i64 - 1, src.height() as i64 - 1);
+    let frac = |v: f32| (v as f64 * 4294967296.0) as i64;
+    let half = 0x8000i64 << 16;
+    let (dx, dy) = (frac(isx), frac(iky));
+    let op = out.pixels_mut();
+    for y in y0..y1 {
+        let (px, py) = (x0 as f32 + 0.5, y as f32 + 0.5);
+        let ptx = px * isx + (py * ikx + itx);
+        let pty = px * iky + (py * isy + ity);
+        let (mut fx, mut fy) = (frac(ptx) - half, frac(pty) - half);
+        for x in 0..w as usize {
+            let (gx, gy) = (fx >> 16, fy >> 16);
+            let (xa, xb) = ((gx >> 16).clamp(0, maxx) as usize, ((gx + 0x10000) >> 16).clamp(0, maxx) as usize);
+            let (ya, yb) = ((gy >> 16).clamp(0, maxy) as usize, ((gy + 0x10000) >> 16).clamp(0, maxy) as usize);
+            let (wx, wy) = (((gx >> 12) & 0xF) as u32, ((gy >> 12) & 0xF) as u32);
+            let (p00, p01, p10, p11) = (sp[ya * sw + xa], sp[ya * sw + xb], sp[yb * sw + xa], sp[yb * sw + xb]);
+            let (w00, w01, w10, w11) = ((16 - wx) * (16 - wy), wx * (16 - wy), (16 - wx) * wy, wx * wy);
+            let mix = |a: u8, b: u8, c: u8, d: u8| ((a as u32 * w00 + b as u32 * w01 + c as u32 * w10 + d as u32 * w11) >> 8) as u8;
+            let al = mix(p00.alpha(), p01.alpha(), p10.alpha(), p11.alpha());
+            let r = mix(p00.red(), p01.red(), p10.red(), p11.red()).min(al);
+            let g = mix(p00.green(), p01.green(), p10.green(), p11.green()).min(al);
+            let bl = mix(p00.blue(), p01.blue(), p10.blue(), p11.blue()).min(al);
+            op[(y - y0) as usize * w as usize + x] = PremultipliedColorU8::from_rgba(r, g, bl, al).unwrap();
+            fx += dx;
+            fy += dy;
+        }
+    }
+    Some(out)
+}
+/// In-place gaussian blur of a coverage plane (three box passes, as Skia approximates large sigmas).
+fn gaussian(a: &mut [f32], w: usize, h: usize, sigma: f32) {
+    if sigma <= 0.0 {
+        return;
+    }
+    // Box sizes for three passes approximating a gaussian (W3C filter effects).
+    let d = ((sigma * 3.0 * (2.0 * std::f32::consts::PI).sqrt() / 4.0) + 0.5).floor().max(1.0) as usize;
+    let r = d / 2;
+    let mut tmp = vec![0f32; a.len()];
+    for _ in 0..3 {
+        for y in 0..h {
+            box_line(&a[y * w..(y + 1) * w], &mut tmp[y * w..(y + 1) * w], r);
+        }
+        let mut col = vec![0f32; h];
+        let mut out = vec![0f32; h];
+        for x in 0..w {
+            for y in 0..h {
+                col[y] = tmp[y * w + x];
+            }
+            box_line(&col, &mut out, r);
+            for y in 0..h {
+                a[y * w + x] = out[y];
+            }
+        }
+    }
+}
+fn box_line(inp: &[f32], out: &mut [f32], r: usize) {
+    let n = inp.len() as i64;
+    let r = r as i64;
+    let at = |i: i64| if i < 0 || i >= n { 0.0 } else { inp[i as usize] };
+    let mut sum: f32 = (-r..=r).map(at).sum();
+    let k = 1.0 / (2 * r + 1) as f32;
+    for i in 0..n {
+        out[i as usize] = sum * k;
+        sum += at(i + r + 1) - at(i - r);
+    }
+}
+
+/// A CSS colour: #rgb, #rrggbb, rgb(), rgba(), hsl(), or a few names. Alpha in 0–255.
+pub fn parse_color(s: &str) -> Option<[u8; 4]> {
+    let s = s.trim().to_ascii_lowercase();
+    if let Some(h) = s.strip_prefix('#') {
+        let v: Vec<u8> = h.chars().map(|c| c.to_digit(16).map(|d| d as u8)).collect::<Option<_>>()?;
+        return match v.len() {
+            3 => Some([v[0] * 17, v[1] * 17, v[2] * 17, 255]),
+            4 => Some([v[0] * 17, v[1] * 17, v[2] * 17, v[3] * 17]),
+            6 => Some([v[0] * 16 + v[1], v[2] * 16 + v[3], v[4] * 16 + v[5], 255]),
+            8 => Some([v[0] * 16 + v[1], v[2] * 16 + v[3], v[4] * 16 + v[5], v[6] * 16 + v[7]]),
+            _ => None,
+        };
+    }
+    let args = |name: &str| -> Option<Vec<String>> {
+        let inner = s.strip_prefix(name)?.trim().strip_prefix('(')?.strip_suffix(')')?;
+        Some(inner.split([',', ' ', '/']).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect())
+    };
+    let alpha = |v: Option<&String>| -> u8 {
+        match v {
+            None => 255,
+            Some(a) if a.ends_with('%') => (a.trim_end_matches('%').parse::<f64>().unwrap_or(100.0) / 100.0 * 255.0).round().clamp(0.0, 255.0) as u8,
+            Some(a) => (a.parse::<f64>().unwrap_or(1.0) * 255.0).round().clamp(0.0, 255.0) as u8,
+        }
+    };
+    for name in ["rgba", "rgb"] {
+        if let Some(a) = args(name) {
+            if a.len() < 3 {
+                return None;
+            }
+            let c = |x: &String| -> u8 {
+                if let Some(p) = x.strip_suffix('%') {
+                    (p.parse::<f64>().unwrap_or(0.0) * 2.55).round().clamp(0.0, 255.0) as u8
+                } else {
+                    x.parse::<f64>().unwrap_or(0.0).round().clamp(0.0, 255.0) as u8
+                }
+            };
+            return Some([c(&a[0]), c(&a[1]), c(&a[2]), alpha(a.get(3))]);
+        }
+    }
+    for name in ["hsla", "hsl"] {
+        if let Some(a) = args(name) {
+            if a.len() < 3 {
+                return None;
+            }
+            let h = a[0].trim_end_matches("deg").parse::<f64>().unwrap_or(0.0);
+            let sat = a[1].trim_end_matches('%').parse::<f64>().unwrap_or(0.0) / 100.0;
+            let l = a[2].trim_end_matches('%').parse::<f64>().unwrap_or(0.0) / 100.0;
+            let [r, g, b] = hsl_to_rgb(h, sat, l);
+            return Some([r, g, b, alpha(a.get(3))]);
+        }
+    }
+    match s.as_str() {
+        "white" => Some([255, 255, 255, 255]),
+        "black" => Some([0, 0, 0, 255]),
+        "transparent" => Some([0, 0, 0, 0]),
+        _ => None,
+    }
+}
+
+/// CSS hsl() to 8-bit RGB, rounded as Blink does.
+pub fn hsl_to_rgb(h: f64, s: f64, l: f64) -> [u8; 3] {
+    let s = s.clamp(0.0, 1.0);
+    let l = l.clamp(0.0, 1.0);
+    let h = ((h % 360.0) + 360.0) % 360.0 / 60.0;
+    let t2 = if l <= 0.5 { l * (s + 1.0) } else { l + s - l * s };
+    let t1 = l * 2.0 - t2;
+    let f = |mut hue: f64| -> f64 {
+        if hue < 0.0 {
+            hue += 6.0;
+        }
+        if hue >= 6.0 {
+            hue -= 6.0;
+        }
+        if hue < 1.0 {
+            (t2 - t1) * hue + t1
+        } else if hue < 3.0 {
+            t2
+        } else if hue < 4.0 {
+            (t2 - t1) * (4.0 - hue) + t1
+        } else {
+            t1
+        }
+    };
+    let c = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    [c(f(h + 2.0)), c(f(h)), c(f(h - 2.0))]
+}

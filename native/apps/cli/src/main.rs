@@ -1,21 +1,30 @@
-//! The command line (working name `cli`). N1: `cli render` writes a PNG of one frame of a `.mosh` project, or of a
-//! prototype preset (v1 JSON) over source images. Video export, variations, batch and watch follow in N2.
-
-mod comp;
+//! The command line (working name `cli`). `cli render` writes one frame of a `.mosh` project as a PNG, or a
+//! range of frames as an H.264 MP4, a ProRes 4444 MOV (with the comp's sound) or a PNG sequence; it also renders
+//! prototype presets (v1 JSON) over source images. Variations, batch and watch follow.
 
 use anyhow::{Context, Result, anyhow, bail};
 use engine::io::{decode_png, save_png};
 use engine::{Frame, apply_recipe, flatten, import_preset_v1, render_still};
+use media::Library;
+use media::export::{Exporter, Format};
+use modulate::{Media, Timeline};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use timeline::{Provider, Session};
 
 const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
+  cli render <project.mosh> -o <out.mp4 | out.mov | out_%05d.png> [--format h264|prores4444|png-seq]
+             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none]
   cli render <preset.json> -o <out.png> --source <image> [--source <image>…] [--recipe <name>] [--seed <n>]
              [--size <px>] [--frame <n>] [--no-flatten]
   cli effects            list the effects and their params
 
---size sets the long side (default: the comp's or preset's). PNG and baseline JPEG images are read.
-The output is flattened onto the comp's background (white or black) unless --no-flatten.";
+One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
+sequence covers --from (default 0) to --to (default the comp's end), rendered in order. .mp4 is H.264 with AAC
+sound, .mov ProRes 4444 with alpha and PCM sound, a PNG name with %0Nd (or --format png-seq) a sequence
+numbered from 1. --size sets the long side (default: the comp's).";
 
 /// Read an image file into a frame: PNG, or baseline JPEG (the engine's codec).
 pub fn load_image(path: &str) -> Result<Frame> {
@@ -24,18 +33,23 @@ pub fn load_image(path: &str) -> Result<Frame> {
         return decode_png(&bytes).map_err(|e| anyhow!("{path}: {e}"));
     }
     if bytes.starts_with(&[0xff, 0xd8]) {
-        let d = engine::jpeg::decode(&bytes).ok_or_else(|| anyhow!("{path}: only baseline JPEGs open in N1 (progressive ones follow)"))?;
+        let d = engine::jpeg::decode(&bytes).ok_or_else(|| anyhow!("{path}: only baseline JPEGs open so far (progressive ones follow)"))?;
         return Ok(Frame::from_data(d.width, d.height, d.rgba));
     }
     bail!("{path}: not a PNG or JPEG")
 }
 
+#[derive(Default)]
 struct Args {
     input: PathBuf,
-    out: PathBuf,
+    out: String,
     comp: Option<String>,
-    frame: f64,
+    frame: Option<f64>,
+    from: Option<f64>,
+    to: Option<f64>,
     size: Option<f64>,
+    format: Option<Format>,
+    audio: bool,
     sources: Vec<String>,
     recipe: Option<String>,
     seed: Option<f64>,
@@ -43,16 +57,29 @@ struct Args {
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let mut a = Args { input: PathBuf::new(), out: PathBuf::new(), comp: None, frame: 0.0, size: None, sources: vec![], recipe: None, seed: None, flatten: true };
+    let mut a = Args { flatten: true, audio: true, ..Args::default() };
     let mut input = None;
     let mut out = None;
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| anyhow!("{name} needs a value"));
         match x.as_str() {
-            "-o" | "--out" => out = Some(PathBuf::from(val("-o")?)),
+            "-o" | "--out" => out = Some(val("-o")?),
             "--comp" => a.comp = Some(val("--comp")?),
-            "--frame" => a.frame = val("--frame")?.parse().context("--frame")?,
+            "--frame" => a.frame = Some(val("--frame")?.parse().context("--frame")?),
+            "--from" => a.from = Some(val("--from")?.parse().context("--from")?),
+            "--to" => a.to = Some(val("--to")?.parse().context("--to")?),
             "--size" => a.size = Some(val("--size")?.parse().context("--size")?),
+            "--format" => {
+                let f = val("--format")?;
+                a.format = Some(Format::parse(&f).ok_or_else(|| anyhow!("unknown format {f} (h264, prores4444, png-seq)"))?);
+            }
+            "--audio" => {
+                a.audio = match val("--audio")?.as_str() {
+                    "tracks" => true,
+                    "none" => false,
+                    v => bail!("--audio is tracks or none, not {v}"),
+                }
+            }
             "--source" => a.sources.push(val("--source")?),
             "--recipe" => a.recipe = Some(val("--recipe")?),
             "--seed" => a.seed = Some(val("--seed")?.parse().context("--seed")?),
@@ -66,19 +93,54 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
         }
     }
     a.input = input.ok_or_else(|| anyhow!("no input file"))?;
-    a.out = out.ok_or_else(|| anyhow!("no output: -o <out.png>"))?;
-    if a.out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() != Some("png") {
-        bail!("N1 writes PNG only (video export follows in N2)");
+    a.out = out.ok_or_else(|| anyhow!("no output: -o <out.png | out.mp4 | out.mov>"))?;
+    if a.format.is_none() && Format::of_path(&a.out).is_none() {
+        bail!("{}: write .png, .mp4 or .mov (or pass --format)", a.out);
     }
     Ok(a)
 }
 
-fn render(a: &Args) -> Result<Vec<String>> {
+/// Pixels for the timeline: images by path, video frames through FilmCraft's decoders.
+struct Files {
+    lib: Library,
+    images: RefCell<HashMap<String, Option<Frame>>>,
+    errors: RefCell<Vec<String>>,
+}
+
+impl Files {
+    fn note(&self, e: String) {
+        let mut v = self.errors.borrow_mut();
+        if !v.contains(&e) {
+            v.push(e);
+        }
+    }
+}
+
+impl Provider for Files {
+    fn image(&self, m: &Media) -> Option<Frame> {
+        let path = m.path.clone()?;
+        if let Some(f) = self.images.borrow().get(&path) {
+            return f.clone();
+        }
+        let f = load_image(&path).map_err(|e| self.note(format!("{e:#}"))).ok();
+        self.images.borrow_mut().insert(path, f.clone());
+        f
+    }
+    fn video(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize) -> Option<Frame> {
+        let path = m.path.as_deref()?;
+        self.lib.video_frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
+    }
+}
+
+fn render(a: &Args) -> Result<(Vec<String>, String)> {
     let text = std::fs::read_to_string(&a.input).with_context(|| format!("reading {}", a.input.display()))?;
     let json: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("{} is not JSON", a.input.display()))?;
     let dir = a.input.parent().map(Path::to_path_buf).unwrap_or_default();
     if json.get("stack").is_some() && json.get("v").is_some() {
         // A prototype preset: a still over the given sources.
+        if !a.out.to_ascii_lowercase().ends_with(".png") {
+            bail!("a preset renders a PNG");
+        }
         let mut still = import_preset_v1(&json).map_err(|e| anyhow!(e))?;
         if let Some(r) = &a.recipe {
             still = apply_recipe(&still, r).map_err(|e| anyhow!(e))?;
@@ -90,32 +152,66 @@ fn render(a: &Args) -> Result<Vec<String>> {
             bail!("a preset needs --source images");
         }
         let srcs: Vec<Frame> = a.sources.iter().map(|s| load_image(s)).collect::<Result<_>>()?;
-        let mut out = render_still(&still, &srcs, a.size.unwrap_or(still.long_side), a.frame, None).frame;
+        let mut out = render_still(&still, &srcs, a.size.unwrap_or(still.long_side), a.frame.unwrap_or(0.0), None).frame;
         if a.flatten {
             out = flatten(&out, &still.background);
         }
         save_png(&a.out, &out).map_err(|e| anyhow!(e))?;
-        return Ok(vec![]);
+        return Ok((vec![], a.out.clone()));
     }
     let abs = |r: &str| {
         let p = Path::new(r);
         if p.is_absolute() { r.to_string() } else { dir.join(p).to_string_lossy().into_owned() }
     };
     let project = model::from_value(&json, &abs, &engine::Schemas)?;
+    let tl = Timeline::of(&project).map_err(|e| anyhow!(e))?;
     let comp = match &a.comp {
-        Some(c) => project.comps.iter().find(|x| &x.id == c || &x.name == c).ok_or_else(|| anyhow!("No comp {c}."))?,
-        None => project.main(),
+        Some(c) => tl.comps.iter().find(|x| &x.id == c || &x.name == c).ok_or_else(|| anyhow!("No comp {c}."))?,
+        None => tl.comp(&project.main().id).unwrap(),
     };
-    if a.frame < 0.0 || a.frame >= comp.frames.max(1.0) {
-        bail!("frame {} is outside {} (0–{})", a.frame, comp.name, comp.frames - 1.0);
+    let files = Files { lib: Library::new(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+    let last = comp.frames.max(1.0);
+    let format = a.format.or_else(|| Format::of_path(&a.out)).unwrap();
+    let pattern = a.out.contains('%');
+    let one = format == Format::PngSeq && !pattern && a.format.is_none() && a.from.is_none() && a.to.is_none();
+    if one {
+        let f = a.frame.unwrap_or(0.0);
+        if f < 0.0 || f >= last {
+            bail!("frame {f} is outside {} (0–{})", comp.name, last - 1.0);
+        }
+        let session = Session::new(&tl, &files);
+        let mut out = session.render(&comp.id, f, a.size).map_err(|e| anyhow!(e))?;
+        if a.flatten {
+            out = flatten(&out, &comp.background);
+        }
+        save_png(&a.out, &out).map_err(|e| anyhow!(e))?;
+        return Ok((files.errors.into_inner(), a.out.clone()));
     }
-    let mut r = comp::Renderer::new(&project);
-    let mut out = r.render(&comp.id, a.frame, a.size, 0)?;
-    if a.flatten {
-        out = flatten(&out, &comp.background);
+    let (from, to) = (a.from.unwrap_or(0.0).max(0.0), a.to.unwrap_or(last).min(last));
+    if to <= from {
+        bail!("nothing to render: --from {from} --to {to} ({} has {last} frames)", comp.name);
     }
-    save_png(&a.out, &out).map_err(|e| anyhow!(e))?;
-    Ok(r.warnings)
+    let session = Session::new(&tl, &files).with_cache(1 << 30);
+    let (w, h) = session.comp_size(comp, a.size.unwrap_or(comp.long_side), 0);
+    let audio = (a.audio && format.has_audio() && comp.audio.iter().any(|t| !t.clips.is_empty())).then(|| media::mix::mixdown(&files.lib, &tl, comp, from, to));
+    let mut ex = Exporter::create(format, &a.out, w, h, comp.fps, audio).map_err(|e| anyhow!(e))?;
+    let n = (to - from) as usize;
+    for i in 0..n {
+        let f = from + i as f64;
+        let frame = session.render(&comp.id, f, a.size).map_err(|e| anyhow!(e))?;
+        ex.write(&frame).map_err(|e| anyhow!(e))?;
+        if (i + 1) % 25 == 0 || i + 1 == n {
+            eprint!("\rframe {}/{n}", i + 1);
+        }
+    }
+    eprintln!();
+    ex.finish().map_err(|e| anyhow!(e))?;
+    let what = if format == Format::PngSeq {
+        format!("{} … {}", media::export::png_path(&a.out, 0).display(), media::export::png_path(&a.out, n - 1).display())
+    } else {
+        a.out.clone()
+    };
+    Ok((files.errors.into_inner(), what))
 }
 
 fn main() {
@@ -124,11 +220,11 @@ fn main() {
     let result = match cmd.as_deref() {
         Some("render") => parse(args).and_then(|a| {
             let t = std::time::Instant::now();
-            let warnings = render(&a)?;
+            let (warnings, what) = render(&a)?;
             for w in warnings {
                 eprintln!("note: {w}");
             }
-            println!("wrote {} in {} ms", a.out.display(), t.elapsed().as_millis());
+            println!("wrote {what} in {} ms", t.elapsed().as_millis());
             Ok(())
         }),
         Some("effects") => {

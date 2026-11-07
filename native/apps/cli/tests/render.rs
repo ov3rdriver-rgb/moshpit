@@ -1,8 +1,11 @@
-//! `cli render` end to end: a .mosh comp against the TypeScript timeline's render of it, and a prototype preset
-//! against its golden.
+//! `cli render` end to end: a .mosh comp against the TypeScript timeline's render of it, a prototype preset
+//! against its golden, and exports (H.264 + AAC, ProRes 4444 + PCM, PNG sequences) read back through FilmCraft's
+//! decoders, including an exported MP4 used as a video source.
 
 use engine::compare::compare;
 use engine::io::load_png;
+use engine::Frame;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -49,11 +52,175 @@ fn renders_a_prototype_preset_with_a_recipe() {
 }
 
 #[test]
-fn refuses_what_it_cannot_do_yet() {
-    let (ok, log) = run(&["render", root().join("tests/fixtures/comp.mosh").to_str().unwrap(), "-o", "x.mp4"]);
-    assert!(!ok && log.contains("PNG only"), "{log}");
-    let (ok, log) = run(&["render", root().join("tests/fixtures/comp.mosh").to_str().unwrap(), "-o", "x.png", "--frame", "5"]);
+fn refuses_what_it_cannot_do() {
+    let comp = root().join("tests/fixtures/comp.mosh");
+    let (ok, log) = run(&["render", comp.to_str().unwrap(), "-o", "x.avi"]);
+    assert!(!ok && log.contains(".png, .mp4 or .mov"), "{log}");
+    let (ok, log) = run(&["render", comp.to_str().unwrap(), "-o", "x.png", "--frame", "5"]);
     assert!(!ok && log.contains("outside"), "{log}");
+    let (ok, log) = run(&["render", comp.to_str().unwrap(), "-o", "x.mp4", "--from", "3", "--to", "3"]);
+    assert!(!ok && log.contains("nothing to render"), "{log}");
     let (ok, _) = run(&["nope"]);
     assert!(!ok);
+}
+
+/// A 48 kHz stereo 16-bit WAV: a sine at `hz` and `amp` for `secs`.
+fn write_wav(path: &PathBuf, hz: f64, amp: f64, secs: f64) {
+    let n = (48000.0 * secs) as usize;
+    let mut d = Vec::new();
+    let data = (n * 4) as u32;
+    d.extend_from_slice(b"RIFF");
+    d.extend_from_slice(&(36 + data).to_le_bytes());
+    d.extend_from_slice(b"WAVEfmt ");
+    d.extend_from_slice(&16u32.to_le_bytes());
+    d.extend_from_slice(&1u16.to_le_bytes());
+    d.extend_from_slice(&2u16.to_le_bytes());
+    d.extend_from_slice(&48000u32.to_le_bytes());
+    d.extend_from_slice(&(48000u32 * 4).to_le_bytes());
+    d.extend_from_slice(&4u16.to_le_bytes());
+    d.extend_from_slice(&16u16.to_le_bytes());
+    d.extend_from_slice(b"data");
+    d.extend_from_slice(&data.to_le_bytes());
+    for i in 0..n {
+        let s = ((i as f64 / 48000.0 * hz * std::f64::consts::TAU).sin() * amp * 32767.0) as i16;
+        d.extend_from_slice(&s.to_le_bytes());
+        d.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, d).unwrap();
+}
+
+/// The comp fixture made 12 frames long at 25 fps with a re-rolling final noise and a tone on an audio track.
+fn moving_project(dir: &PathBuf) -> PathBuf {
+    let mut p: Value = serde_json::from_str(&std::fs::read_to_string(root().join("tests/fixtures/comp.mosh")).unwrap()).unwrap();
+    // Media paths in the fixture are relative to tests/fixtures.
+    for m in p["media"].as_array_mut().unwrap() {
+        let rel = m["path"].as_str().unwrap().to_string();
+        m["path"] = json!(root().join("tests/fixtures").join(rel).canonicalize().unwrap().to_string_lossy());
+    }
+    write_wav(&dir.join("tone.wav"), 440.0, 0.5, 1.0);
+    p["media"].as_array_mut().unwrap().push(json!({
+        "id": "tone", "name": "tone.wav", "hash": "tone", "width": 0, "height": 0, "origin": "file",
+        "path": dir.join("tone.wav").to_string_lossy(), "audio": { "duration": 1, "sampleRate": 48000, "channels": 2 }
+    }));
+    let c = &mut p["comps"][0];
+    c["frames"] = json!(12);
+    c["fps"] = json!(25);
+    for t in c["tracks"].as_array_mut().unwrap() {
+        for k in t["clips"].as_array_mut().unwrap() {
+            k["length"] = json!(12);
+        }
+    }
+    c["finalChain"][0]["seedMode"] = json!({ "kind": "everyFrame" });
+    c["audio"] = json!([{ "id": "at", "name": "Tone", "gain": 1, "mute": false, "solo": false,
+        "clips": [{ "id": "ac", "start": 0, "length": 12, "media": "tone", "in": 0, "gain": 0.8, "fadeIn": 3 }] }]);
+    let path = dir.join("moving.mosh");
+    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    path
+}
+
+fn frame_png(project: &PathBuf, f: usize, name: &str, flatten: bool) -> Frame {
+    let out = out_dir().join(name);
+    let f = f.to_string();
+    let mut args = vec!["render", project.to_str().unwrap(), "-o", out.to_str().unwrap(), "--frame", &f];
+    if !flatten {
+        args.push("--no-flatten");
+    }
+    let (ok, log) = run(&args);
+    assert!(ok, "{log}");
+    load_png(&out).unwrap()
+}
+
+#[test]
+fn exports_video_with_sound_and_reads_it_back() {
+    let dir = out_dir().join("export");
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = moving_project(&dir);
+    let lib = media::Library::new();
+
+    // H.264 + AAC in MP4.
+    let mp4 = dir.join("moving.mp4");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", mp4.to_str().unwrap()]);
+    assert!(ok, "{log}");
+    let src = lib.open(mp4.to_str().unwrap()).unwrap();
+    let info = src.info();
+    let v = info.video.as_ref().expect("a video track");
+    println!("mp4: {}x{} {} at {}/{} fps, {:.3} s, audio {:?}", v.width, v.height, v.codec, v.frame_rate.num, v.frame_rate.den, info.duration.seconds(), info.audio().map(|a| (&a.codec, a.sample_rate, a.channels)));
+    assert_eq!((v.frame_rate.num, v.frame_rate.den), (25, 1));
+    assert!((info.duration.seconds() - 12.0 / 25.0).abs() < 0.05, "duration {}", info.duration.seconds());
+    let want = frame_png(&project, 7, "moving-7.png", false);
+    let got = lib.video_frame(mp4.to_str().unwrap(), 7.0 / 25.0, want.width, want.height).unwrap();
+    let r = compare(&got, &opaque(&want));
+    println!("mp4 frame 7: delta {:.3} ssim {:.4}", r.delta, r.ssim);
+    // Lossy (the grain re-rolls every frame), but the right frame: closer than its neighbours, colours unchanged.
+    for k in [6usize, 8] {
+        let o = compare(&got, &opaque(&frame_png(&project, k, "neighbour.png", false))).delta;
+        assert!(o > r.delta + 0.5, "frame {k} matches as well as 7 ({o} vs {})", r.delta);
+    }
+    let mean = |f: &Frame, c: usize| f.data.chunks_exact(4).map(|p| p[c] as f64).sum::<f64>() / (f.data.len() / 4) as f64;
+    for c in 0..3 {
+        assert!((mean(&got, c) - mean(&opaque(&want), c)).abs() < 1.5, "channel {c} shifted");
+    }
+    assert!(r.ssim > 0.97, "H.264 frame 7 too far: {} / {}", r.delta, r.ssim);
+    // The sound: the tone at gain 0.8 after its fade-in (peak 0.4), for the comp's length.
+    let [l, _] = lib.audio(mp4.to_str().unwrap(), 0.3, 0.1).unwrap();
+    let rms = (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt();
+    println!("mp4 audio rms {rms:.3} (want {:.3})", 0.4 / 2f32.sqrt());
+    assert!((rms - 0.4 / 2f32.sqrt()).abs() < 0.03, "rms {rms}");
+
+    // ProRes 4444 + PCM in MOV: near-lossless, alpha kept.
+    let mov = dir.join("moving.mov");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", mov.to_str().unwrap(), "--from", "2", "--to", "8"]);
+    assert!(ok, "{log}");
+    let info = lib.open(mov.to_str().unwrap()).unwrap().info().clone();
+    println!("mov: {:?} {:.3} s, audio {:?}", info.video.as_ref().map(|v| (&v.codec, v.has_alpha)), info.duration.seconds(), info.audio().map(|a| (&a.codec, a.sample_rate)));
+    assert!((info.duration.seconds() - 6.0 / 25.0).abs() < 0.05);
+    let want = frame_png(&project, 5, "moving-5.png", false);
+    let got = lib.video_frame(mov.to_str().unwrap(), 3.0 / 25.0, want.width, want.height).unwrap();
+    let r = compare(&got, &want);
+    println!("mov frame 5: delta {:.3} ssim {:.4}", r.delta, r.ssim);
+    // Lossy on the per-frame grain (about 5% of pixels move by more than 8), but unbiased and with alpha.
+    assert!(r.ssim > 0.99, "ProRes frame too far: {} / {}", r.delta, r.ssim);
+    let bias = |c: usize| got.data.chunks_exact(4).zip(want.data.chunks_exact(4)).map(|(a, b)| a[c] as f64 - b[c] as f64).sum::<f64>() / (got.data.len() / 4) as f64;
+    assert!((0..3).all(|c| bias(c).abs() < 0.5), "ProRes shifted the colours");
+    assert!(info.video.as_ref().is_some_and(|v| v.has_alpha), "ProRes 4444 should carry alpha");
+    let [l, _] = lib.audio(mov.to_str().unwrap(), 0.1, 0.1).unwrap();
+    let rms = (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt();
+    assert!((rms - 0.4 / 2f32.sqrt()).abs() < 0.02, "mov rms {rms}");
+
+    // A PNG sequence, numbered from 1, each frame as the single render.
+    let seq = dir.join("seq_%04d.png");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", seq.to_str().unwrap(), "--to", "4"]);
+    assert!(ok, "{log}");
+    let third = load_png(dir.join("seq_0003.png")).unwrap();
+    assert_eq!(third.data, frame_png(&project, 2, "moving-2.png", false).data);
+    assert!(!dir.join("seq_0005.png").exists());
+
+    // The MP4 as a video source: a media clip showing it renders the decoded frames.
+    let w = v.width;
+    let h = v.height;
+    let mut p2: Value = serde_json::from_str(&std::fs::read_to_string(&project).unwrap()).unwrap();
+    p2["media"].as_array_mut().unwrap().push(json!({
+        "id": "vid", "name": "moving.mp4", "hash": "vid", "width": w, "height": h, "origin": "file", "path": mp4.to_string_lossy(),
+        "video": { "fps": 25, "duration": 0.48, "frames": 12, "hasAudio": true }
+    }));
+    let c = &mut p2["comps"][0];
+    c["finalChain"] = json!([]);
+    c["audio"] = json!([]);
+    c["tracks"] = json!([{ "id": "t", "name": "T", "blend": "normal", "opacity": 1, "mute": false, "solo": false,
+        "clips": [{ "id": "k", "kind": "media", "start": 0, "length": 12, "sources": [{ "media": "vid" }], "base": {}, "chain": [] }] }]);
+    c["aspect"] = json!(format!("{w}:{h}"));
+    let p2_path = dir.join("from-video.mosh");
+    std::fs::write(&p2_path, serde_json::to_string(&p2).unwrap()).unwrap();
+    let shown = frame_png(&p2_path, 7, "from-video-7.png", true);
+    let decoded = lib.video_frame(mp4.to_str().unwrap(), 7.0 / 25.0, shown.width, shown.height).unwrap();
+    let r = compare(&shown, &decoded);
+    println!("video source frame 7: delta {:.3}", r.delta);
+    assert!(r.delta < 1.0, "a video source should render its decoded frame: {}", r.delta);
+}
+
+/// H.264 keeps the straight colour and drops alpha.
+fn opaque(f: &Frame) -> Frame {
+    let mut o = f.clone();
+    o.data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    o
 }

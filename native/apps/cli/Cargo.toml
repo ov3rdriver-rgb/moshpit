@@ -1,6 +1,6 @@
 [package]
 name = "cli"
-description = "Command line (working name): render PNGs from a .mosh"
+description = "Command line (working name): render frames, videos and sequences from a .mosh"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 model = { workspace = true }
 engine = { workspace = true }
+modulate = { workspace = true }
+timeline = { workspace = true }
+media = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

@@ -62,7 +62,7 @@ impl Provider for Synth {
     fn image(&self, m: &Media) -> Option<Frame> {
         self.images.get(&m.id).cloned()
     }
-    fn video(&self, m: &Media, index: i64, w: usize, h: usize) -> Option<Frame> {
+    fn video(&self, m: &Media, index: i64, _fps: f64, w: usize, h: usize) -> Option<Frame> {
         let salt = match m.id.as_str() {
             "vidA" => 0,
             "vidB" => 1,

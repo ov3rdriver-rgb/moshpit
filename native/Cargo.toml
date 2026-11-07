@@ -1,7 +1,7 @@
 # The native app (docs/NATIVE-PLAN.md). Working names only: no product name yet.
 [workspace]
 resolver = "3"
-members = ["apps/spike", "apps/cli", "crates/model", "crates/engine", "crates/modulate", "crates/timeline"]
+members = ["apps/spike", "apps/cli", "crates/model", "crates/engine", "crates/modulate", "crates/timeline", "crates/media"]
 
 [workspace.package]
 version = "0.0.1"
@@ -14,6 +14,13 @@ publish = false
 # FilmCraft (MIT OR Apache-2.0), pinned to one commit; updated on purpose only.
 filmcraft-h264 = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
 filmcraft-isobmff = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-codecs = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-media = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-frame = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-time = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-h264enc = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-prores = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-aac = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts"] }
 bytemuck = "1"
 pollster = "0.4"
@@ -28,6 +35,7 @@ model = { path = "crates/model" }
 engine = { path = "crates/engine" }
 modulate = { path = "crates/modulate" }
 timeline = { path = "crates/timeline" }
+media = { path = "crates/media" }
 
 [profile.dev.package."*"]
 opt-level = 3

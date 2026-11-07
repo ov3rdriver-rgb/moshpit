@@ -35,8 +35,8 @@ pub type Memo = RefCell<HashMap<String, Option<Rc<Frame>>>>;
 pub trait Provider {
     /// A still image's pixels, at its own size.
     fn image(&self, m: &Media) -> Option<Frame>;
-    /// Frame `index` of a video (counted at the comp's rate from the start of the file), scaled to `w`×`h`.
-    fn video(&self, m: &Media, index: i64, w: usize, h: usize) -> Option<Frame>;
+    /// Frame `index` of a video, counted at `fps` (the comp's rate) from the start of the file, scaled to `w`×`h`.
+    fn video(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize) -> Option<Frame>;
 }
 
 // ---------- the stage cache ----------
@@ -381,7 +381,7 @@ impl<'s, 'a> Render<'s, 'a> {
             if !pixels {
                 return Fetched::Key(key);
             }
-            return match self.s.provider.video(&m, index as i64, vw, vh) {
+            return match self.s.provider.video(&m, index as i64, c.fps, vw, vh) {
                 Some(v) => Fetched::Got(v, key),
                 None => Fetched::Gone,
             };

@@ -301,6 +301,9 @@ pub struct Clip {
     pub seed: Option<f64>,
     #[serde(default)]
     pub takes: Vec<f64>,
+    /// Shared with the audio clip carrying this clip's sound.
+    #[serde(default)]
+    pub link: Option<String>,
 }
 
 impl Clip {
@@ -395,6 +398,9 @@ pub struct AudioClip {
     pub speed: Option<f64>,
     #[serde(default)]
     pub reverse: bool,
+    /// Shared with the picture clip whose sound this is.
+    #[serde(default)]
+    pub link: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

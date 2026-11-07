@@ -102,9 +102,26 @@ pub fn render_still_with(
     gpu: Option<&dyn Gpu>,
 ) -> RenderResult {
     let (w, h) = frame_size(long_side, &still.aspect, source_frames.first().map(|f| (f.width, f.height)));
-    let k = w.max(h) as f64 / 1024.0;
     let base = Params(resolve(base_params(), &still.clip.base));
     let sources = fit_sources(source_frames, w, h, &base);
+    render_fitted(still, sources, w, h, frame, history, previous, cache, gpu)
+}
+
+/// render_still_with over sources already fitted to w×h (a host that caches fitted stills).
+#[allow(clippy::too_many_arguments)]
+pub fn render_fitted(
+    still: &Still,
+    sources: Vec<Source>,
+    w: usize,
+    h: usize,
+    frame: f64,
+    history: Option<ChainHistory>,
+    previous: Option<ChainHistory>,
+    cache: Option<&ChainCache>,
+    gpu: Option<&dyn Gpu>,
+) -> RenderResult {
+    let k = w.max(h) as f64 / 1024.0;
+    let base = Params(resolve(base_params(), &still.clip.base));
     let img = if sources.is_empty() {
         Frame::new(w, h)
     } else if base.is("mode", "single") {

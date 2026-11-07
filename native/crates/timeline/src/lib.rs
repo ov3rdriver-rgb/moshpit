@@ -6,6 +6,7 @@
 //! play in order; carrying effects continue from their own cached output.
 
 pub mod graph;
+pub mod parallel;
 pub mod transitions;
 
 use engine::basemix::base_params;
@@ -13,7 +14,8 @@ use engine::canvas::Canvas;
 use engine::generators::draw_generator;
 use engine::params::{Params, resolve};
 use engine::gpu::Gpu;
-use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_still_with, run_chain_with, stage_key, still_key};
+use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_fitted, run_chain_with, stage_key, still_key};
+use engine::Source;
 use engine::rng::hash_str;
 use engine::still::{Still, StillClip};
 use engine::util::js_round;
@@ -217,6 +219,8 @@ pub struct Session<'a> {
     pub gpu: Option<&'a dyn Gpu>,
     pub cache: Option<StageCache>,
     images: RefCell<HashMap<String, Option<Rc<Frame>>>>,
+    /// Stills fitted to a frame size, by their key, the size and the fit.
+    fits: RefCell<HashMap<String, Source>>,
 }
 
 enum Fetched {
@@ -229,7 +233,7 @@ enum Fetched {
 
 impl<'a> Session<'a> {
     pub fn new(tl: &'a Timeline, provider: &'a dyn Provider) -> Session<'a> {
-        Session { tl, provider, sampler: None, gpu: None, cache: None, images: RefCell::new(HashMap::new()) }
+        Session { tl, provider, sampler: None, gpu: None, cache: None, images: RefCell::new(HashMap::new()), fits: RefCell::new(HashMap::new()) }
     }
     /// Keep a stage cache of up to `max_bytes` across renders (frames played in order continue from it).
     pub fn with_cache(mut self, max_bytes: usize) -> Self {
@@ -278,6 +282,30 @@ impl<'a> Session<'a> {
     fn nested_size(&self, n: &Comp, parent: &Comp, w: usize, h: usize) -> (usize, usize) {
         let scale = w.max(h) as f64 / parent.long_side;
         self.comp_size(n, js_round(n.long_side * scale).max(8.0), 0)
+    }
+
+    /// Fit a clip's source frames to w×h under its base's fit; stills (keyed) are fitted once per session.
+    fn fitted(&self, frames: &[Frame], keys: &[Option<String>], w: usize, h: usize, base: &Obj) -> Vec<Source> {
+        let b = Params(resolve(base_params(), base));
+        let fit = ["fit", "px", "py", "scale", "turn"].map(|k| b.0.get(k).map(|v| v.to_string()).unwrap_or_default()).join(",");
+        frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let Some(key) = keys.get(i).cloned().flatten() else { return fit_sources(std::slice::from_ref(f), w, h, &b).remove(0) };
+                let k = format!("{key}|{w}x{h}|{fit}");
+                if let Some(s) = self.fits.borrow().get(&k) {
+                    return s.clone();
+                }
+                let s = fit_sources(std::slice::from_ref(f), w, h, &b).remove(0);
+                let mut fits = self.fits.borrow_mut();
+                if fits.len() >= 64 {
+                    fits.clear();
+                }
+                fits.insert(k, s.clone());
+                s
+            })
+            .collect()
     }
 
     fn image(&self, m: &Media) -> Option<Frame> {
@@ -431,6 +459,8 @@ impl<'s, 'a> Render<'s, 'a> {
             return run_graph(&env, f);
         }
         let mut frames = Vec::new();
+        // Each frame's own key, so fitted stills can be kept (videos change every frame: not kept).
+        let mut fkeys: Vec<Option<String>> = Vec::new();
         let mut ids: Vec<Value> = vec![json!(""), json!(clip.kind), json!(w), json!(h)];
         let mut cacheable = self.cache().is_some();
         for s in &clip.sources {
@@ -438,6 +468,7 @@ impl<'s, 'a> Render<'s, 'a> {
                 Fetched::Gone => continue,
                 Fetched::Got(img, key) => {
                     frames.push(img);
+                    fkeys.push(key.clone().filter(|k| k.starts_with(':')));
                     match key {
                         Some(k) => ids.push(json!(k)),
                         None => cacheable = false,
@@ -455,6 +486,7 @@ impl<'s, 'a> Render<'s, 'a> {
                 let key = format!("{}:{clip_id}:resample:{}", self.depth, key_of(from));
                 if let Some(r) = self.memo(key, || self.clip_image(clip_id, from, None, below, rdepth + 1, false, false)) {
                     frames.push(r);
+                    fkeys.push(None);
                 }
             }
             ids.extend([json!("resample"), json!(from), json!(self.sig)]);
@@ -475,7 +507,9 @@ impl<'s, 'a> Render<'s, 'a> {
             (true, Some(store)) => Some(ChainCache { store, key: stage_key("clip", &Value::Array(ids)), temporal_sig: self.sig.clone() }),
             _ => None,
         };
-        let source_frames: Vec<Frame> = if clip.kind == "media" { frames.into_iter().take(1).collect() } else { frames };
+        let take = if clip.kind == "media" { 1 } else { frames.len() };
+        let source_frames: Vec<Frame> = frames.into_iter().take(take).collect();
+        fkeys.truncate(take);
         let long = w.max(h) as f64;
         if cached_only {
             let cache = cache?;
@@ -497,7 +531,8 @@ impl<'s, 'a> Render<'s, 'a> {
             let g = f - n as f64;
             self.memo(format!("{}:{clip_id}:{}:prev:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i + 1), below, 0, true, false))
         };
-        Some(render_still_with(&still, &source_frames, long, local, Some(&history), Some(&previous), cache.as_ref(), self.s.gpu).frame)
+        let sources = self.s.fitted(&source_frames, &fkeys, w, h, &still.clip.base);
+        Some(render_fitted(&still, sources, w, h, local, Some(&history), Some(&previous), cache.as_ref(), self.s.gpu).frame)
     }
 
     /// A track's picture at comp frame `f`: its clip (or the returns' sum, or its frozen proxy) through its

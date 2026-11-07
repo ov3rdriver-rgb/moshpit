@@ -66,6 +66,28 @@ pub fn png_path(pattern: &str, i: usize) -> PathBuf {
     p.with_file_name(format!("{stem}_{n:05}.png"))
 }
 
+/// How hard the H.264 encoder works. Fast is the default: glitched footage (fresh grain every frame) costs the
+/// software encoder 40 ms a 1080p frame at Fast and 90 ms at Balanced, and the Electron app's hardware encoder
+/// is closer to Fast in quality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Effort {
+    #[default]
+    Fast,
+    Balanced,
+    Best,
+}
+
+impl Effort {
+    pub fn parse(s: &str) -> Option<Effort> {
+        match s {
+            "fast" => Some(Effort::Fast),
+            "balanced" => Some(Effort::Balanced),
+            "best" => Some(Effort::Best),
+            _ => None,
+        }
+    }
+}
+
 enum Sink {
     Png { pattern: String },
     H264 { enc: Box<filmcraft_h264enc::Encoder>, mux: Mp4Writer<BufWriter<File>>, vt: usize, at: Option<usize>, aac: Option<filmcraft_aac::Encoder>, den: u32 },
@@ -93,6 +115,12 @@ fn io<E: std::fmt::Display>(e: E) -> String {
 impl Exporter {
     /// Start a file of w×h frames at `fps`, with `audio` (48 kHz stereo) when the format carries sound.
     pub fn create(format: Format, out: &str, w: usize, h: usize, fps: f64, audio: Option<[Vec<f32>; 2]>) -> Result<Exporter, String> {
+        Self::create_with(format, out, w, h, fps, audio, Effort::Fast)
+    }
+
+    /// `create` with an H.264 encoder effort.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_with(format: Format, out: &str, w: usize, h: usize, fps: f64, audio: Option<[Vec<f32>; 2]>, effort: Effort) -> Result<Exporter, String> {
         let (num, den) = rational(fps);
         let audio = audio.filter(|_| format.has_audio()).filter(|a| !a[0].is_empty());
         let (width, height, sink) = match format {
@@ -107,6 +135,11 @@ impl Exporter {
                 let mut cfg = filmcraft_h264enc::EncoderConfig::new(w2 as u32, h2 as u32, num, den);
                 cfg.format = filmcraft_h264enc::PacketFormat::LengthPrefixed;
                 cfg.profile = filmcraft_h264enc::Profile::High;
+                cfg.preset = match effort {
+                    Effort::Fast => filmcraft_h264enc::Preset::Speed,
+                    Effort::Balanced => filmcraft_h264enc::Preset::Balanced,
+                    Effort::Best => filmcraft_h264enc::Preset::Quality,
+                };
                 cfg.keyint = (fps * 2.0).round().max(1.0) as u32;
                 // Slices fixed by the height, so the file doesn't depend on the machine's core count.
                 cfg.slices = (h2.div_ceil(16)).div_ceil(4).max(1);

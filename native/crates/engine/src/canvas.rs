@@ -4,6 +4,7 @@
 
 use crate::fonts;
 use crate::frame::Frame;
+use rayon::prelude::*;
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PremultipliedColorU8, Rect,
     SpreadMode, Stroke, Transform,
@@ -29,26 +30,29 @@ impl Canvas {
     /// putImageData onto a fresh canvas.
     pub fn from_frame(f: &Frame) -> Canvas {
         let mut c = Canvas::new(f.width, f.height);
-        let px = c.pix.pixels_mut();
-        for (i, s) in f.data.chunks_exact(4).enumerate() {
-            px[i] = premul(s[0], s[1], s[2], s[3]);
-        }
+        let w = f.width.max(1);
+        c.pix.pixels_mut().par_chunks_mut(w).zip(f.data.par_chunks(w * 4)).for_each(|(row, src)| {
+            for (px, s) in row.iter_mut().zip(src.chunks_exact(4)) {
+                *px = premul(s[0], s[1], s[2], s[3]);
+            }
+        });
         c
     }
     /// getImageData of the whole canvas.
     pub fn to_frame(&self) -> Frame {
-        let mut out = Vec::with_capacity(self.width() * self.height() * 4);
-        for p in self.pix.pixels() {
-            let a = p.alpha();
-            if a == 255 {
-                out.extend_from_slice(&[p.red(), p.green(), p.blue(), 255]);
-            } else if a == 0 {
-                out.extend_from_slice(&[0, 0, 0, 0]);
-            } else {
-                let un = |c: u8| ((c as f32 * 255.0 / a as f32) + 0.5).min(255.0) as u8;
-                out.extend_from_slice(&[un(p.red()), un(p.green()), un(p.blue()), a]);
+        let w = self.width();
+        let mut out = vec![0u8; w * self.height() * 4];
+        out.par_chunks_mut(w * 4).zip(self.pix.pixels().par_chunks(w)).for_each(|(o, row)| {
+            for (d, p) in o.chunks_exact_mut(4).zip(row) {
+                let a = p.alpha();
+                if a == 255 {
+                    d.copy_from_slice(&[p.red(), p.green(), p.blue(), 255]);
+                } else if a != 0 {
+                    let un = |c: u8| ((c as f32 * 255.0 / a as f32) + 0.5).min(255.0) as u8;
+                    d.copy_from_slice(&[un(p.red()), un(p.green()), un(p.blue()), a]);
+                }
             }
-        }
+        });
         Frame { width: self.width(), height: self.height(), data: out }
     }
     pub fn ctx(&mut self) -> Ctx<'_> {
@@ -464,10 +468,11 @@ impl<'a> Ctx<'a> {
                 None => c,
             }
         };
-        let dp = self.c.pix.pixels_mut();
         // The bilinear result to 8 bits: clamp, scale, round to nearest even (cvtps2dq).
         let store = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round_ties_even() as u8;
-        for y in y0..y1 {
+        let rows = self.c.pix.pixels_mut().par_chunks_mut(cw as usize).enumerate().skip(y0 as usize).take((y1 - y0) as usize);
+        rows.for_each(|(y, line)| {
+            let y = y as i64;
             for x in x0..x1 {
                 let di = (y * cw + x) as usize;
                 if cov8(di) == 0 {
@@ -506,7 +511,7 @@ impl<'a> Ctx<'a> {
                         sv[k] = div255(sv[k] * a8);
                     }
                 }
-                let dpx = dp[di];
+                let dpx = line[x as usize];
                 let dv = [dpx.red() as u32, dpx.green() as u32, dpx.blue() as u32, dpx.alpha() as u32];
                 let c8 = cov8(di);
                 let blended = if op == BlendMode::SourceOver {
@@ -523,9 +528,9 @@ impl<'a> Ctx<'a> {
                     o[k] = v.min(255) as u8;
                 }
                 let al = o[3];
-                dp[di] = PremultipliedColorU8::from_rgba(o[0].min(al), o[1].min(al), o[2].min(al), al).unwrap();
+                line[x as usize] = PremultipliedColorU8::from_rgba(o[0].min(al), o[1].min(al), o[2].min(al), al).unwrap();
             }
-        }
+        });
     }
 
     /// Blend a device-space layer (premultiplied) onto the canvas at (x0, y0) with the current composite op,
@@ -539,11 +544,12 @@ impl<'a> Ctx<'a> {
         let clip = self.st.clip.as_ref().map(|m| m.data());
         let cov = cov.map(|m| m.data());
         let lp = layer.pixels();
-        let dp = self.c.pix.pixels_mut();
         let div255 = |v: u32| (v + 255) >> 8;
-        for y in 0..lh {
+        let rows = self.c.pix.pixels_mut().par_chunks_mut(cw).enumerate().skip(y0 as usize).take(lh);
+        rows.for_each(|(yy, line)| {
+            let y = yy - y0 as usize;
             for x in 0..lw {
-                let di = (y0 as usize + y) * cw + x0 as usize + x;
+                let di = yy * cw + x0 as usize + x;
                 let s = lp[y * lw + x];
                 let mut c = 255u32;
                 if let Some(m) = cov {
@@ -555,7 +561,7 @@ impl<'a> Ctx<'a> {
                 if c == 0 {
                     continue;
                 }
-                let d = dp[di];
+                let d = line[x0 as usize + x];
                 let sv = [s.red() as u32, s.green() as u32, s.blue() as u32, s.alpha() as u32];
                 let dv = [d.red() as u32, d.green() as u32, d.blue() as u32, d.alpha() as u32];
                 let out: [u32; 4] = if op == BlendMode::SourceOver {
@@ -588,9 +594,9 @@ impl<'a> Ctx<'a> {
                 };
                 let a = out[3].min(255) as u8;
                 let ch = |v: u32| (v.min(255) as u8).min(a);
-                dp[di] = PremultipliedColorU8::from_rgba(ch(out[0]), ch(out[1]), ch(out[2]), a).unwrap();
+                line[x0 as usize + x] = PremultipliedColorU8::from_rgba(ch(out[0]), ch(out[1]), ch(out[2]), a).unwrap();
             }
-        }
+        });
     }
     fn fill_rect_paint(&mut self, r: Rect, paint: &Paint) {
         let t = self.st.t;
@@ -842,8 +848,8 @@ pub fn legacy_sample(src: &Pixmap, m: Transform, x0: i64, y0: i64, x1: i64, y1: 
     let frac = |v: f32| (v as f64 * 4294967296.0) as i64;
     let half = 0x8000i64 << 16;
     let (dx, dy) = (frac(isx), frac(iky));
-    let op = out.pixels_mut();
-    for y in y0..y1 {
+    out.pixels_mut().par_chunks_mut(w as usize).enumerate().for_each(|(row, line)| {
+        let y = y0 + row as i64;
         let (px, py) = (x0 as f32 + 0.5, y as f32 + 0.5);
         let ptx = px * isx + (py * ikx + itx);
         let pty = px * iky + (py * isy + ity);
@@ -860,11 +866,11 @@ pub fn legacy_sample(src: &Pixmap, m: Transform, x0: i64, y0: i64, x1: i64, y1: 
             let r = mix(p00.red(), p01.red(), p10.red(), p11.red()).min(al);
             let g = mix(p00.green(), p01.green(), p10.green(), p11.green()).min(al);
             let bl = mix(p00.blue(), p01.blue(), p10.blue(), p11.blue()).min(al);
-            op[(y - y0) as usize * w as usize + x] = PremultipliedColorU8::from_rgba(r, g, bl, al).unwrap();
+            line[x] = PremultipliedColorU8::from_rgba(r, g, bl, al).unwrap();
             fx += dx;
             fy += dy;
         }
-    }
+    });
     Some(out)
 }
 /// In-place gaussian blur of a coverage plane (three box passes, as Skia approximates large sigmas).

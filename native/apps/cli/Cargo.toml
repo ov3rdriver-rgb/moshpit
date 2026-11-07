@@ -8,11 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mimalloc = { version = "0.1", default-features = false }
 model = { workspace = true }
 engine = { workspace = true }
 modulate = { workspace = true }
 timeline = { workspace = true }
 media = { workspace = true }
 gpu = { workspace = true }
+filmcraft-h264enc = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

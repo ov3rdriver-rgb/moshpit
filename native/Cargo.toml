@@ -24,6 +24,7 @@ filmcraft-aac = { git = "https://github.com/storytold/filmcraft", rev = "da535c1
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts"] }
 bytemuck = "1"
 wgpu = "30"
+rayon = "1"
 pollster = "0.4"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

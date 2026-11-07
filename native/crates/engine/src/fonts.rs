@@ -1,6 +1,6 @@
 //! Text for the canvas: CSS font strings matched against the system's fonts (fontdb), glyph outlines from
-//! ttf-parser filled as paths. Generic families map as Chrome maps them on Windows (Arial, Times New Roman,
-//! Consolas). Glyphs a font lacks fall back to a short list of symbol fonts.
+//! ttf-parser filled as paths. Generic families map as Chromium maps them on Windows by default (Arial, Times
+//! New Roman, Courier New). Glyphs a font lacks fall back to a short list of symbol fonts.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -59,7 +59,7 @@ fn fonts() -> &'static Fonts {
         db.load_system_fonts();
         db.set_sans_serif_family("Arial");
         db.set_serif_family("Times New Roman");
-        db.set_monospace_family("Consolas");
+        db.set_monospace_family("Courier New");
         Fonts { db, data: Mutex::new(HashMap::new()), glyphs: Mutex::new(HashMap::new()) }
     })
 }

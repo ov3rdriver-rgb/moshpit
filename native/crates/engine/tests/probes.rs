@@ -1,4 +1,7 @@
-//! Probe: which bilinear arithmetic reproduces Chrome's canvas downscale of the fit exactly. Ignored; run by hand.
+//! Probes, ignored (run by hand: cargo test -p engine --test probes -- --ignored --nocapture).
+//! - probe_fit_filter: which bilinear arithmetic reproduces Chrome's canvas downscale exactly (it found Skia's
+//!   legacy 4-bit, truncating filter with 32.32 fixed-point stepping, now canvas::legacy_sample).
+//! - crop_compare: a parity case's Rust render and reference side by side, scaled up (CASE, X, Y, W, H, S).
 
 use engine::Frame;
 use engine::io::load_png;
@@ -160,4 +163,29 @@ fn probe_fit_filter() {
         let ours = engine::pipeline::fit_sources(&[src.clone()], w, h, &engine::params::Params(engine::params::defaults(engine::basemix::base_params())));
         score("engine now", &ours[0].frame, &reference);
     }
+}
+
+/// Debug aid: a crop of a parity case's Rust render and reference side by side, scaled up (CASE, X, Y, W, H).
+#[test]
+#[ignore]
+fn crop_compare() {
+    let id = std::env::var("CASE").unwrap();
+    let g = |k: &str, d: usize| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (x0, y0, cw, chh, s) = (g("X", 0), g("Y", 0), g("W", 40), g("H", 30), g("S", 8));
+    let dir = root().join("../../target/parity");
+    let a = load_png(dir.join(format!("{id}.rust.png"))).unwrap();
+    let b = load_png(dir.join(format!("{id}.ref.png"))).unwrap();
+    let mut out = Frame::new(cw * s * 2 + s, chh * s);
+    for (k, f) in [&a, &b].iter().enumerate() {
+        for y in 0..chh * s {
+            for x in 0..cw * s {
+                let (sx, sy) = (x0 + x / s, y0 + y / s);
+                let i = (sy * f.width + sx) * 4;
+                let o = (y * out.width + x + k * (cw * s + s)) * 4;
+                out.data[o..o + 4].copy_from_slice(&f.data[i..i + 4]);
+                out.data[o + 3] = 255;
+            }
+        }
+    }
+    engine::io::save_png(dir.join(format!("{id}.crop.png")), &out).unwrap();
 }

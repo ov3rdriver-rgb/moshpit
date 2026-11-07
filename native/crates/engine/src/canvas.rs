@@ -290,44 +290,128 @@ impl<'a> Ctx<'a> {
         let Some(r) = Rect::from_xywh(dx as f32, dy as f32, dw as f32, dh as f32) else { return };
         // Source pixels → user space.
         let pat_t = Transform::from_row(kx as f32, 0.0, 0.0, ky as f32, (dx - sx * kx) as f32, (dy - sy * ky) as f32);
-        if !whole && self.st.op == BlendMode::SourceOver {
+        let op = self.st.op;
+        if whole && lowp_mode(op) {
+            // A whole-pixel copy: the source pixels laid on the device, blended in Skia's 8-bit pipeline.
+            let (ox, oy) = ((dx - sx + t.tx as f64).round() as i64, (dy - sy + t.ty as f64).round() as i64);
+            let Some((x0, y0, x1, y1)) = self.device_rect(r) else { return };
+            let mut layer = Pixmap::new((x1 - x0) as u32, (y1 - y0) as u32).unwrap();
+            let (sw_, sh_) = (src.width() as i64, src.height() as i64);
+            let (sp, lw) = (src.pixels(), (x1 - x0) as usize);
+            for (j, px) in layer.pixels_mut().iter_mut().enumerate() {
+                let (x, y) = (x0 + (j % lw) as i64 - ox, y0 + (j / lw) as i64 - oy);
+                if x >= 0 && y >= 0 && x < sw_ && y < sh_ {
+                    *px = sp[(y * sw_ + x) as usize];
+                }
+            }
+            self.composite(&layer, x0, y0, None);
+            return;
+        }
+        if !whole && op == BlendMode::SourceOver {
             // Chrome's software canvas draws source-over images through Skia's legacy bitmap shader: fixed-point
-            // stepping and 4-bit bilinear weights. Sampled here into a device-space layer, then filled.
+            // stepping and 4-bit bilinear weights. Sampled here into a device-space layer, then blended.
             self.draw_legacy(src, t.pre_concat(pat_t), r, aa);
             return;
         }
         let quality = if whole { FilterQuality::Nearest } else { FilterQuality::Bilinear };
         let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, quality, self.st.alpha, pat_t);
-        let paint = Paint { shader, blend_mode: self.st.op, anti_alias: aa, ..Paint::default() };
+        let paint = Paint { shader, blend_mode: op, anti_alias: aa, ..Paint::default() };
         self.fill_rect_paint(r, &paint);
+    }
+
+    /// The device pixels a non-antialiased user rect covers (edges rounded as Skia's), clipped to the canvas.
+    fn device_rect(&self, r: Rect) -> Option<(i64, i64, i64, i64)> {
+        let d = r.transform(self.st.t)?;
+        let rd = |v: f32| (v + 0.5).floor() as i64;
+        let (cw, ch) = (self.c.pix.width() as i64, self.c.pix.height() as i64);
+        let (x0, y0, x1, y1) = (rd(d.left()).max(0), rd(d.top()).max(0), rd(d.right()).min(cw), rd(d.bottom()).min(ch));
+        (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
     }
 
     /// Fill user-space rect `r` with `src` mapped to the device by `m`, sampled as Skia's legacy bilinear does.
     fn draw_legacy(&mut self, src: &Pixmap, m: Transform, r: Rect, aa: bool) {
         let t = self.st.t;
         let (cw, ch) = (self.c.pix.width() as i64, self.c.pix.height() as i64);
-        let Some(dev) = (if aa { PathBuilder::from_rect(r).transform(t) } else { None }).or_else(|| Some(PathBuilder::from_rect(r))) else { return };
-        // Device bounds of the covered pixels.
-        let (x0, y0, x1, y1) = if aa {
+        let (x0, y0, x1, y1, cov) = if aa {
+            let Some(dev) = PathBuilder::from_rect(r).transform(t) else { return };
             let b = dev.bounds();
-            (b.left().floor() as i64, b.top().floor() as i64, b.right().ceil() as i64, b.bottom().ceil() as i64)
+            let mut m = Mask::new(cw as u32, ch as u32).unwrap();
+            m.fill_path(&dev, FillRule::Winding, true, Transform::identity());
+            (b.left().floor() as i64, b.top().floor() as i64, b.right().ceil() as i64, b.bottom().ceil() as i64, Some(m))
         } else {
-            let Some(d) = r.transform(t) else { return };
-            let rd = |v: f32| (v + 0.5).floor() as i64;
-            (rd(d.left()), rd(d.top()), rd(d.right()), rd(d.bottom()))
+            let Some((x0, y0, x1, y1)) = self.device_rect(r) else { return };
+            (x0, y0, x1, y1, None)
         };
         let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(cw), y1.min(ch));
         if x1 <= x0 || y1 <= y0 {
             return;
         }
         let Some(layer) = legacy_sample(src, m, x0, y0, x1, y1) else { return };
-        let shader = Pattern::new(layer.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, self.st.alpha, Transform::from_translate(x0 as f32, y0 as f32));
-        let paint = Paint { shader, blend_mode: BlendMode::SourceOver, anti_alias: aa, ..Paint::default() };
-        let clip = self.st.clip.as_ref();
-        if aa {
-            self.c.pix.fill_path(&dev, &paint, FillRule::Winding, Transform::identity(), clip);
-        } else if let Some(ir) = Rect::from_ltrb(x0 as f32, y0 as f32, x1 as f32, y1 as f32) {
-            self.c.pix.fill_rect(ir, &paint, Transform::identity(), clip);
+        self.composite(&layer, x0, y0, cov.as_ref());
+    }
+
+    /// Blend a device-space layer (premultiplied) onto the canvas at (x0, y0) with the current composite op,
+    /// global alpha and clip, and an optional coverage mask (canvas-sized), in Skia's integer arithmetic:
+    /// the legacy blitter's for source-over, the 8-bit raster pipeline's for the other separable modes.
+    fn composite(&mut self, layer: &Pixmap, x0: i64, y0: i64, cov: Option<&Mask>) {
+        let op = self.st.op;
+        let cw = self.c.pix.width() as usize;
+        let (lw, lh) = (layer.width() as usize, layer.height() as usize);
+        let alpha = (self.st.alpha * 255.0 + 0.5) as u32;
+        let clip = self.st.clip.as_ref().map(|m| m.data());
+        let cov = cov.map(|m| m.data());
+        let lp = layer.pixels();
+        let dp = self.c.pix.pixels_mut();
+        let div255 = |v: u32| (v + 255) >> 8;
+        for y in 0..lh {
+            for x in 0..lw {
+                let di = (y0 as usize + y) * cw + x0 as usize + x;
+                let s = lp[y * lw + x];
+                let mut c = 255u32;
+                if let Some(m) = cov {
+                    c = m[di] as u32;
+                }
+                if let Some(m) = clip {
+                    c = div255(c * m[di] as u32);
+                }
+                if c == 0 {
+                    continue;
+                }
+                let d = dp[di];
+                let sv = [s.red() as u32, s.green() as u32, s.blue() as u32, s.alpha() as u32];
+                let dv = [d.red() as u32, d.green() as u32, d.blue() as u32, d.alpha() as u32];
+                let out: [u32; 4] = if op == BlendMode::SourceOver {
+                    // S32A_Blend: the source scaled by alpha (and coverage) as 1–256, then source-over.
+                    let scale = |v: u32, a: u32| (v * (a + 1)) >> 8;
+                    let mut s2 = sv;
+                    let k = if alpha < 255 { alpha } else { 255 };
+                    let k = if c < 255 { (k * (c + 1)) >> 8 } else { k };
+                    if k < 255 {
+                        for v in &mut s2 {
+                            *v = scale(*v, k);
+                        }
+                    }
+                    let ds = 256 - s2[3];
+                    [s2[0] + ((dv[0] * ds) >> 8), s2[1] + ((dv[1] * ds) >> 8), s2[2] + ((dv[2] * ds) >> 8), s2[3] + ((dv[3] * ds) >> 8)]
+                } else {
+                    let mut s2 = sv;
+                    if alpha < 255 {
+                        for v in &mut s2 {
+                            *v = div255(*v * alpha);
+                        }
+                    }
+                    let mut o = lowp_blend(op, s2, dv);
+                    if c < 255 {
+                        for k in 0..4 {
+                            o[k] = div255(dv[k] * (255 - c) + o[k] * c);
+                        }
+                    }
+                    o
+                };
+                let a = out[3].min(255) as u8;
+                let ch = |v: u32| (v.min(255) as u8).min(a);
+                dp[di] = PremultipliedColorU8::from_rgba(ch(out[0]), ch(out[1]), ch(out[2]), a).unwrap();
+            }
         }
     }
     fn fill_rect_paint(&mut self, r: Rect, paint: &Paint) {
@@ -472,14 +556,89 @@ impl<'a> Ctx<'a> {
             Baseline::Middle => y + (laid.ascent - laid.descent) / 2.0,
         };
         let Some(path) = laid.path.and_then(|p| p.transform(Transform::from_translate(ox as f32, oy as f32))) else { return };
-        self.fill_path_with_shadow(&path);
+        if self.st.shadow[3] > 0 && self.st.shadow_blur > 0.0 {
+            self.draw_shadow(|pm, t| {
+                let mut p = Paint::default();
+                p.set_color_rgba8(255, 255, 255, 255);
+                p.anti_alias = true;
+                pm.fill_path(&path, &p, FillRule::Winding, t, None);
+            });
+        }
+        // Glyph coverage boosted (coverage^(1/1.6)), approximating the weight of Chrome's Windows text: plain
+        // area coverage reads lighter. Tuned on the parity tests; hinting is not reproduced.
+        let (w, h) = (self.c.pix.width(), self.c.pix.height());
+        let mut m = Mask::new(w, h).unwrap();
+        m.fill_path(&path, FillRule::Winding, true, self.st.t);
+        let lut: Vec<u8> = (0..256).map(|v| ((v as f32 / 255.0).powf(1.0 / TEXT_GAMMA) * 255.0 + 0.5) as u8).collect();
+        for v in m.data_mut() {
+            *v = lut[*v as usize];
+        }
+        if let Some(c) = &self.st.clip {
+            for (v, cv) in m.data_mut().iter_mut().zip(c.data()) {
+                *v = ((*v as u32 * *cv as u32 + 127) / 255) as u8;
+            }
+        }
+        let mut paint = self.paint_color(self.st.fill);
+        paint.anti_alias = false;
+        self.c.pix.fill_rect(Rect::from_xywh(0.0, 0.0, w as f32, h as f32).unwrap(), &paint, Transform::identity(), Some(&m));
     }
 }
+
+const TEXT_GAMMA: f32 = 1.6;
 
 fn norm_rect(x: f64, y: f64, w: f64, h: f64) -> Option<Rect> {
     let (x, w) = if w < 0.0 { (x + w, -w) } else { (x, w) };
     let (y, h) = if h < 0.0 { (y + h, -h) } else { (y, h) };
     Rect::from_xywh(x as f32, y as f32, w as f32, h as f32)
+}
+
+/// The composite ops Skia runs in its 8-bit ("lowp") pipeline, which `composite` reproduces.
+fn lowp_mode(op: BlendMode) -> bool {
+    matches!(
+        op,
+        BlendMode::SourceOver
+            | BlendMode::Multiply
+            | BlendMode::Screen
+            | BlendMode::Difference
+            | BlendMode::Exclusion
+            | BlendMode::Plus
+            | BlendMode::HardLight
+            | BlendMode::Overlay
+            | BlendMode::Darken
+            | BlendMode::Lighten
+    )
+}
+
+/// Skia's lowp blend formulas on premultiplied 0–255 channels ([r, g, b, a]); u16 arithmetic, div255 as
+/// (v + 255) >> 8. The first group applies the same rule to alpha; the rest use source-over for alpha.
+fn lowp_blend(op: BlendMode, s: [u32; 4], d: [u32; 4]) -> [u32; 4] {
+    let div255 = |v: u32| ((v & 0xffff) + 255) >> 8;
+    let (sa, da) = (s[3], d[3]);
+    let inv = |v: u32| 255 - v;
+    let ch = |s: u32, d: u32, sa: u32, da: u32| -> u32 {
+        let w = |v: u32| v & 0xffff;
+        match op {
+            BlendMode::Multiply => div255(w(s * inv(da) + d * inv(sa) + s * d)),
+            BlendMode::Screen => s + d - div255(s * d),
+            BlendMode::Plus => (s + d).min(255),
+            BlendMode::Difference => s + d - 2 * div255((s * da).min(d * sa)),
+            BlendMode::Exclusion => s + d - 2 * div255(s * d),
+            BlendMode::Darken => s + d - div255((s * da).max(d * sa)),
+            BlendMode::Lighten => s + d - div255((s * da).min(d * sa)),
+            BlendMode::HardLight => {
+                let x = if 2 * s <= sa { 2 * s * d } else { w((sa * da).wrapping_sub(2 * (sa - s) * (da - d))) };
+                div255(w(s * inv(da) + d * inv(sa) + x))
+            }
+            BlendMode::Overlay => {
+                let x = if 2 * d <= da { 2 * s * d } else { w((sa * da).wrapping_sub(2 * (sa - s) * (da - d))) };
+                div255(w(s * inv(da) + d * inv(sa) + x))
+            }
+            _ => s + div255(d * inv(sa)),
+        }
+    };
+    let same_alpha = matches!(op, BlendMode::Multiply | BlendMode::Screen | BlendMode::Plus);
+    let a = if same_alpha { ch(sa, da, sa, da) } else { sa + div255(da * inv(sa)) };
+    [ch(s[0], d[0], sa, da), ch(s[1], d[1], sa, da), ch(s[2], d[2], sa, da), a]
 }
 
 /// Skia's legacy bilinear sampler (SkBitmapProcState): the inverse matrix in f32, 32.32 fixed-point stepping

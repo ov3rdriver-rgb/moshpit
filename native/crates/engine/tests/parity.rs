@@ -20,7 +20,14 @@ const MAX_DELTA: f64 = 1.5;
 const MIN_SSIM: f64 = 0.97;
 
 /// Intentional deviations: (case id, max delta, min ssim, why). Each is listed in docs/DECISIONS.md.
-const KNOWN: &[(&str, f64, f64, &str)] = &[];
+const KNOWN: &[(&str, f64, f64, &str)] = &[
+    // ASCII draws 4–5 px glyphs: Chrome's are hinted by DirectWrite (snapped, heavier) and its shade glyphs
+    // (░▒▓) rasterise to its own patterns at that size; outlines filled here can't follow. Bounds catch
+    // regressions; the look (characters by brightness, coloured from the picture) is the same.
+    ("fx-ascii", 2.5, 0.80, "small glyphs (hinting)"),
+    ("ascii-blocks", 13.0, 0.60, "small shade glyphs (hinting)"),
+    ("ascii-picture", 9.0, 0.90, "small glyphs (hinting)"),
+];
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

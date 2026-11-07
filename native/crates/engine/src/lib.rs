@@ -9,6 +9,7 @@ pub mod effects;
 pub mod fonts;
 pub mod frame;
 pub mod io;
+pub mod jpeg;
 pub mod params;
 pub mod pipeline;
 pub mod rng;

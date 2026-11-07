@@ -75,6 +75,16 @@ impl Library {
         Ok([l, r])
     }
 
+    /// A file's whole sound as mono at `rate` (the channels averaged), as the analysis reads it.
+    pub fn mono(&self, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+        let src = self.open(path)?;
+        let n = (src.info().duration.seconds() * rate as f64).round().max(0.0) as usize;
+        let b = src.audio(0, n, rate).map_err(|e| format!("{path}: {e}"))?;
+        let ch = b.channels.len().max(1) as f32;
+        let len = b.channels.iter().map(Vec::len).max().unwrap_or(0);
+        Ok((0..len).map(|i| b.channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() / ch).collect())
+    }
+
     /// Seconds of sound a file has (0 when it has none).
     pub fn audio_duration(&self, path: &str) -> f64 {
         self.open(path).map(|s| if s.info().has_audio() { s.info().duration.seconds() } else { 0.0 }).unwrap_or(0.0)

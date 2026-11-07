@@ -224,3 +224,21 @@ fn opaque(f: &Frame) -> Frame {
     o.data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
     o
 }
+
+#[test]
+fn audio_followers_read_the_songs_analysis() {
+    let dir = out_dir().join("follow");
+    std::fs::create_dir_all(&dir).unwrap();
+    let base = moving_project(&dir);
+    let mut p: Value = serde_json::from_str(&std::fs::read_to_string(&base).unwrap()).unwrap();
+    let fx = p["comps"][0]["finalChain"][0]["id"].as_str().unwrap().to_string();
+    p["comps"][0]["automation"] = json!([{ "id": "au", "name": "Follow", "mute": false, "clips": [{ "id": "f", "start": 0, "length": 12, "kind": "audio",
+        "target": { "effect": fx, "param": "grain" }, "audio": { "track": "at", "feature": "level", "amount": 0.8, "attack": 5, "release": 50, "invert": false } }] }]);
+    let followed = dir.join("followed.mosh");
+    std::fs::write(&followed, serde_json::to_string(&p).unwrap()).unwrap();
+    let plain = frame_png(&base, 8, "follow-plain.png", false);
+    let moved = frame_png(&followed, 8, "follow-moved.png", false);
+    let r = compare(&plain, &moved);
+    println!("grain following the tone's level: delta {:.2} from the same frame without it", r.delta);
+    assert!(r.delta > 1.0, "the follower should change the grain");
+}

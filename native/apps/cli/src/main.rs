@@ -26,6 +26,7 @@ const USAGE: &str = "usage:
   cli render <preset.json> -o <out.png> --source <image> [--source <image>…] [--recipe <name>] [--seed <n>]
              [--size <px>] [--frame <n>] [--no-flatten]
   cli effects            list the effects and their params
+  cli analyze <audio or video file> [-o <out.json>]   level, bands, flux, onsets, tempo and key
   cli bench [--gpu]      the ARCHITECTURE.md performance budgets, on media it makes itself
 
 One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
@@ -186,6 +187,12 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     };
     let lib = std::sync::Arc::new(Library::new());
     let files = Files { lib: lib.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+    // Audio-driven automation, onset seeds and onset triggers read the comp's songs, analysed once and kept.
+    let mut analysis_notes = vec![];
+    let sampler = audio::cache::sampler(&lib, &tl, &mut analysis_notes);
+    for n in &analysis_notes {
+        files.note(n.clone());
+    }
     let gpu = if a.gpu { gpu::WgpuGpu::new() } else { None };
     let gpu_ref = gpu.as_ref().map(|g| g as &dyn engine::gpu::Gpu);
     let last = comp.frames.max(1.0);
@@ -197,7 +204,10 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         if f < 0.0 || f >= last {
             bail!("frame {f} is outside {} (0–{})", comp.name, last - 1.0);
         }
-        let session = Session::new(&tl, &files).with_gpu(gpu_ref);
+        let mut session = Session::new(&tl, &files).with_gpu(gpu_ref);
+        if let Some(s) = &sampler {
+            session = session.with_sampler(s);
+        }
         let mut out = session.render(&comp.id, f, a.size).map_err(|e| anyhow!(e))?;
         if a.flatten {
             out = flatten(&out, &comp.background);
@@ -223,7 +233,10 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     };
     if let Some(g) = gpu_ref {
         // The GPU belongs to this thread: render in order here.
-        let session = Session::new(&tl, &files).with_cache(1 << 30).with_gpu(Some(g));
+        let mut session = Session::new(&tl, &files).with_cache(1 << 30).with_gpu(Some(g));
+        if let Some(s) = &sampler {
+            session = session.with_sampler(s);
+        }
         for (i, f) in frames.iter().enumerate() {
             let frame = session.render(&comp.id, *f, a.size).map_err(|e| anyhow!(e))?;
             sink(i, frame).map_err(|e| anyhow!(e))?;
@@ -231,7 +244,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     } else {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let make = || Files { lib: lib.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
-        timeline::parallel::render_frames(&tl, &comp.id, &frames, a.size, threads, 2 << 30, None, &make, &mut sink).map_err(|e| anyhow!(e))?;
+        timeline::parallel::render_frames(&tl, &comp.id, &frames, a.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink).map_err(|e| anyhow!(e))?;
     }    eprintln!();
     ex.finish().map_err(|e| anyhow!(e))?;
     let what = if format == Format::PngSeq {
@@ -240,6 +253,29 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         a.out.clone()
     };
     Ok((files.errors.into_inner(), what))
+}
+
+/// `cli analyze`: the analysis the app keeps for a song (JSON as the Electron app writes it), and a summary.
+fn analyze_cmd(args: Vec<String>) -> Result<()> {
+    let (mut input, mut out) = (None, None);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--out" => out = it.next(),
+            s if s.starts_with('-') => bail!("unknown option {s}"),
+            s => input = Some(s.to_string()),
+        }
+    }
+    let input = input.ok_or_else(|| anyhow!("no input file"))?;
+    let t = std::time::Instant::now();
+    let pcm = Library::new().mono(&input, 22050).map_err(|e| anyhow!(e))?;
+    let a = audio::analyze(&pcm, 22050.0);
+    if let Some(o) = &out {
+        std::fs::write(o, serde_json::to_string(&a)?)?;
+    }
+    let key = a.key.as_ref().map(|k| format!("{} ({:.0}% sure)", k.name, k.confidence * 100.0)).unwrap_or_default();
+    println!("{input}: {:.1} s, {} BPM ({:.0}% sure), first beat at {} s, {} onsets, key {key}, in {} ms", a.duration, a.tempo.bpm, a.tempo.confidence * 100.0, a.tempo.offset, a.onsets.len(), t.elapsed().as_millis());
+    Ok(())
 }
 
 fn main() {
@@ -255,6 +291,7 @@ fn main() {
             println!("wrote {what} in {} ms", t.elapsed().as_millis());
             Ok(())
         }),
+        Some("analyze") => analyze_cmd(args.collect()),
         Some("bench") => bench::run(args.any(|a| a == "--gpu")),
         Some("effects") => {
             for e in engine::effects() {

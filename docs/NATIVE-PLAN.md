@@ -1,10 +1,12 @@
 # Moshpit native: the plan
 
-Status: **proposal**, written 2026-11-07. Nothing here is decided until the owner says go. When it is, the stack section of `CLAUDE.md` changes and the decision goes in `docs/DECISIONS.md`.
+Status: **approved to start with the N0 spike** (owner, 2026-11-07). The program goes ahead if the spike passes. Then the stack section of `CLAUDE.md` changes and the decision goes in `docs/DECISIONS.md`. Owner's answers to the questions are in §10.
+
+**No product name yet.** "Moshpit" below means today's app and its features. The native app, its crates and binaries get neutral working names (`app`, `cli`, crates named for what they do) until the owner picks a name.
 
 ## 1. What and why
 
-Moshpit becomes a native desktop app in Rust: no browser, no Electron, no ffmpeg. It is a combination of three things:
+Moshpit becomes a native desktop app in Rust for Windows, macOS and Linux: no browser, no Electron, and no ffmpeg inside (it can use one the user has, as a fallback; §5.9). It is a combination of three things:
 
 - **FilmCraft** (github.com/storytold/filmcraft), a Rust NLE, gives the media foundations: its own codecs and containers, exact time, audio analysis.
 - **EffectCraft** (github.com/storytold/effectcraft), a Rust compositor, gives image foundations: raster ops and optical flow, keyframe curves, blend modes, a pure-Rust face landmarker.
@@ -41,7 +43,7 @@ Why go native at all:
 | Spout / Syphon | a small FFI crate | the only `unsafe` in the workspace, kept in `platform` |
 | Files, commands | serde | `.mosh` stays the same JSON |
 | Control API, MCP | tokio + tungstenite; rmcp | the same WebSocket JSON-RPC protocol, so scripts keep working |
-| Packaging | cargo-packager | Windows installer and portable; signed Mac app later |
+| Packaging | cargo-packager | Windows installer and portable, a signed Mac app, Linux AppImage and .deb |
 
 Licences: everything above is MIT, Apache-2.0, BSD or Zlib, apart from symphonia (MPL-2.0, used unmodified by FilmCraft's audio decoding). Their notices go in our NOTICE file. The ArtCraft name and logos stay out.
 
@@ -84,8 +86,8 @@ native/
     platform/   Spout/Syphon, OS bits; the only crate allowed `unsafe`     (L4)
     ui/         egui panels: rack, monitor, bin, timeline, lanes, mixer    (L5)
   apps/
-    moshpit/      the desktop app
-    moshpit-cli/  render, variations, batch, watch, mcp
+    app/          the desktop app (working name)
+    cli/          render, variations, batch, watch, mcp
   xtask/          ci: fmt, clippy, tests, layering check, goldens
 ```
 
@@ -125,11 +127,14 @@ MIDI learn (midir), OSC on UDP 9000 (rosc), webcam (nokhwa) and mic (cpal input)
 
 ### 5.7 Commands, control and files
 - Every edit is a command with typed args, as now; the same names (`clip.move`, `macro.map`…), so the CLI, the control API and the MCP server keep their vocabulary. Undo keeps project snapshots.
-- The control API keeps today's WebSocket JSON-RPC with the token and origin checks; `packages/cli`'s MCP server works against the native app unchanged, and later moves into `moshpit-cli mcp`.
+- The control API keeps today's WebSocket JSON-RPC with the token and origin checks; `packages/cli`'s MCP server works against the native app unchanged, and later moves into the native `cli mcp`.
 - `.mosh` files: every version from 1 to current opens, through the same migration chain, translated and tested against the same fixtures. The native app writes the next version only when the format changes.
 
 ### 5.8 UI
-egui with egui_dock. The panels follow today's app (rack on the left, monitor, bin, timeline with lanes, mixer, nodes, perform), styled to the prototype's edit-bay theme: dark, cyan and magenta, IBM Plex. Every widget gets an automation id so e2e tests and agents can drive it.
+egui with egui_dock. The panels follow today's app (rack on the left, monitor, bin, timeline with lanes, mixer, nodes, perform). **The look is not decided** (owner, 2026-11-07): it is not tied to the prototype's theme. Until a design is chosen the app uses a plain neutral dark theme built from a small set of tokens (colours, type, spacing), so restyling it later is one file. Every widget gets an automation id so e2e tests and agents can drive it.
+
+### 5.9 ffmpeg as an optional fallback
+The Rust decoders come first. For a file they can't read, the app can use an ffmpeg the user already has (on the PATH, or a path set in Settings), run as a separate program to transcode the file into a proxy the app can read. It is never bundled or linked, so the app stays MIT/Apache-clean and small. Without ffmpeg, such a file is refused with a message saying what would open it.
 
 ## 6. Proving it matches
 
@@ -155,7 +160,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - [ ] Model and `.mosh` loading for v1 to current; migrations tested on fixtures.
 - [ ] Every effect and base mix on the CPU, matching the TypeScript goldens.
 - [ ] Recipes and seeds match.
-- [ ] `moshpit-cli render` writes PNGs from a `.mosh`.
+- [ ] The native `cli render` writes PNGs from a `.mosh`.
 
 ### N2: Video, timeline and temporal effects, large
 - [ ] Comp evaluation: tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, freeze.
@@ -182,7 +187,8 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 
 ### N6: Switch-over, medium
 - [ ] Feature checklist against the Electron app, every item ticked or consciously dropped.
-- [ ] Tester build, TESTERS.md rewritten, installers for Windows (and Mac from CI).
+- [ ] Tester build, TESTERS.md rewritten, installers for Windows, macOS and Linux (Mac and Linux from CI).
+- [ ] The name and the look are decided and applied.
 - [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.
 
 ## 8. The Electron app meanwhile
@@ -194,18 +200,18 @@ It stays the daily driver until N4. Bug fixes and small features continue; large
 | Risk | Mitigation |
 |---|---|
 | The Craft apps are five weeks old, agent-written, alpha, mostly tested on macOS | take only low-level crates with their own tests; pin commits; N0 tests them on this machine first |
-| Their decoders are less tested on real-world camera and phone files | test with the owner's footage in N0; keep a fallback decoder path (ffmpeg as an optional external tool) if real files fail |
+| Their decoders are less tested on real-world camera and phone files | test with the owner's footage in N0; the optional ffmpeg fallback (§5.9) covers files they can't read |
 | EffectCraft reports DirectX 12 problems on Windows | we don't use its GPU crate; wgpu picks Vulkan or DX12, and N0 checks both |
 | Their crates depend on forks of egui/winit and on craft-libs | take crates below their UI layer; vendor the few files we need rather than pull a whole UI stack |
 | The H.264 fork drifts from upstream | keep the fork's changes small and behind a mode flag; pull upstream fixes on a schedule |
-| egui looks like a tool by default | a theme pass in N4, against the prototype's look |
+| egui looks like a tool by default | the look is a design decision for later; tokens keep the restyle in one place |
 | Text and canvas drawing won't match Chrome pixel for pixel | effects with text compare within tolerance; recorded in DECISIONS |
 | Scope: the UI is the long pole | N4 ships a usable subset; the Electron app covers the rest until N5 |
 
-## 10. Questions for the owner
+## 10. Owner's answers (2026-11-07)
 
-1. **Go after the spike?** N0 is cheap and answers most of the risk; nothing else starts before it.
-2. **No ffmpeg at all, or ffmpeg as an optional fallback** for files the Rust decoders can't read?
-3. **Mac and Linux:** Mac stays a target (from CI, once there's a remote). Linux too? It comes nearly free with this stack.
-4. **Name and look:** keep Moshpit and the prototype's edit-bay theme? (Assumed yes.)
-5. **Upstream:** contribute the H.264 mosh hooks back to FilmCraft, so the fork can stay thin?
+1. **Go after the spike:** yes. N0 runs first; the rest follows if it passes.
+2. **ffmpeg:** an optional fallback, never bundled (§5.9).
+3. **Platforms:** Windows, macOS and Linux.
+4. **Name and look:** neither is kept for now. No names until later; the look is decided later too.
+5. **Upstream:** open. Whether to offer the H.264 mosh hooks (§5.3) back to FilmCraft as a pull request, so our fork stays a thin layer on theirs rather than a copy we maintain alone. Not needed for N0.

@@ -218,11 +218,16 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - **Media files are read whole into memory** (FilmCraft's `open_path`). Fine for clips; long footage wants its streaming readers in N3.
 - **Real audio analysis is N3's.** Followers, onset seeds and onset triggers are exact against analysis data; producing that data from audio files (`filmcraft-audio-dsp`) is N3's "Audio analysis and Detect".
 
-### N3: Playback and audio, medium
-- [ ] Real-time playback with the stage cache, the audio clock and the stall fallback.
-- [ ] Audio analysis and Detect.
-- [ ] The control API and MCP server work against it.
-- [ ] Meets the ARCHITECTURE.md playback budgets.
+### N3: Playback and audio, medium: **under way**
+- [x] Real-time playback with the stage cache, the audio clock and the stall fallback (`session::player`, `audio::clock`; `cli play`: render threads ahead of the clock, late frames skipped, the device leading and wall time after a 200 ms stall).
+- [x] Audio analysis and Detect (`crates/audio`: exact against TypeScript on the same PCM; on the owner's songs tempo identical, bands within 3%, 97–99% of onsets within 10 ms; `cli analyze`; renders analyse a comp's songs, so followers, onset seeds and onset triggers work).
+- [ ] The control API and MCP server work against it. Needs the command layer first (`crates/commands`, packages/project's ~100 commands with their tests), which N4 needs too.
+- [ ] Meets the ARCHITECTURE.md playback budgets. Still edit 33 ms (120), half-res preview with a GPU-only chain 44 fps rendered in order and 148 of 150 frames shown by the player (30), with pixel sort 28 fps (12); the final 1080p render is 2.7× real time on one video, like the Electron app (2×).
+
+**So far** (`cli bench`, this laptop; timings vary by a third under full load):
+- **Real footage.** Rendering the owner's "uncultured swine2" project against the Electron app found an undecodable codec (MPEG-4 Part 2, now opened through an ffmpeg proxy, §5.9) and a canvas difference (translucent images sampled as Skia's float pipeline does). Frames then match within delta 2.4; glitches over text can't match exactly (text differs, and JPEG corruption magnifies any input difference).
+- **Speed.** Fitted stills cached per session, the canvas's loops in parallel, exports rendered on all cores in order, fixed-point YUV, the H.264 encoder at Fast by default (the software encoder, not rendering, was the limit on glitched footage), mimalloc. Media are read in place (a frame using a 1.1 GB proxy: 3.6 s → 0.5 s, 385 MB).
+- **What's left for the final-render budget:** JPEG corrupt, Datamosh, pixel sort and grain cost 25–42 ms each at 1080p on one core; or a hardware H.264 encoder, as the Electron app uses the OS's.
 
 ### N4: Desktop app, part 1: usable, large
 - [ ] Rack (sources, base mix, chain, generated from schemas), monitor, bin, timeline with editing tools, transport, export queue, undo.

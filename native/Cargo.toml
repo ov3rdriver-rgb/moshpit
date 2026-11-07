@@ -1,7 +1,7 @@
 # The native app (docs/NATIVE-PLAN.md). Working names only: no product name yet.
 [workspace]
 resolver = "3"
-members = ["apps/spike", "apps/cli", "crates/model", "crates/engine", "crates/modulate", "crates/timeline", "crates/media"]
+members = ["apps/spike", "apps/cli", "crates/model", "crates/engine", "crates/modulate", "crates/timeline", "crates/media", "crates/gpu"]
 
 [workspace.package]
 version = "0.0.1"
@@ -23,6 +23,7 @@ filmcraft-prores = { git = "https://github.com/storytold/filmcraft", rev = "da53
 filmcraft-aac = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts"] }
 bytemuck = "1"
+wgpu = "30"
 pollster = "0.4"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -36,6 +37,7 @@ engine = { path = "crates/engine" }
 modulate = { path = "crates/modulate" }
 timeline = { path = "crates/timeline" }
 media = { path = "crates/media" }
+gpu = { path = "crates/gpu" }
 
 [profile.dev.package."*"]
 opt-level = 3

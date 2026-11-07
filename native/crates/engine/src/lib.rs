@@ -9,6 +9,7 @@ pub mod effects;
 pub mod fonts;
 pub mod frame;
 pub mod generators;
+pub mod gpu;
 pub mod io;
 pub mod jpeg;
 pub mod params;

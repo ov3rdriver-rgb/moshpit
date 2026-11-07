@@ -1,6 +1,6 @@
 # Moshpit native: the plan
 
-Status: **under way.** The owner approved the program on the condition that the N0 spike passed (2026-11-07); it passed the same day (§7, N0). N1 (engine core and stills parity) is done; N2 is next. The decision is in `docs/DECISIONS.md`, and `CLAUDE.md` describes both stacks until the switch-over. Owner's answers to the questions are in §10.
+Status: **under way.** The owner approved the program on the condition that the N0 spike passed (2026-11-07); it passed the same day (§7, N0). N1 (engine core and stills parity) and N2 (video, timeline and temporal effects) are done; N3 is next. The decision is in `docs/DECISIONS.md`, and `CLAUDE.md` describes both stacks until the switch-over. Owner's answers to the questions are in §10.
 
 **No product name yet.** "Moshpit" below means today's app and its features. The native app, its crates and binaries get neutral working names (`app`, `cli`, crates named for what they do) until the owner picks a name.
 
@@ -138,7 +138,7 @@ The Rust decoders come first. For a file they can't read, the app can use an ffm
 
 ## 6. Proving it matches
 
-- **The TypeScript engine is the oracle.** `pnpm --filter @moshpit/engine oracle` renders reference PNGs for every effect alone, every base mix and every recipe at fixed seeds and frames (in headless Chromium, on the CPU), the way `pnpm goldens` once used the prototype, plus `.mosh` fixtures and a whole-comp render from packages/project. They live in `native/crates/engine/tests/oracle`, `native/crates/model/tests/fixtures` and `native/apps/cli/tests/fixtures`; re-run it when a TypeScript change affects pixels (§8). The Rust engine must match each within the current thresholds (mean delta < 1.5, SSIM > 0.97). Intentional deviations go in DECISIONS.md.
+- **The TypeScript engine is the oracle.** `pnpm --filter @moshpit/engine oracle` renders reference PNGs for every effect alone, every base mix and every recipe at fixed seeds and frames (in headless Chromium, on the CPU), the way `pnpm goldens` once used the prototype, plus `.mosh` fixtures and a whole-comp render from packages/project, and whole comps over time, in order and cold (`timeline.oracle.ts`, on synthetic video and audio features so no decoder is involved). They live in `native/crates/engine/tests/oracle`, `native/crates/model/tests/fixtures`, `native/apps/cli/tests/fixtures` and `native/crates/timeline/tests/oracle`; re-run it when a TypeScript change affects pixels (§8). The Rust engine must match each within the current thresholds (mean delta < 1.5, SSIM > 0.97). Intentional deviations go in DECISIONS.md.
 - **Temporal effects** are checked over a run of frames, played in order and cold.
 - **GPU kernels** are checked against the Rust CPU reference.
 - **Commands** keep their unit tests, translated test by test from `packages/project/test`.
@@ -194,12 +194,29 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - **Text needs a decision before N4.** It is drawn from the system's fonts with Chromium's default families, so it matches on this machine and will differ on others (as the TypeScript engine's does). Bundling a small set of fonts with the app would make text the same everywhere; that is a look decision (§10.4).
 - **comp evaluation in `apps/cli` is a stopgap.** It renders image comps at one frame without automation, video, transitions, graphs, returns or freezes, and says so; N2's `crates/timeline` replaces it.
 
-### N2: Video, timeline and temporal effects, large
-- [ ] Comp evaluation: tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, freeze.
-- [ ] Temporal effects with `history` and `previous`; matching in order and cold.
-- [ ] Modulation resolved per frame: curves, LFOs, followers, macros, triggers, seed modes.
-- [ ] Export H.264, ProRes 4444 and PNG sequences from the CLI, with sound (VP9 with alpha and GIF follow by N5).
-- [ ] GPU kernels for the effects that have them today, checked against the CPU.
+### N2: Video, timeline and temporal effects, large: **done 2026-11-08**
+- [x] Comp evaluation: tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, freeze (`crates/timeline`: timeline.ts's `renderComp` ported whole, with node graphs, the final graph, resample, clip speed/reverse/end behaviour and generators; groups render as the nested comps they are).
+- [x] Temporal effects with `history` and `previous`; matching in order and cold (a session's stage cache: played in order, Feedback and Datamosh bleed continue from their own cached output; cold, they replay their window, as in TypeScript).
+- [x] Modulation resolved per frame: curves, LFOs, followers, macros, triggers, seed modes (`crates/modulate`: automation.ts, lfo.ts and triggers.ts; followers read analysis data in the media package's shape, which N3 produces from real audio).
+- [x] Export H.264, ProRes 4444 and PNG sequences from the CLI, with sound (`crates/media` on FilmCraft's codecs, encoders and muxer: H.264 + AAC in MP4, ProRes 4444 with alpha + PCM in MOV, PNG sequences; the comp's sound mixed as the Electron exporter mixes it). VP9 with alpha and GIF follow by N5.
+- [x] GPU kernels for the effects that have them today, checked against the CPU (`crates/gpu`: wgpu compute shaders for RGB split, Slices, Mirror, Crush, Noise, Wave, Transform and Datamosh, track blends and dissolve/wipe; the chain runner keeps runs of them on the card).
+
+**Results** (this laptop, `cargo test` in `native/`: 30 tests, about a minute with the build):
+
+| | |
+|---|---|
+| Whole comps over time | 72 reference frames from the TypeScript timeline (`timeline.oracle.ts`: tracks and clip timing, nested comps, transitions, returns and a frozen track, node graphs, automation with LFOs, followers and macros, triggers, generators, temporal effects in order and cold), all within delta 0.8; transitions, graphs and Datamosh bleed pixel-exact |
+| In order vs cold | where a carrying effect fills the picture, the two references differ by delta 40–54, and the native renders match each within 0.04 |
+| Turned image draws | Chrome samples them in Skia's float pipeline, then blends in its 8-bit stages (found with probes, now reproduced): Feedback after 12 frames in order went from delta 6.3 to 0.04; Echo's blends from up to 1.38 to 0.02; engine parity 152 of 162 under 0.5 (was 147) |
+| Export | MP4 (H.264 High, BT.709, AAC 256 kbps) and MOV (ProRes 4444 with alpha, 16-bit PCM) read back through FilmCraft's decoders and ffmpeg without errors; the right frames, colours unshifted, the sound at its exact level; ffmpeg's and FilmCraft's decodes of the H.264 agree within 2.3 levels |
+| GPU vs CPU (RTX 3060, Vulkan) | RGB, Slices, Mirror, Wave, Datamosh pixel-exact; Kaleido, Crush, Transform under 0.95; blends under 0.55; dissolve and wipes under 0.005; Noise the same strength with other grains (as in TypeScript); whole comps under 0.34 |
+| Speed (release, one thread) | a three-track comp with sound to H.264: 99 ms a frame at 512 px, 413 ms at 1080 px; ProRes at 1080 px 311 ms. The GPU path is slower today (5.9 s vs 3.8 s for 12 frames at 1080 px) |
+
+**What it changes in the plan:**
+- **The GPU needs pictures to stay on the card.** Each GPU step and blend uploads and reads back its frame synchronously, as the TypeScript host does, and on this comp that costs more than it saves. N3 keeps a clip's picture on the GPU from its first kernel to the composite and reads back asynchronously; until then `cli render` uses the CPU unless asked (`--gpu`).
+- **Rendering is single-threaded.** N3 needs frames (or tiles of heavy effects) in parallel to meet the playback budgets: rayon over rows for the per-pixel effects, and frames ahead on other threads for export.
+- **Media files are read whole into memory** (FilmCraft's `open_path`). Fine for clips; long footage wants its streaming readers in N3.
+- **Real audio analysis is N3's.** Followers, onset seeds and onset triggers are exact against analysis data; producing that data from audio files (`filmcraft-audio-dsp`) is N3's "Audio analysis and Detect".
 
 ### N3: Playback and audio, medium
 - [ ] Real-time playback with the stage cache, the audio clock and the stall fallback.

@@ -5,6 +5,7 @@ use crate::canvas::Canvas;
 use crate::effect::{Ctx, Source};
 use crate::effects::effect;
 use crate::frame::Frame;
+use crate::gpu::{Gpu, GpuImage};
 use crate::params::{Params, resolve};
 use crate::rng::{base_mix_rng, instance_rng};
 use crate::still::Still;
@@ -85,7 +86,7 @@ pub struct RenderResult {
 /// Render one frame of a still. `frame` is the comp frame index; it only matters to instances whose seed mode
 /// re-rolls over time and to time effects (a still is frame 0).
 pub fn render_still(still: &Still, source_frames: &[Frame], long_side: f64, frame: f64, history: Option<ChainHistory>) -> RenderResult {
-    render_still_with(still, source_frames, long_side, frame, history, None, None)
+    render_still_with(still, source_frames, long_side, frame, history, None, None, None)
 }
 
 /// render_still with a stage cache (each step's output kept under a key of everything upstream of it) and
@@ -98,6 +99,7 @@ pub fn render_still_with(
     history: Option<ChainHistory>,
     previous: Option<ChainHistory>,
     cache: Option<&ChainCache>,
+    gpu: Option<&dyn Gpu>,
 ) -> RenderResult {
     let (w, h) = frame_size(long_side, &still.aspect, source_frames.first().map(|f| (f.width, f.height)));
     let k = w.max(h) as f64 / 1024.0;
@@ -113,7 +115,7 @@ pub fn render_still_with(
     };
     let mut notes = BTreeMap::new();
     let chain_cache = cache.map(|c| ChainCache { store: c.store, key: mix_key(c, w, h, still), temporal_sig: c.temporal_sig.clone() });
-    let out = run_chain_with(img, &still.clip.chain, still.seed, frame, &sources, &mut notes, history, previous, chain_cache.as_ref());
+    let out = run_chain_with(img, &still.clip.chain, still.seed, frame, &sources, &mut notes, history, previous, chain_cache.as_ref(), gpu);
     RenderResult { frame: out, notes }
 }
 
@@ -174,11 +176,12 @@ pub fn run_chain(
     notes: &mut BTreeMap<String, String>,
     history: Option<ChainHistory>,
 ) -> Frame {
-    run_chain_with(img, chain, seed, frame, sources, notes, history, None, None)
+    run_chain_with(img, chain, seed, frame, sources, notes, history, None, None, None)
 }
 
-/// run_chain with `previous` (step `i`'s own output `n` frames back, when cached) and a stage cache: the chain
-/// starts after the last step already cached, and keeps each step's output.
+/// run_chain with `previous` (step `i`'s own output `n` frames back, when cached), a stage cache (the chain
+/// starts after the last step already cached, and keeps each step's output) and a GPU: effects with kernels run
+/// back to back on it, the image coming back only for a CPU effect, one whose setup reads pixels, or the end.
 #[allow(clippy::too_many_arguments)]
 pub fn run_chain_with(
     mut img: Frame,
@@ -190,8 +193,13 @@ pub fn run_chain_with(
     history: Option<ChainHistory>,
     previous: Option<ChainHistory>,
     cache: Option<&ChainCache>,
+    gpu: Option<&dyn Gpu>,
 ) -> Frame {
     let k = img.width.max(img.height) as f64 / 1024.0;
+    // The texture holding the current image on the GPU, and whether `img` still has its pixels.
+    let mut tex: Option<GpuImage> = None;
+    let mut img_current = true;
+    let last = chain.iter().rposition(|fx| fx.on && effect(&fx.kind).is_some());
     let keys = cache.map(|c| chain_keys(c, chain, frame)).unwrap_or_default();
     let mut start = 0;
     if let Some(c) = cache {
@@ -228,6 +236,32 @@ pub fn run_chain_with(
             previous: prev_ref,
             note: None,
         };
+        if let Some(g) = gpu.filter(|g| g.supports(&fx.kind) && !def.temporal) {
+            let t = match tex.take() {
+                Some(t) => t,
+                None => {
+                    img_current = true;
+                    g.upload(&img)
+                }
+            };
+            let needs = g.needs_input(&fx.kind);
+            if needs && !img_current {
+                img = g.download(&t);
+            }
+            let next = g.apply(&t, &fx.kind, &params, &mut ctx, needs.then_some(&img));
+            g.release(t);
+            tex = Some(next);
+            img_current = false;
+            // Cache the end of a GPU run (intermediate GPU steps aren't read back just to be cached).
+            if let (Some(c), true) = (cache, Some(i) == last) {
+                settle(g, &mut tex, &mut img, &mut img_current);
+                c.store.set(keys[i].clone(), &img);
+            }
+            continue;
+        }
+        if let Some(g) = gpu {
+            settle(g, &mut tex, &mut img, &mut img_current);
+        }
         img = (def.run)(img, &params, &mut ctx);
         if let Some(n) = ctx.note {
             notes.insert(fx.id.clone(), n);
@@ -236,7 +270,21 @@ pub fn run_chain_with(
             c.store.set(keys[i].clone(), &img);
         }
     }
+    if let Some(g) = gpu {
+        settle(g, &mut tex, &mut img, &mut img_current);
+    }
     img
+}
+
+/// Bring the GPU's image back (if a GPU step ran since it was uploaded) and free the texture.
+fn settle(g: &dyn Gpu, tex: &mut Option<GpuImage>, img: &mut Frame, current: &mut bool) {
+    if let Some(t) = tex.take() {
+        if !*current {
+            *img = g.download(&t);
+        }
+        g.release(t);
+        *current = true;
+    }
 }
 
 /// Composite over the background colour (the prototype's export "flatten").

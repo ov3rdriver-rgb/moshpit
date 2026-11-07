@@ -5,7 +5,8 @@ use crate::{Memo, composite_over, empty};
 use engine::basemix::{base_mix, base_params};
 use engine::frame::u8c;
 use engine::params::{Params, resolve};
-use engine::pipeline::{fit_sources, run_chain};
+use engine::gpu::Gpu;
+use engine::pipeline::{fit_sources, run_chain_with};
 use engine::rng::base_mix_rng;
 use engine::util::js_round;
 use engine::{Frame, Source};
@@ -34,6 +35,7 @@ pub trait GraphEnv {
     /// What linked nodes read at comp frame `f` (None: not there).
     fn linked(&self, f: f64) -> Option<Linked>;
     fn memo(&self) -> &Memo;
+    fn gpu(&self) -> Option<&dyn Gpu>;
     /// Unique per graph, so memo keys don't collide.
     fn scope(&self) -> &str;
 }
@@ -101,13 +103,13 @@ fn compute(env: &dyn GraphEnv, id: &str, f: f64, cut: Option<usize>) -> Option<F
                 })
                 .collect();
             let history = |i: usize, n: usize| eval_node(env, id, f - n as f64, Some(i)).map(|r| (*r).clone());
-            Some(run_chain(img, chain, env.seed(), env.local(f), &sources, &mut BTreeMap::new(), Some(&history)))
+            Some(run_chain_with(img, chain, env.seed(), env.local(f), &sources, &mut BTreeMap::new(), Some(&history), None, None, env.gpu()))
         }
         "blend" => {
             let a = ins.first().cloned().flatten();
             let b = ins.get(1).cloned().flatten();
             match (a, b) {
-                (Some(a), Some(b)) => Some(composite_over(Some(&a), &b, node.blend.as_deref().unwrap_or("normal"), node.opacity.unwrap_or(1.0), w, h)),
+                (Some(a), Some(b)) => Some(composite_over(Some(&a), &b, node.blend.as_deref().unwrap_or("normal"), node.opacity.unwrap_or(1.0), w, h, None)),
                 (a, b) => a.or(b).map(|r| (*r).clone()),
             }
         }

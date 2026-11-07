@@ -16,3 +16,4 @@ serde_json.workspace = true
 
 [dev-dependencies]
 png.workspace = true
+gpu.workspace = true

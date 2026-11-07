@@ -16,7 +16,7 @@ use timeline::{Provider, Session};
 const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
   cli render <project.mosh> -o <out.mp4 | out.mov | out_%05d.png> [--format h264|prores4444|png-seq]
-             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none]
+             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none] [--gpu]
   cli render <preset.json> -o <out.png> --source <image> [--source <image>…] [--recipe <name>] [--seed <n>]
              [--size <px>] [--frame <n>] [--no-flatten]
   cli effects            list the effects and their params
@@ -24,7 +24,8 @@ const USAGE: &str = "usage:
 One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
 sequence covers --from (default 0) to --to (default the comp's end), rendered in order. .mp4 is H.264 with AAC
 sound, .mov ProRes 4444 with alpha and PCM sound, a PNG name with %0Nd (or --format png-seq) a sequence
-numbered from 1. --size sets the long side (default: the comp's).";
+numbered from 1. --size sets the long side (default: the comp's). --gpu runs effects with GPU kernels, track blends and
+dissolves on the GPU (correct, not yet faster: each step reads its frame back).";
 
 /// Read an image file into a frame: PNG, or baseline JPEG (the engine's codec).
 pub fn load_image(path: &str) -> Result<Frame> {
@@ -54,6 +55,7 @@ struct Args {
     recipe: Option<String>,
     seed: Option<f64>,
     flatten: bool,
+    gpu: bool,
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
@@ -84,6 +86,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--recipe" => a.recipe = Some(val("--recipe")?),
             "--seed" => a.seed = Some(val("--seed")?.parse().context("--seed")?),
             "--no-flatten" => a.flatten = false,
+            "--gpu" => a.gpu = true,
             s if s.starts_with('-') => bail!("unknown option {s}"),
             s => {
                 if input.replace(PathBuf::from(s)).is_some() {
@@ -170,6 +173,8 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         None => tl.comp(&project.main().id).unwrap(),
     };
     let files = Files { lib: Library::new(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+    let gpu = if a.gpu { gpu::WgpuGpu::new() } else { None };
+    let gpu_ref = gpu.as_ref().map(|g| g as &dyn engine::gpu::Gpu);
     let last = comp.frames.max(1.0);
     let format = a.format.or_else(|| Format::of_path(&a.out)).unwrap();
     let pattern = a.out.contains('%');
@@ -179,7 +184,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         if f < 0.0 || f >= last {
             bail!("frame {f} is outside {} (0–{})", comp.name, last - 1.0);
         }
-        let session = Session::new(&tl, &files);
+        let session = Session::new(&tl, &files).with_gpu(gpu_ref);
         let mut out = session.render(&comp.id, f, a.size).map_err(|e| anyhow!(e))?;
         if a.flatten {
             out = flatten(&out, &comp.background);
@@ -191,7 +196,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     if to <= from {
         bail!("nothing to render: --from {from} --to {to} ({} has {last} frames)", comp.name);
     }
-    let session = Session::new(&tl, &files).with_cache(1 << 30);
+    let session = Session::new(&tl, &files).with_cache(1 << 30).with_gpu(gpu_ref);
     let (w, h) = session.comp_size(comp, a.size.unwrap_or(comp.long_side), 0);
     let audio = (a.audio && format.has_audio() && comp.audio.iter().any(|t| !t.clips.is_empty())).then(|| media::mix::mixdown(&files.lib, &tl, comp, from, to));
     let mut ex = Exporter::create(format, &a.out, w, h, comp.fps, audio).map_err(|e| anyhow!(e))?;

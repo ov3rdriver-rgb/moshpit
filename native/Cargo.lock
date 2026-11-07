@@ -244,6 +244,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "engine",
+ "gpu",
  "media",
  "model",
  "modulate",
@@ -475,7 +476,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "pollster",
+ "pollster 1.0.1",
  "profiling",
  "raw-window-handle",
  "send_wrapper",
@@ -1113,6 +1114,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e"
 dependencies = [
  "gl_generator",
+]
+
+[[package]]
+name = "gpu"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "engine",
+ "model",
+ "modulate",
+ "pollster 0.4.0",
+ "serde_json",
+ "timeline",
+ "wgpu",
 ]
 
 [[package]]
@@ -2075,6 +2090,12 @@ dependencies = [
 
 [[package]]
 name = "pollster"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
+
+[[package]]
+name = "pollster"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc6355899e1c9462875b6757c79f3caa011a1fdae12bbb1a2e72dd1f234f8336"
@@ -2733,6 +2754,7 @@ name = "timeline"
 version = "0.0.1"
 dependencies = [
  "engine",
+ "gpu",
  "model",
  "modulate",
  "png 0.17.16",

@@ -12,7 +12,8 @@ use engine::basemix::base_params;
 use engine::canvas::Canvas;
 use engine::generators::draw_generator;
 use engine::params::{Params, resolve};
-use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_still_with, run_chain, stage_key, still_key};
+use engine::gpu::Gpu;
+use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_still_with, run_chain_with, stage_key, still_key};
 use engine::rng::hash_str;
 use engine::still::{Still, StillClip};
 use engine::util::js_round;
@@ -156,9 +157,14 @@ pub(crate) fn empty(w: usize, h: usize) -> Frame {
 
 /// Draw a layer over a composite with a blend and an opacity (timeline.ts `composite`). An opaque normal layer on
 /// nothing is the result as-is.
-pub(crate) fn composite_over(acc: Option<&Frame>, layer: &Frame, blend: &str, opacity: f64, w: usize, h: usize) -> Frame {
+pub(crate) fn composite_over(acc: Option<&Frame>, layer: &Frame, blend: &str, opacity: f64, w: usize, h: usize, gpu: Option<&dyn Gpu>) -> Frame {
     if acc.is_none() && opacity >= 1.0 && blend == "normal" {
         return layer.clone();
+    }
+    if let (Some(a), Some(g)) = (acc, gpu) {
+        if let Some(f) = g.composite(a, layer, blend, opacity) {
+            return f;
+        }
     }
     let mut c = match acc {
         Some(a) => Canvas::from_frame(a),
@@ -207,6 +213,8 @@ pub struct Session<'a> {
     pub tl: &'a Timeline,
     pub provider: &'a dyn Provider,
     pub sampler: Option<&'a dyn FeatureSampler>,
+    /// Effects with kernels, track blends and dissolves run here when set.
+    pub gpu: Option<&'a dyn Gpu>,
     pub cache: Option<StageCache>,
     images: RefCell<HashMap<String, Option<Rc<Frame>>>>,
 }
@@ -221,11 +229,15 @@ enum Fetched {
 
 impl<'a> Session<'a> {
     pub fn new(tl: &'a Timeline, provider: &'a dyn Provider) -> Session<'a> {
-        Session { tl, provider, sampler: None, cache: None, images: RefCell::new(HashMap::new()) }
+        Session { tl, provider, sampler: None, gpu: None, cache: None, images: RefCell::new(HashMap::new()) }
     }
     /// Keep a stage cache of up to `max_bytes` across renders (frames played in order continue from it).
     pub fn with_cache(mut self, max_bytes: usize) -> Self {
         self.cache = Some(StageCache::new(max_bytes));
+        self
+    }
+    pub fn with_gpu(mut self, g: Option<&'a dyn Gpu>) -> Self {
+        self.gpu = g;
         self
     }
     pub fn with_sampler(mut self, s: &'a dyn FeatureSampler) -> Self {
@@ -485,7 +497,7 @@ impl<'s, 'a> Render<'s, 'a> {
             let g = f - n as f64;
             self.memo(format!("{}:{clip_id}:{}:prev:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i + 1), below, 0, true, false))
         };
-        Some(render_still_with(&still, &source_frames, long, local, Some(&history), Some(&previous), cache.as_ref()).frame)
+        Some(render_still_with(&still, &source_frames, long, local, Some(&history), Some(&previous), cache.as_ref(), self.s.gpu).frame)
     }
 
     /// A track's picture at comp frame `f`: its clip (or the returns' sum, or its frozen proxy) through its
@@ -521,7 +533,7 @@ impl<'s, 'a> Render<'s, 'a> {
                     continue;
                 }
                 if let Some(pic) = self.track_pic(&tr.id, f, if i < at { None } else { below }) {
-                    img = Some(composite_over(img.as_ref(), &pic, "normal", level, w, h));
+                    img = Some(composite_over(img.as_ref(), &pic, "normal", level, w, h, self.s.gpu));
                 }
             }
             img?
@@ -542,7 +554,7 @@ impl<'s, 'a> Render<'s, 'a> {
             self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(g)), || self.track_image(track_id, g, Some(i), below))
         };
         let sources = fit_sources(std::slice::from_ref(&img), w, h, &cover());
-        Some(run_chain(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history)))
+        Some(run_chain_with(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history), None, None, self.s.gpu))
     }
 
     /// A track's picture with its whole insert, once per frame.
@@ -569,7 +581,7 @@ impl<'s, 'a> Render<'s, 'a> {
             b_prev = if i == 0.0 { prev.clone() } else { self.clip_image(&clip.id, f - 1.0, None, below, 0, false, false) };
         }
         let seed = hash_str(&format!("{}:{}:{}:{}", to_js_string(c.seed), track.id, from.id, key_of(f)));
-        let img = render_transition(t, a, b, prev.as_ref(), b_prev.as_ref(), i, seed);
+        let img = render_transition(t, a, b, prev.as_ref(), b_prev.as_ref(), i, seed, self.s.gpu);
         if let (Some(img), Some(cache)) = (&img, self.cache()) {
             if transition_memory(&t.kind) {
                 cache.set(tkey(f), img);
@@ -591,7 +603,7 @@ impl<'s, 'a> Render<'s, 'a> {
                 return img.unwrap_or_else(|| empty(w, h));
             }
             if let Some(img) = img {
-                acc = Some(composite_over(acc.as_ref(), &img, &track.blend, track.opacity, w, h));
+                acc = Some(composite_over(acc.as_ref(), &img, &track.blend, track.opacity, w, h, self.s.gpu));
             }
         }
         let out = acc.unwrap_or_else(|| empty(w, h));
@@ -614,7 +626,7 @@ impl<'s, 'a> Render<'s, 'a> {
             }
             self.memo(format!("{}:final:{}:{i}", self.depth, key_of(g)), || self.composite_at(g, Some(i)))
         };
-        run_chain(out, chain, comp.seed, self.frame, &sources, &mut BTreeMap::new(), Some(&history))
+        run_chain_with(out, chain, comp.seed, self.frame, &sources, &mut BTreeMap::new(), Some(&history), None, None, self.s.gpu)
     }
 
     /// The comp at another frame with its final chain cut at a step (sharing this render's memo).
@@ -685,6 +697,9 @@ impl GraphEnv for ClipGraph<'_, '_, '_> {
     fn memo(&self) -> &Memo {
         &self.r.graph_memo
     }
+    fn gpu(&self) -> Option<&dyn Gpu> {
+        self.r.s.gpu
+    }
     fn scope(&self) -> &str {
         &self.scope
     }
@@ -736,6 +751,9 @@ impl GraphEnv for FinalGraph<'_, '_, '_> {
     }
     fn memo(&self) -> &Memo {
         &self.r.graph_memo
+    }
+    fn gpu(&self) -> Option<&dyn Gpu> {
+        self.r.s.gpu
     }
     fn scope(&self) -> &str {
         "final"

@@ -6,6 +6,7 @@ use engine::frame::u8c;
 use engine::rng::{Rng, hash_str};
 use engine::util::{js_round, wrap};
 use engine::Frame;
+use engine::gpu::Gpu;
 use modulate::Transition;
 
 /// Transitions that build on their own previous frame.
@@ -16,7 +17,8 @@ pub fn transition_memory(kind: &str) -> bool {
 /// One frame of a transition, `i` frames after the cut: `a` is the outgoing clip played on, `b` the incoming one,
 /// `prev` the transition's own previous frame and `b_prev` the incoming clip's previous frame. A missing picture
 /// shows the other one.
-pub fn render_transition(tr: &Transition, a: Option<Frame>, b: Option<Frame>, prev: Option<&Frame>, b_prev: Option<&Frame>, i: f64, seed: u32) -> Option<Frame> {
+#[allow(clippy::too_many_arguments)]
+pub fn render_transition(tr: &Transition, a: Option<Frame>, b: Option<Frame>, prev: Option<&Frame>, b_prev: Option<&Frame>, i: f64, seed: u32, gpu: Option<&dyn Gpu>) -> Option<Frame> {
     let (a, b) = match (a, b) {
         (Some(a), Some(b)) => (a, b),
         (a, b) => return b.or(a),
@@ -27,9 +29,17 @@ pub fn render_transition(tr: &Transition, a: Option<Frame>, b: Option<Frame>, pr
     if a.width != w || a.height != h {
         return Some(b);
     }
+    let dir = tr.dir.as_deref().unwrap_or("right");
+    if let Some(g) = gpu.filter(|_| tr.kind == "dissolve" || tr.kind == "wipe") {
+        let vertical = dir == "down" || dir == "up";
+        let soft = ((if vertical { h } else { w }) as f64 * 0.1).max(1.0);
+        let d = ["right", "left", "down", "up"].iter().position(|x| *x == dir).unwrap_or(0);
+        if let Some(f) = g.transition_mix(&a, &b, tr.kind == "wipe", t, d, soft) {
+            return Some(f);
+        }
+    }
     let (ad, bd) = (&a.data, &b.data);
     let mut out = vec![0u8; w * h * 4];
-    let dir = tr.dir.as_deref().unwrap_or("right");
     match tr.kind.as_str() {
         "dissolve" => {
             for j in 0..out.len() {

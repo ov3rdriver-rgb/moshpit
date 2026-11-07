@@ -163,3 +163,38 @@ fn in_order_differs_from_cold() {
         assert!(r.delta > 5.0, "{case} {f}: in order and cold are too close ({})", r.delta);
     }
 }
+
+/// Whole comps rendered with the GPU (kernels, track blends, dissolves and wipes) against the CPU. Comps with
+/// Noise are left out: its GPU grain differs by design.
+#[test]
+fn gpu_matches_cpu_on_whole_comps() {
+    let Some(g) = gpu::WgpuGpu::new() else {
+        println!("no GPU adapter: skipped");
+        return;
+    };
+    println!("GPU: {}", g.adapter);
+    let mut rows = vec![];
+    let mut fails = vec![];
+    for (case, frames) in [("transitions", vec![2.0, 10.0, 18.0, 27.0, 41.0]), ("returns", vec![0.0, 10.0, 24.0]), ("graphs", vec![6.0, 13.0]), ("temporal", vec![5.0, 9.0]), ("carry-feedback", vec![8.0])] {
+        let tl = load(case);
+        let images = tl
+            .media
+            .iter()
+            .filter(|m| m.video.is_none() && m.generator.is_none() && m.path.as_deref().is_some_and(|p| p.ends_with(".png")))
+            .map(|m| (m.id.clone(), load_png(m.path.as_ref().unwrap()).unwrap()))
+            .collect();
+        let provider = Synth { images };
+        for f in frames {
+            let cpu = Session::new(&tl, &provider).render("main", f, None).unwrap();
+            let on = Session::new(&tl, &provider).with_gpu(Some(&g)).render("main", f, None).unwrap();
+            let r = compare(&on, &cpu);
+            let ok = r.delta < 1.5 && r.ssim > 0.97;
+            rows.push(format!("{case:16} {f:3} delta {:.3} ssim {:.4}{}", r.delta, r.ssim, if ok { "" } else { "  FAIL" }));
+            if !ok {
+                fails.push(format!("{case} {f}"));
+            }
+        }
+    }
+    println!("{}", rows.join("\n"));
+    assert!(fails.is_empty(), "off: {fails:?}");
+}

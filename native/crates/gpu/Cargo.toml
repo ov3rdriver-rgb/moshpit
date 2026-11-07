@@ -1,0 +1,20 @@
+[package]
+name = "gpu"
+description = "The GPU effect kernels, track blends and dissolve/wipe on wgpu compute shaders"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true
+
+[dev-dependencies]
+model.workspace = true
+modulate.workspace = true
+timeline.workspace = true
+serde_json.workspace = true

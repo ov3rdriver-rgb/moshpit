@@ -333,6 +333,17 @@ The Rust rebuild's engine (docs/NATIVE-PLAN.md, N1), in `native/`:
 - **Parity**: 159 of 162 references within delta 1.5 / SSIM 0.97 (117 pixel-exact): the 44 prototype goldens and 118 renders from the TypeScript engine (`pnpm --filter @moshpit/engine oracle`, new). ASCII's tiny glyphs are the one recorded deviation.
 - **`apps/cli`** (working name): `cli render <project.mosh> -o out.png [--comp] [--frame] [--size]` renders image comps (tracks, blends, opacity, inserts, nested comps, final chain) and `cli render <preset.json> --source … [--recipe]` renders presets. Video, automation and transitions come with N2.
 - `cargo test` in `native/`: 28 tests; the spike still builds.
+
+## Native N2: video, timeline and temporal effects (2026-11-08)
+
+The Rust rebuild renders whole comps over time and exports them (docs/NATIVE-PLAN.md, N2), in `native/`:
+- **`crates/timeline`**: comp evaluation ported from timeline.ts: tracks, media and mosh clips (speed, reverse, hold/loop/ping-pong), nested comps and groups, tracks below, inserts, sends and returns, transitions (dissolve, wipe, stutter, mosh bleed, slit-scan), node graphs and the final graph, frozen tracks, resample. A session keeps a stage cache, so played in order, Feedback and Datamosh bleed continue from their own output; cold, they replay their window, as in TypeScript.
+- **`crates/modulate`**: curves, LFOs, audio followers, macros, musical and per-loop seed modes, and triggers (reseed, toggle, gate, recipe, take, resample), resolved per frame.
+- **Parity**: 72 frames from the TypeScript timeline (`timeline.oracle.ts`, new: synthetic video and audio features, so no decoder is involved), all within delta 0.8. Chrome's turned image draws are now reproduced (Skia's float sampling, then its 8-bit alpha, blend and coverage stages, found with probes): Feedback in order over 12 frames went from delta 6.3 to 0.04, and Echo's blend modes from up to 1.38 to 0.02.
+- **`crates/media`**: decoding through FilmCraft's codecs, the comp's sound mixed as the Electron exporter mixes it, and export: H.264 with AAC in MP4, ProRes 4444 with alpha and PCM in MOV (both tagged BT.709), PNG sequences. ffmpeg reads both files without errors.
+- **`crates/gpu`**: the WebGL kernels as wgpu compute shaders (RGB split, Slices, Mirror, Crush, Noise, Wave, Transform, Datamosh, track blends, dissolve and wipe), matching the CPU (most pixel-exact). Not faster yet: each step reads its frame back, which N3 removes.
+- **`cli render`** now uses the timeline: one PNG, or `-o out.mp4 | out.mov | out_%05d.png` over `--from`/`--to`, with `--audio tracks|none` and `--gpu`. Generators (solid, gradient, text) render too.
+- `cargo test` in `native/`: 30 tests; the spike still builds.
 ## Macros (2026-11-04)
 
 - A comp has up to eight **macros** (Ableton's rack macros): knobs on the Comp tab that turn several settings at once, each over a range of its own. Right-click any slider → "Map to macro …" or "Map to a new macro"; the Macros panel lists each macro's settings with their lo → hi range (% of the setting's range) and lets you rename, turn and remove it. A setting maps to one macro at a time, mapping it again moves it, and a setting that goes (an effect removed) drops off.

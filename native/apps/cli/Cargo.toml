@@ -13,5 +13,6 @@ engine = { workspace = true }
 modulate = { workspace = true }
 timeline = { workspace = true }
 media = { workspace = true }
+gpu = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

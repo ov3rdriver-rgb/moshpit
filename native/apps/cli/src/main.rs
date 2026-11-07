@@ -3,6 +3,7 @@
 //! prototype presets (v1 JSON) over source images. Variations, batch and watch follow.
 
 mod bench;
+mod play;
 
 // Frames are large and many threads allocate them at once: Windows' default heap serialises that.
 #[global_allocator]
@@ -27,6 +28,8 @@ const USAGE: &str = "usage:
              [--size <px>] [--frame <n>] [--no-flatten]
   cli effects            list the effects and their params
   cli analyze <audio or video file> [-o <out.json>]   level, bands, flux, onsets, tempo and key
+  cli play <project.mosh> [--comp <id or name>] [--from <frame>] [--size <px> | --full] [--mute]
+             [--headless [--seconds <s>]]   play in real time with sound (headless: measure fps and drops)
   cli bench [--gpu]      the ARCHITECTURE.md performance budgets, on media it makes itself
 
 One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
@@ -117,10 +120,10 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
 }
 
 /// Pixels for the timeline: images by path, video frames through FilmCraft's decoders.
-struct Files {
-    lib: std::sync::Arc<Library>,
-    images: RefCell<HashMap<String, Option<Frame>>>,
-    errors: RefCell<Vec<String>>,
+pub(crate) struct Files {
+    pub(crate) lib: std::sync::Arc<Library>,
+    pub(crate) images: RefCell<HashMap<String, Option<Frame>>>,
+    pub(crate) errors: RefCell<Vec<String>>,
 }
 
 impl Files {
@@ -292,6 +295,7 @@ fn main() {
             Ok(())
         }),
         Some("analyze") => analyze_cmd(args.collect()),
+        Some("play") => play::run(args.collect()),
         Some("bench") => bench::run(args.any(|a| a == "--gpu")),
         Some("effects") => {
             for e in engine::effects() {

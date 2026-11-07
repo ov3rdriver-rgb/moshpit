@@ -16,6 +16,8 @@ timeline = { workspace = true }
 media = { workspace = true }
 gpu = { workspace = true }
 audio = { workspace = true }
+session = { workspace = true }
+eframe = { workspace = true }
 filmcraft-h264enc = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

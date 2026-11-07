@@ -44,6 +44,26 @@ fn make_clip(path: &Path, n: usize) -> Result<()> {
     ex.finish().map_err(|e| anyhow!(e))
 }
 
+fn write_tone(path: &Path, secs: f64) -> Result<()> {
+    let n = (48000.0 * secs) as usize;
+    let mut d = Vec::with_capacity(44 + n * 4);
+    d.extend_from_slice(b"RIFF");
+    d.extend_from_slice(&(36 + n as u32 * 4).to_le_bytes());
+    d.extend_from_slice(b"WAVEfmt ");
+    for v in [16u32.to_le_bytes().to_vec(), 1u16.to_le_bytes().to_vec(), 2u16.to_le_bytes().to_vec(), 48000u32.to_le_bytes().to_vec(), (48000u32 * 4).to_le_bytes().to_vec(), 4u16.to_le_bytes().to_vec(), 16u16.to_le_bytes().to_vec()] {
+        d.extend_from_slice(&v);
+    }
+    d.extend_from_slice(b"data");
+    d.extend_from_slice(&(n as u32 * 4).to_le_bytes());
+    for i in 0..n {
+        let s = ((i as f64 / 48000.0 * 440.0 * std::f64::consts::TAU).sin() * 0.3 * 32767.0) as i16;
+        d.extend_from_slice(&s.to_le_bytes());
+        d.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, d)?;
+    Ok(())
+}
+
 fn fx(id: &str, kind: &str, params: Value) -> Value {
     json!({ "id": id, "type": kind, "on": true, "params": params, "seedMode": { "kind": "everyFrame" } })
 }
@@ -73,7 +93,7 @@ fn timeline_of(v: &Value) -> Result<Timeline> {
     Timeline::of(&p).map_err(|e| anyhow!(e))
 }
 
-struct Files(std::sync::Arc<media::Library>);
+pub(crate) struct Files(std::sync::Arc<media::Library>);
 impl timeline::Provider for Files {
     fn image(&self, m: &modulate::Media) -> Option<Frame> {
         crate::load_image(m.path.as_deref()?).ok()
@@ -97,8 +117,8 @@ fn play(tl: &Timeline, files: &Files, gpu: Option<&dyn engine::gpu::Gpu>, long: 
 pub fn run(gpu_too: bool) -> Result<()> {
     let dir = root().join("target/bench");
     std::fs::create_dir_all(&dir)?;
-    let clip = dir.join("clip-1080p.mp4");
-    let n = 60;
+    let clip = dir.join("clip-1080p-150.mp4");
+    let n = 150;
     if !clip.exists() {
         eprintln!("encoding a {n}-frame 1080p test clip…");
         make_clip(&clip, n)?;
@@ -230,6 +250,44 @@ pub fn run(gpu_too: bool) -> Result<()> {
             timeline::parallel::render_frames(&tl, "main", &list, None, th, 2 << 30, None, &make, &mut |_, _| Ok(())).map_err(|e| anyhow!(e))?;
             rows.push((format!("  mosh clip, no chain, {th} threads"), t.elapsed().as_secs_f64() * 1000.0 / 30.0, f64::NAN, "ms/frame"));
         }
+    }
+
+    // Real-time playback at half resolution through the player (frames rendered ahead of the clock on all cores),
+    // with a tone on an audio track so the audio clock leads (muted).
+    for (name, chain) in [("playback 1080p at 1/2, GPU-only chain (player)", vec![fx("a", "rgb", json!({ "rx": 14 })), fx("b", "slices", json!({})), fx("c", "mirror", json!({ "mode": "quad" })), fx("d", "wave", json!({})), fx("e", "noise", json!({}))])] {
+        let mut v = project(&clip, n, chain, false);
+        let wav = dir.join("tone.wav");
+        write_tone(&wav, 6.0)?;
+        v["media"].as_array_mut().unwrap().push(json!({ "id": "tone", "name": "tone.wav", "hash": "bench-tone", "width": 0, "height": 0, "origin": "file", "path": wav.to_string_lossy(), "audio": { "duration": 6, "sampleRate": 48000, "channels": 2 } }));
+        v["comps"][0]["audio"] = json!([{ "id": "at", "name": "Tone", "gain": 1, "mute": false, "solo": false, "clips": [{ "id": "ac", "start": 0, "length": n, "media": "tone", "in": 0, "gain": 1 }] }]);
+        let tl = std::sync::Arc::new(timeline_of(&v)?);
+        let lib = std::sync::Arc::new(media::Library::new());
+        let c = tl.comp("main").unwrap();
+        let sound = std::sync::Arc::new(media::mix::mixdown(&lib, &tl, c, 0.0, c.frames));
+        let l2 = lib.clone();
+        let make: session::player::MakeProvider = std::sync::Arc::new(move || Box::new(Files(l2.clone())));
+        let threads = std::env::var("BENCH_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
+        let opts = session::player::Options { comp: "main".into(), from: 0, long_side: Some(960.0), threads, looping: false, muted: true, cache_bytes: 2 << 30 };
+        let mut player = session::player::Player::start(tl.clone(), opts, make, None, Some(sound)).map_err(|e| anyhow!(e))?;
+        let t = Instant::now();
+        let mut picks = vec![];
+        while t.elapsed().as_secs_f64() < 5.0 && !player.finished() {
+            if let Some((f, _)) = player.take() {
+                picks.push(f);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // Measured on the clock: frames shown per second of comp time that passed.
+        let el = player.clock.now();
+        let s = player.stats();
+        let clock = if player.clock.following_audio() { "audio clock" } else if player.clock.device().is_some() { "audio stalled, wall time" } else { "frame clock" };
+        if std::env::var("BENCH_PICKS").is_ok() {
+            eprintln!("first {:?} last {:?}", &picks[..8.min(picks.len())], &picks[picks.len().saturating_sub(8)..]);
+        }
+        let stopped = Instant::now();
+        player.stop();
+        rows.push((format!("{name}, {threads} threads, {clock}"), s.shown as f64 / el, 30.0, "fps"));
+        rows.push((format!("  dropped {} of {} frames ({} skipped between shown ones), shown {:.0} ms after their time; stopping took {} ms", s.dropped, s.shown + s.dropped, s.skipped, s.late_ms, stopped.elapsed().as_millis()), f64::NAN, f64::NAN, ""));
     }
 
     // 4. Final 1080p30 render of the default chain (a mosh clip over the clip and two stills) to H.264.

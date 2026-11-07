@@ -3,5 +3,6 @@
 
 pub mod analysis;
 pub mod cache;
+pub mod clock;
 
 pub use analysis::{Analysis, analyze, peaks};

@@ -12,4 +12,5 @@ engine.workspace = true
 media.workspace = true
 modulate.workspace = true
 serde.workspace = true
+cpal = "0.17"
 serde_json.workspace = true

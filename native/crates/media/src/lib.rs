@@ -25,11 +25,27 @@ impl Library {
         Library::default()
     }
 
+    /// Open a file. When FilmCraft can't decode its picture (MPEG-4 Part 2, WMV, …) and an ffmpeg is available,
+    /// it is transcoded once to a ProRes LT proxy (with its sound) and the proxy opens instead (NATIVE-PLAN §5.9).
     pub fn open(&self, path: &str) -> Result<SharedSource, String> {
         if let Some(s) = self.sources.lock().unwrap().get(path) {
             return s.clone();
         }
-        let s = filmcraft_media::open_path(Path::new(path), &filmcraft_codecs::openers()).map_err(|e| format!("{path}: {e}"));
+        let direct = filmcraft_media::open_path(Path::new(path), &filmcraft_codecs::openers()).map_err(|e| format!("{path}: {e}"));
+        let s = match direct {
+            Ok(src) if decodable(&src) => Ok(src),
+            other => {
+                let why = match &other {
+                    Ok(_) => format!("{path}: no decoder for its video"),
+                    Err(e) => e.clone(),
+                };
+                match proxy::make(path) {
+                    Ok(Some(p)) => filmcraft_media::open_path(&p, &filmcraft_codecs::openers()).map_err(|e| format!("{path} (proxy {}): {e}", p.display())),
+                    Ok(None) => Err(format!("{why}. An ffmpeg that can write ProRes or DNxHD (on the PATH, or set MOSHPIT_FFMPEG) opens it through a proxy")),
+                    Err(e) => Err(format!("{why}; making a proxy failed: {e}")),
+                }
+            }
+        };
         self.sources.lock().unwrap().insert(path.to_string(), s.clone());
         s
     }
@@ -62,6 +78,71 @@ impl Library {
     /// Seconds of sound a file has (0 when it has none).
     pub fn audio_duration(&self, path: &str) -> f64 {
         self.open(path).map(|s| if s.info().has_audio() { s.info().duration.seconds() } else { 0.0 }).unwrap_or(0.0)
+    }
+}
+
+/// Whether a source's picture (if it has one) decodes.
+fn decodable(src: &SharedSource) -> bool {
+    !src.info().has_video() || src.video_frame(FrameRequest::full(Tick(0))).is_ok()
+}
+
+/// The ffmpeg fallback: an ffmpeg the user has, never bundled.
+pub mod proxy {
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    /// The ffmpeg to use and the proxy encoder it has: `MOSHPIT_FFMPEG`, else `ffmpeg` on the PATH, the first that
+    /// runs and can write ProRes or DNxHD (both of which FilmCraft decodes). None when there is none.
+    pub fn ffmpeg() -> Option<(String, &'static [&'static str])> {
+        const ENCODERS: [(&str, &[&str]); 3] = [
+            ("prores_ks", &["-c:v", "prores_ks", "-profile:v", "1", "-pix_fmt", "yuv422p10le"]),
+            ("prores", &["-c:v", "prores", "-profile:v", "1", "-pix_fmt", "yuv422p10le"]),
+            ("dnxhd", &["-c:v", "dnxhd", "-profile:v", "dnxhr_sq", "-pix_fmt", "yuv422p"]),
+        ];
+        let candidates = std::env::var("MOSHPIT_FFMPEG").ok().into_iter().chain(["ffmpeg".to_string()]);
+        for c in candidates {
+            let Ok(o) = Command::new(&c).args(["-hide_banner", "-encoders"]).stdin(Stdio::null()).output() else { continue };
+            let list = String::from_utf8_lossy(&o.stdout).into_owned();
+            let has = |name: &str| list.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+            if let Some((_, args)) = ENCODERS.iter().find(|(n, _)| has(n)) {
+                return Some((c, args));
+            }
+        }
+        None
+    }
+
+    /// Where proxies are kept.
+    pub fn dir() -> PathBuf {
+        let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+        base.join("moshpit-native").join("proxies")
+    }
+
+    /// The proxy of a file (made now if it doesn't exist), or None without an ffmpeg.
+    pub fn make(path: &str) -> Result<Option<PathBuf>, String> {
+        let meta = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+        let stamp = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        let key = engine::rng::hash_str(&format!("{path}|{}|{stamp}", meta.len()));
+        let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let out = dir().join(format!("{stem}-{key:08x}.mov"));
+        if out.exists() {
+            return Ok(Some(out));
+        }
+        let Some((ff, enc)) = ffmpeg() else { return Ok(None) };
+        std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
+        let tmp = out.with_extension("part.mov");
+        let o = Command::new(&ff)
+            .args(["-v", "error", "-nostdin", "-y", "-i", path, "-map", "0:v:0", "-map", "0:a:0?"])
+            .args(enc)
+            .args(["-c:a", "pcm_s16le"])
+            .arg(&tmp)
+            .output()
+            .map_err(|e| format!("{ff}: {e}"))?;
+        if !o.status.success() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("ffmpeg failed").to_string());
+        }
+        std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+        Ok(Some(out))
     }
 }
 

@@ -369,7 +369,10 @@ impl<'a> Ctx<'a> {
             self.composite(&layer, x0, y0, None);
             return;
         }
-        if !whole && lowp_mode(op) && turned {
+        // Skia's legacy shader only takes opaque images (and scale-translate matrices): a translucent image, or a turned
+        // one, goes through the raster pipeline's float sampler (found with Chrome probes).
+        let translucent = src.pixels().iter().any(|p| p.alpha() < 255);
+        if !whole && lowp_mode(op) && (turned || translucent) {
             // A turned draw leaves the legacy shader (it handles scale and translate only): Skia's float raster
             // pipeline samples and blends it.
             self.draw_highp(src, t.pre_concat(pat_t), r);
@@ -418,7 +421,7 @@ impl<'a> Ctx<'a> {
         self.composite(&layer, x0, y0, cov.as_ref());
     }
 
-    /// A source-over draw of `src` mapped to the device by `m` over user rect `r` (antialiased), as Skia's highp
+    /// A draw of a turned or translucent `src` mapped to the device by `m` over user rect `r` (antialiased), as Skia's
     /// raster pipeline runs it: the inverse matrix in f32 with fused multiply-adds, bilinear taps clamped to the
     /// image with f32 weights, the paint alpha, source-over and the coverage lerp in f32, stored rounded.
     fn draw_highp(&mut self, src: &Pixmap, m: Transform, r: Rect) {

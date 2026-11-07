@@ -1,0 +1,26 @@
+# The native app (docs/NATIVE-PLAN.md). Working names only: no product name yet.
+[workspace]
+resolver = "3"
+members = ["apps/spike"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.95"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+# FilmCraft (MIT OR Apache-2.0), pinned to one commit; updated on purpose only.
+filmcraft-h264 = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+filmcraft-isobmff = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts"] }
+bytemuck = "1"
+pollster = "0.4"
+anyhow = "1"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+debug = false

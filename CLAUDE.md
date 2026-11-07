@@ -11,7 +11,11 @@ The owner is a music producer and visual artist. The tool is for making posters,
 3. `docs/ROADMAP.md` lists the milestones with acceptance criteria. Work through them in order.
 4. `prototype/moshpit.html` is the working single-file browser prototype. It is the **reference behaviour** for every effect. Open it in Chrome to see what each effect should do. When the spec and the prototype disagree about how an effect looks, the prototype wins unless the spec explicitly says it is changing something.
 
-## Stack (decided; ask before changing)
+## Native rebuild (under way)
+
+The app is being rebuilt natively in Rust (wgpu + egui), on FilmCraft's codecs and EffectCraft's image crates: no browser, no Electron, no bundled ffmpeg. The plan, milestones (N0 to N6) and the owner's decisions are in `docs/NATIVE-PLAN.md`; the work lives in `native/`. The Electron app below stays the daily driver until N4: bug fixes and small features continue there, large new features wait for the native app. There is **no product name yet**: the native app, its crates and binaries use neutral working names, and its look is undecided (neutral tokens only).
+
+## Stack of the Electron app (decided; ask before changing)
 
 - Electron + TypeScript (strict) + Vite.
 - UI: React + Zustand.
@@ -30,6 +34,7 @@ packages/media/      ffmpeg wrappers: probe, decode, encode, audio analysis
 packages/project/    project model, .mosh format + migrations, the command layer, tempo/snapping
 packages/cli/        `moshpit` command (render, batch, variations)
 prototype/           the original HTML prototype (read-only reference)
+native/              the Rust rebuild (cargo workspace; NATIVE-PLAN.md §4 has its target layout)
 docs/
 ```
 
@@ -66,3 +71,6 @@ docs/
   - `pnpm moshpit render|variations|batch …`: the command line (`packages/cli`, README there). It runs the built app (`pnpm build` first) in a hidden window; set `MOSHPIT_EXE` for a packaged build.
   - `node packages/cli/bin/moshpit-mcp.mjs`: the MCP server (stdio) for a running app, over its control API (WebSocket JSON-RPC on 127.0.0.1; port and token in `~/.moshpit/control.json`). See packages/cli/README.md.
   - MIDI comes in through Web MIDI; OSC on UDP port 9000 (`MOSHPIT_OSC_PORT` changes it). Map either with right-click → Learn MIDI / OSC.
+- Native commands (run from `native/`; Rust is installed per-user and **not on the PATH**: prefix commands with `$env:Path = "$env:USERPROFILE\.cargo\bin;" + $env:Path`):
+  - `cargo build --release -p spike`: the N0 spike (`apps/spike`). FilmCraft crates are git dependencies pinned to one commit in `native/Cargo.toml`; update the `rev` on purpose only.
+  - `target\release\spike.exe decode <a.mp4>`: decode an H.264 MP4 headless and report fps. `spike mosh <a.mp4> <b.mp4> <out-dir>`: a scripted splice / drop-keys run that saves PNGs and reports decode errors. `spike view [--demo] <a.mp4> [b.mp4] [c.mp4]`: the live window (K drop keys, 1/2/3 splice, R restart, Space pause); `--demo` runs a timed script, prints shown fps and exact key-to-screen latency, and closes. `SPIKE_THREADS` (decode threads; 2 is the live setting), `SPIKE_DEPTH` (frames queued for the screen; 1 for live) and `SPIKE_SNAPSHOT` (save the GPU's last frame as a PNG) tune it.

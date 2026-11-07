@@ -1,6 +1,6 @@
 # Moshpit native: the plan
 
-Status: **approved to start with the N0 spike** (owner, 2026-11-07). The program goes ahead if the spike passes. Then the stack section of `CLAUDE.md` changes and the decision goes in `docs/DECISIONS.md`. Owner's answers to the questions are in §10.
+Status: **under way.** The owner approved the program on the condition that the N0 spike passed (2026-11-07); it passed the same day (§7, N0). The decision is in `docs/DECISIONS.md`, and `CLAUDE.md` describes both stacks until the switch-over. Owner's answers to the questions are in §10.
 
 **No product name yet.** "Moshpit" below means today's app and its features. The native app, its crates and binaries get neutral working names (`app`, `cli`, crates named for what they do) until the owner picks a name.
 
@@ -149,12 +149,28 @@ The Rust decoders come first. For a file they can't read, the app can use an ffm
 
 Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. Sizes are relative.
 
-### N0: Spike (go / no-go), small
-- [ ] `native/` workspace builds on Windows with FilmCraft's H.264 and MP4 crates pinned.
-- [ ] Decode a real phone clip and show it in an egui window from a wgpu texture, at full rate.
-- [ ] Mosh it live: drop the IDR frames and splice a second clip's P-frames onto the first, toggled by a key.
-- [ ] Measure: decode fps at 1080p, frame-to-screen latency, build time, binary size.
-- **Go if** it decodes your own footage, moshes without crashing and holds 30 fps at 1080p on this machine. Otherwise stop and record why.
+### N0: Spike (go / no-go), small: **passed 2026-11-07**
+- [x] `native/` workspace builds on Windows with FilmCraft's H.264 and MP4 crates pinned (commit `da535c18`).
+- [x] Decode real footage and show it in an egui window from a wgpu texture, at full rate. (The owner's own renders: three 1080×1080 clips and a 1920×1080 one, all H.264 High.)
+- [x] Mosh it live: drop the IDR frames and splice a second clip's P-frames onto the first, toggled by a key (`native/apps/spike`: K drops keys, 1/2/3 splice, R restarts).
+- [x] Measure: decode fps at 1080p, frame-to-screen latency, build time, binary size.
+- **Go if** it decodes your own footage, moshes without crashing and holds 30 fps at 1080p on this machine. **It does** (the clips are 24 fps; decoding runs at 138 fps at 1080p, far above 30).
+
+**Results** (this laptop: 20 logical CPUs, RTX 3060 Laptop GPU, Windows 11):
+
+| | |
+|---|---|
+| Decode, software, all threads | 237 fps at 1080×1080; 138 fps at 1920×1080 |
+| Display | Vulkan on the RTX 3060; a steady 24 fps (lowest one-second sample 23.8), YUV to RGB in one shader pass, the GPU frame checked against the CPU conversion |
+| Mosh | splice and drop-keys ran on FilmCraft's **unmodified** decoder: 0 decode errors over every run, and frames show the real thing (clip B's motion and residuals smearing clip A's pixels) |
+| Key-to-screen latency, exact | 736 ms with all 16 decode threads and a 3-frame queue; 175–200 ms with 2 threads and a 1-frame queue (holds 24 fps at 1080p); 147 ms with 1 thread at 1080×1080 (1 thread can't hold 1080p: 22.4 fps) |
+| Build | dependencies fetched in 28 s; first release build 3 min 22 s; incremental 4–7 s |
+| Binary | 12.9 MB for the spike (decoder, MP4 reader, egui, wgpu) |
+
+**What it changes in the plan:**
+- **The fork is smaller than expected.** The decoder already tolerates spliced streams and dropped keyframes (inline SPS/PPS, a reference buffer that survives the splice, frame-number gaps under 16). The pull request (§10.5) becomes: a configurable in-flight picture limit and an optional output-in-decode-order mode (both for live latency), then the motion-vector hooks. The relaxed checks only matter for longer gaps and streams that start mid-GOP.
+- **Latency is the live-use number to beat.** Most of it is pipeline depth: decoder in-flight pictures (threads + 2), B-frame reordering, and the queue to the screen. Live playback should run the decoder with 2 threads and a 1-frame queue now, and the decoder settings above in N3; the goal for live triggers is under 100 ms.
+- **Software decode is enough.** No hardware decode is needed for 1080p, which also keeps moshing (which needs software decode) on the same path as playback.
 
 ### N1: Engine core and stills parity, large
 - [ ] Model and `.mosh` loading for v1 to current; migrations tested on fixtures.

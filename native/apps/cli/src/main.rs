@@ -24,7 +24,8 @@ use timeline::{Provider, Session};
 const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
   cli render <project.mosh> -o <out.mp4 | out.mov | out_%05d.png> [--format h264|prores4444|png-seq]
-             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none] [--effort fast|balanced|best] [--gpu]
+             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none] [--encoder auto|hardware|software]
+             [--effort fast|balanced|best] [--gpu]
   cli render <preset.json> -o <out.png> --source <image> [--source <image>…] [--recipe <name>] [--seed <n>]
              [--size <px>] [--frame <n>] [--no-flatten]
   cli effects            list the effects and their params
@@ -38,7 +39,7 @@ const USAGE: &str = "usage:
 One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
 sequence covers --from (default 0) to --to (default the comp's end), rendered in order. .mp4 is H.264 with AAC
 sound, .mov ProRes 4444 with alpha and PCM sound, a PNG name with %0Nd (or --format png-seq) a sequence
-numbered from 1. --size sets the long side (default: the comp's). --effort sets how hard the H.264 encoder works (fast by default). --gpu runs effects with GPU kernels, track blends and
+numbered from 1. --size sets the long side (default: the comp's). H.264 uses the OS's hardware encoder when there is one (--encoder software: FilmCraft's, the same file on every machine); --effort sets how hard the software encoder works (fast by default). --gpu runs effects with GPU kernels, track blends and
 dissolves on the GPU (correct, not yet faster: each step reads its frame back).";
 
 /// Read an image file into a frame: PNG, or baseline JPEG (the engine's codec).
@@ -71,6 +72,7 @@ struct Args {
     flatten: bool,
     gpu: bool,
     effort: media::export::Effort,
+    encoder: media::export::Encoder,
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
@@ -102,6 +104,10 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--seed" => a.seed = Some(val("--seed")?.parse().context("--seed")?),
             "--no-flatten" => a.flatten = false,
             "--gpu" => a.gpu = true,
+            "--encoder" => {
+                let v = val("--encoder")?;
+                a.encoder = media::export::Encoder::parse(&v).ok_or_else(|| anyhow!("--encoder is auto, hardware or software, not {v}"))?;
+            }
             "--effort" => {
                 let v = val("--effort")?;
                 a.effort = media::export::Effort::parse(&v).ok_or_else(|| anyhow!("--effort is fast, balanced or best, not {v}"))?;
@@ -227,7 +233,8 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     }
     let (w, h) = Session::new(&tl, &files).comp_size(comp, a.size.unwrap_or(comp.long_side), 0);
     let audio = (a.audio && format.has_audio() && comp.audio.iter().any(|t| !t.clips.is_empty())).then(|| media::mix::mixdown(&files.lib, &tl, comp, from, to));
-    let mut ex = Exporter::create_with(format, &a.out, w, h, comp.fps, audio, a.effort).map_err(|e| anyhow!(e))?;
+    let mut ex = Exporter::create_full(format, &a.out, w, h, comp.fps, audio, a.effort, a.encoder).map_err(|e| anyhow!(e))?;
+    let encoder = ex.encoder();
     let n = (to - from) as usize;
     let frames: Vec<f64> = (0..n).map(|i| from + i as f64).collect();
     let mut sink = |i: usize, frame: Frame| -> Result<(), String> {
@@ -253,6 +260,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         timeline::parallel::render_frames(&tl, &comp.id, &frames, a.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink).map_err(|e| anyhow!(e))?;
     }    eprintln!();
     ex.finish().map_err(|e| anyhow!(e))?;
+    eprintln!("encoder: {encoder}");
     let what = if format == Format::PngSeq {
         format!("{} … {}", media::export::png_path(&a.out, 0).display(), media::export::png_path(&a.out, n - 1).display())
     } else {

@@ -88,8 +88,104 @@ impl Effort {
     }
 }
 
+/// Which H.264 encoder: the OS's hardware one when there is one (the default, as the Electron app exports), or
+/// the software one (FilmCraft's; the same file on every machine).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Encoder {
+    #[default]
+    Auto,
+    Hardware,
+    Software,
+}
+
+impl Encoder {
+    pub fn parse(s: &str) -> Option<Encoder> {
+        match s {
+            "auto" => Some(Encoder::Auto),
+            "hardware" | "hw" => Some(Encoder::Hardware),
+            "software" | "sw" => Some(Encoder::Software),
+            _ => None,
+        }
+    }
+}
+
+/// The hardware encoder's file: the MP4 track can only be made once its first keyframe brings the SPS and PPS,
+/// so sound written before that waits.
+#[cfg(windows)]
+struct HwSink {
+    enc: crate::hwenc::HwEncoder,
+    file: Option<BufWriter<File>>,
+    mux: Option<Mp4Writer<BufWriter<File>>>,
+    vt: usize,
+    at: Option<usize>,
+    aac: Option<filmcraft_aac::Encoder>,
+    pending: Vec<Vec<u8>>,
+    num: u32,
+    den: u32,
+    size: (u16, u16),
+}
+
+#[cfg(windows)]
+impl HwSink {
+    fn put(&mut self, packets: Vec<crate::hwenc::Packet>) -> Result<(), String> {
+        for p in packets {
+            let nals = crate::hwenc::nal_units(&p.data);
+            let kind = |n: &&[u8]| n.first().map_or(0, |b| b & 31);
+            if self.mux.is_none() {
+                let sps: Vec<Vec<u8>> = nals.iter().filter(|n| kind(n) == 7).map(|n| n.to_vec()).collect();
+                let pps: Vec<Vec<u8>> = nals.iter().filter(|n| kind(n) == 8).map(|n| n.to_vec()).collect();
+                if sps.is_empty() || pps.is_empty() {
+                    return Err("the hardware encoder's first frame has no SPS/PPS".into());
+                }
+                let mut mux = Mp4Writer::new(self.file.take().ok_or("no file")?, WriterOptions::new(Brand::Mp4)).map_err(io)?;
+                let mut entry = SampleEntry::avc(AvcConfig::new(sps, pps, 4), self.size.0, self.size.1);
+                if let Some(v) = entry.video.as_mut() {
+                    v.color = Some(ColorInfo::Nclx { primaries: 1, transfer: 1, matrix: 1, full_range: false });
+                }
+                self.vt = mux.add_track(TrackConfig::new(entry, self.num)).map_err(io)?;
+                if let Some(aac) = &self.aac {
+                    let mut c = TrackConfig::new(SampleEntry::aac(aac.audio_specific_config(), 2, RATE), RATE);
+                    c.media_start = Some(aac.priming_samples() as i64);
+                    let at = mux.add_track(c).map_err(io)?;
+                    for au in self.pending.drain(..) {
+                        mux.write_sample(at, WriteSample { data: &au, duration: 1024, composition_offset: 0, is_sync: true }).map_err(io)?;
+                    }
+                    self.at = Some(at);
+                }
+                self.mux = Some(mux);
+            }
+            let mut data = Vec::with_capacity(p.data.len() + 16);
+            let mut key = p.key;
+            for n in &nals {
+                match kind(n) {
+                    7 | 8 | 9 => continue,
+                    5 => key = true,
+                    _ => {}
+                }
+                data.extend_from_slice(&(n.len() as u32).to_be_bytes());
+                data.extend_from_slice(n);
+            }
+            let mux = self.mux.as_mut().unwrap();
+            mux.write_sample(self.vt, WriteSample { data: &data, duration: self.den, composition_offset: 0, is_sync: key }).map_err(io)?;
+        }
+        Ok(())
+    }
+    fn audio(&mut self, au: Vec<u8>) -> Result<(), String> {
+        match (&mut self.mux, self.at) {
+            (Some(mux), Some(at)) => mux.write_sample(at, WriteSample { data: &au, duration: 1024, composition_offset: 0, is_sync: true }).map_err(io),
+            _ => {
+                self.pending.push(au);
+                Ok(())
+            }
+        }
+    }
+}
+
+
 enum Sink {
     Png { pattern: String },
+    #[cfg(windows)]
+    Hw(Box<HwSink>),
     H264 { enc: Box<filmcraft_h264enc::Encoder>, mux: Mp4Writer<BufWriter<File>>, vt: usize, at: Option<usize>, aac: Option<filmcraft_aac::Encoder>, den: u32 },
     ProRes { enc: filmcraft_prores::Encoder, mux: Mp4Writer<BufWriter<File>>, vt: usize, at: Option<usize>, den: u32 },
 }
@@ -121,6 +217,12 @@ impl Exporter {
     /// `create` with an H.264 encoder effort.
     #[allow(clippy::too_many_arguments)]
     pub fn create_with(format: Format, out: &str, w: usize, h: usize, fps: f64, audio: Option<[Vec<f32>; 2]>, effort: Effort) -> Result<Exporter, String> {
+        Self::create_full(format, out, w, h, fps, audio, effort, Encoder::Auto)
+    }
+
+    /// `create` with an H.264 encoder effort (software) and a choice of encoder.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_full(format: Format, out: &str, w: usize, h: usize, fps: f64, audio: Option<[Vec<f32>; 2]>, effort: Effort, encoder: Encoder) -> Result<Exporter, String> {
         let (num, den) = rational(fps);
         let audio = audio.filter(|_| format.has_audio()).filter(|a| !a[0].is_empty());
         let (width, height, sink) = match format {
@@ -132,6 +234,29 @@ impl Exporter {
             }
             Format::H264 => {
                 let (w2, h2) = (w + w % 2, h + h % 2);
+                // The Electron app's bitrate: a quarter bit per pixel per frame, at least 4 Mbps.
+                let mbps = ((w2 * h2) as f64 * fps / 1e6 * 0.25).round().max(4.0) as u32;
+                let keyint = (fps * 2.0).round().max(1.0) as u32;
+                #[cfg(windows)]
+                if encoder != Encoder::Software {
+                    match crate::hwenc::HwEncoder::new(w2, h2, num, den, mbps * 1_000_000, keyint) {
+                        Ok(enc) => {
+                            let aac = match &audio {
+                                Some(_) => Some(filmcraft_aac::Encoder::new(filmcraft_aac::EncoderConfig::cbr(RATE, 2, 256_000)).map_err(io)?),
+                                None => None,
+                            };
+                            let file = BufWriter::new(File::create(out).map_err(io)?);
+                            let hw = HwSink { enc, file: Some(file), mux: None, vt: 0, at: None, aac, pending: vec![], num, den, size: (w2 as u16, h2 as u16) };
+                            return Ok(Exporter { format, width: w2, height: h2, sink: Sink::Hw(Box::new(hw)), frames: 0, audio, audio_done: 0, fps });
+                        }
+                        Err(e) if encoder == Encoder::Hardware => return Err(e),
+                        Err(_) => {}
+                    }
+                }
+                #[cfg(not(windows))]
+                if encoder == Encoder::Hardware {
+                    return Err("no hardware H.264 encoder on this system yet".into());
+                }
                 let mut cfg = filmcraft_h264enc::EncoderConfig::new(w2 as u32, h2 as u32, num, den);
                 cfg.format = filmcraft_h264enc::PacketFormat::LengthPrefixed;
                 cfg.profile = filmcraft_h264enc::Profile::High;
@@ -140,11 +265,9 @@ impl Exporter {
                     Effort::Balanced => filmcraft_h264enc::Preset::Balanced,
                     Effort::Best => filmcraft_h264enc::Preset::Quality,
                 };
-                cfg.keyint = (fps * 2.0).round().max(1.0) as u32;
+                cfg.keyint = keyint;
                 // Slices fixed by the height, so the file doesn't depend on the machine's core count.
                 cfg.slices = (h2.div_ceil(16)).div_ceil(4).max(1);
-                // The Electron app's bitrate: a quarter bit per pixel per frame, at least 4 Mbps.
-                let mbps = ((w2 * h2) as f64 * fps / 1e6 * 0.25).round().max(4.0) as u32;
                 cfg.rate = filmcraft_h264enc::RateControl::Vbr { target_kbps: mbps * 1000, max_kbps: mbps * 1500 };
                 cfg.color = filmcraft_h264enc::ColorConfig { primaries: 1, transfer: 1, matrix: 1, full_range: false };
                 let enc = filmcraft_h264enc::Encoder::new(cfg).map_err(io)?;
@@ -202,6 +325,16 @@ impl Exporter {
         let i = self.frames;
         match &mut self.sink {
             Sink::Png { pattern } => engine::io::save_png(png_path(pattern, i), f)?,
+            #[cfg(windows)]
+            Sink::Hw(hw) => {
+                let nv12 = if f.width == self.width && f.height == self.height {
+                    crate::yuv::rgba_to_nv12(&f.data, self.width, self.height)
+                } else {
+                    crate::yuv::rgba_to_nv12(&pad(f, self.width, self.height).data, self.width, self.height)
+                };
+                let packets = hw.enc.encode(&nv12, i as i64)?;
+                hw.put(packets)?;
+            }
             Sink::H264 { enc, mux, vt, den, .. } => {
                 let padded = pad(f, self.width, self.height);
                 let (y, u, v) = rgba_to_420_8(&padded.data, self.width, self.height);
@@ -236,6 +369,16 @@ impl Exporter {
         let (from, n) = (self.audio_done, upto - self.audio_done);
         let planar = [&audio[0][from..upto], &audio[1][from..upto]];
         match &mut self.sink {
+            #[cfg(windows)]
+            Sink::Hw(hw) => {
+                let aus: Vec<Vec<u8>> = match &mut hw.aac {
+                    Some(aac) => aac.encode(&planar),
+                    None => vec![],
+                };
+                for au in aus {
+                    hw.audio(au)?;
+                }
+            }
             Sink::H264 { mux, at: Some(at), aac: Some(aac), .. } => {
                 for au in aac.encode(&planar) {
                     mux.write_sample(*at, WriteSample { data: &au, duration: 1024, composition_offset: 0, is_sync: true }).map_err(io)?;
@@ -261,12 +404,34 @@ impl Exporter {
         self.frames
     }
 
+    /// The video encoder in use (the hardware encoder's name, or the software one's).
+    pub fn encoder(&self) -> String {
+        match &self.sink {
+            #[cfg(windows)]
+            Sink::Hw(hw) => format!("hardware: {}", hw.enc.name),
+            Sink::H264 { .. } => "software H.264 (FilmCraft)".into(),
+            Sink::ProRes { .. } => "ProRes 4444 (FilmCraft)".into(),
+            Sink::Png { .. } => "PNG".into(),
+        }
+    }
+
     /// Flush the encoders and close the file.
     pub fn finish(mut self) -> Result<(), String> {
         let total = self.audio.as_ref().map_or(0, |a| a[0].len());
         self.write_audio(total)?;
         match self.sink {
             Sink::Png { .. } => Ok(()),
+            #[cfg(windows)]
+            Sink::Hw(mut hw) => {
+                let packets = hw.enc.flush()?;
+                hw.put(packets)?;
+                let rest: Vec<Vec<u8>> = hw.aac.as_mut().map(|a| a.flush()).unwrap_or_default();
+                for au in rest {
+                    hw.audio(au)?;
+                }
+                hw.mux.take().ok_or("the hardware encoder gave no frames")?.finish().map_err(io)?;
+                Ok(())
+            }
             Sink::H264 { mut enc, mut mux, vt, at, aac, den } => {
                 for p in enc.flush() {
                     let s = WriteSample { data: &p.data, duration: den, composition_offset: (p.pts - p.dts) as i32, is_sync: p.keyframe };

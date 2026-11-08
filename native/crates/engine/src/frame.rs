@@ -52,6 +52,9 @@ pub fn u8c(v: f64) -> u8 {
     } else if v >= 255.0 {
         255
     } else {
-        v.round_ties_even() as u8
+        // Round half to even by adding and taking away 2^52 (exact in IEEE doubles, and one add on any x86-64,
+        // where round_ties_even is a library call without SSE4.1).
+        const M: f64 = 4503599627370496.0;
+        ((v + M) - M) as u8
     }
 }

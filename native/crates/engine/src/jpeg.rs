@@ -242,8 +242,15 @@ fn optimal_table(freq: &mut [i64; 257]) -> ([u8; 16], Vec<u8>) {
     (out, vals)
 }
 
-/// libjpeg-turbo's quantisation: a reciprocal multiply (compute_reciprocal), rounding half up in magnitude.
-fn quant_div(t: i32, d: u32) -> i32 {
+/// libjpeg-turbo's reciprocal for a divisor (compute_reciprocal): factor, correction, shift.
+#[derive(Clone, Copy)]
+struct Recip {
+    fq: u64,
+    c: u64,
+    r: u32,
+}
+
+fn recip(d: u32) -> Recip {
     let b = 31 - d.leading_zeros();
     let mut r = 16 + b;
     let mut fq = (1u64 << r) / d as u64;
@@ -257,8 +264,14 @@ fn quant_div(t: i32, d: u32) -> i32 {
     } else {
         fq += 1;
     }
+    Recip { fq, c, r }
+}
+
+/// libjpeg-turbo's quantisation: a reciprocal multiply, rounding half up in magnitude.
+#[inline]
+fn quant(t: i32, q: Recip) -> i32 {
     let a = t.unsigned_abs() as u64;
-    let v = (((a + c) & 0xffff) * fq) >> r;
+    let v = (((a + q.c) & 0xffff) * q.fq) >> q.r;
     if t < 0 { -(v as i32) } else { v as i32 }
 }
 
@@ -336,17 +349,19 @@ pub fn encode(rgba: &[u8], width: usize, height: usize, quality: u32) -> Vec<u8>
     let ql = quant_table(&STD_LUM, quality);
     let qc = quant_table(&STD_CHROM, quality);
 
-    let quantize = |p: &Plane, bx: usize, by: usize, q: &[u32; 64]| -> [i32; 64] {
+    let (rl, rc): ([Recip; 64], [Recip; 64]) = (std::array::from_fn(|i| recip(ql[i] * 8)), std::array::from_fn(|i| recip(qc[i] * 8)));
+    let quantize = |p: &Plane, bx: usize, by: usize, q: &[Recip; 64]| -> [i32; 64] {
         let mut d = [0i32; 64];
         for r in 0..8 {
+            let row = &p.px[(by * 8 + r) * p.w + bx * 8..(by * 8 + r) * p.w + bx * 8 + 8];
             for c in 0..8 {
-                d[r * 8 + c] = p.px[(by * 8 + r) * p.w + bx * 8 + c] as i32 - 128;
+                d[r * 8 + c] = row[c] as i32 - 128;
             }
         }
         fdct_islow(&mut d);
         let mut o = [0i32; 64];
         for i in 0..64 {
-            o[i] = quant_div(d[i], q[i] * 8);
+            o[i] = quant(d[i], q[i]);
         }
         o
     };
@@ -363,13 +378,13 @@ pub fn encode(rgba: &[u8], width: usize, height: usize, quality: u32) -> Vec<u8>
                     b[0] = prev_dc;
                     b
                 } else {
-                    quantize(&yp, bx, by, &ql)
+                    quantize(&yp, bx, by, &rl)
                 };
                 prev_dc = blk[0];
                 blocks.push((0, blk));
             }
             for c in 0..2 {
-                blocks.push((c + 1, quantize(&cps[c], mx, my, &qc)));
+                blocks.push((c + 1, quantize(&cps[c], mx, my, &rc)));
             }
         }
     }
@@ -445,7 +460,12 @@ struct Huff {
     maxcode: [i64; 18],
     valoffset: [i64; 17],
     vals: Vec<u8>,
+    /// For every 9-bit prefix, the code it starts with when that code is 9 bits or shorter: (length, value),
+    /// length 0 when longer. Built by running the bit-by-bit search, so corrupt data decodes the same.
+    look: Vec<(u8, u8)>,
 }
+
+const LOOK: u32 = 9;
 
 fn make_huff(bits: &[u8; 16], vals: &[u8]) -> Huff {
     let mut maxcode = [-1i64; 18];
@@ -464,7 +484,19 @@ fn make_huff(bits: &[u8; 16], vals: &[u8]) -> Huff {
         code <<= 1;
     }
     maxcode[17] = 0xFFFFF;
-    Huff { maxcode, valoffset, vals: vals.to_vec() }
+    let mut look = vec![(0u8, 0u8); 1 << LOOK];
+    for (prefix, slot) in look.iter_mut().enumerate() {
+        let bit = |i: u32| ((prefix >> (LOOK - 1 - i)) & 1) as i64;
+        let (mut l, mut code) = (1usize, bit(0));
+        while l <= LOOK as usize && code > maxcode[l] {
+            code = (code << 1) | if l < LOOK as usize { bit(l as u32) } else { 0 };
+            l += 1;
+        }
+        if l <= LOOK as usize {
+            *slot = (l as u8, vals.get(((code + valoffset[l]) & 0xff) as usize).copied().unwrap_or(0));
+        }
+    }
+    Huff { maxcode, valoffset, vals: vals.to_vec(), look }
 }
 
 struct BitReader<'a> {
@@ -525,6 +557,21 @@ impl BitReader<'_> {
         ((self.buf >> self.n) & ((1u64 << k) - 1)) as u32
     }
     fn decode(&mut self, h: &Huff) -> i32 {
+        // Fast path: a code of up to 9 bits, read in one look (the same bits, warnings and position as one at a time).
+        if self.n < LOOK {
+            self.fill();
+        }
+        let (l, v) = h.look[((self.buf >> (self.n - LOOK)) & ((1 << LOOK) - 1)) as usize];
+        if l > 0 {
+            let l = l as u32;
+            if l > self.n - self.zeros && !self.insufficient {
+                self.insufficient = true;
+                self.warnings += 1;
+            }
+            self.n -= l;
+            self.zeros = self.zeros.min(self.n);
+            return v as i32;
+        }
         let mut l = 1;
         let mut code = self.bits(1) as i64;
         while l <= 16 && code > h.maxcode[l] {
@@ -759,7 +806,12 @@ pub fn decode(data: &[u8]) -> Option<Decoded> {
             let (dw, dh) = ((w * c.1).div_ceil(hmax), (h * c.2).div_ceil(vmax));
             let at = |x: usize, y: usize| pl.px[y.min(dh - 1) * pl.w + x] as i32;
             if c.1 == hmax && c.2 == vmax {
-                (0..h).flat_map(|y| (0..w).map(move |x| (y, x))).map(|(y, x)| at(x, y) as u8).collect()
+                let mut out = vec![0u8; w * h];
+                for (y, row) in out.chunks_exact_mut(w).enumerate() {
+                    let sy = y.min(dh - 1) * pl.w;
+                    row.copy_from_slice(&pl.px[sy..sy + w]);
+                }
+                out
             } else if hmax == 2 * c.1 && vmax == 2 * c.2 {
                 let mut out = vec![0u8; (dw * 2) * (dh * 2)];
                 let ow = dw * 2;
@@ -793,7 +845,11 @@ pub fn decode(data: &[u8]) -> Option<Decoded> {
                         row[2 * (dw - 1) + 1] = ((this * 4 + 7) >> 4) as u8;
                     }
                 }
-                (0..h).flat_map(|y| (0..w).map(move |x| (y, x))).map(|(y, x)| out[y * ow + x]).collect()
+                let mut full = vec![0u8; w * h];
+                for (y, row) in full.chunks_exact_mut(w).enumerate() {
+                    row.copy_from_slice(&out[y * ow..y * ow + w]);
+                }
+                full
             } else {
                 // Other layouts: nearest (not written by `encode`).
                 (0..h).flat_map(|y| (0..w).map(move |x| (y, x))).map(|(y, x)| at(x * c.1 / hmax, y * c.2 / vmax) as u8).collect()
@@ -803,19 +859,18 @@ pub fn decode(data: &[u8]) -> Option<Decoded> {
     let mut rgba = vec![255u8; w * h * 4];
     const ONE_HALF: i32 = 1 << 15;
     let clamp = |v: i32| v.clamp(0, 255) as u8;
-    for i in 0..w * h {
-        if full.len() < 3 {
-            let g = full[0][i];
-            rgba[i * 4..i * 4 + 3].copy_from_slice(&[g, g, g]);
-            continue;
+    if full.len() < 3 {
+        for (px, g) in rgba.chunks_exact_mut(4).zip(&full[0]) {
+            px[..3].copy_from_slice(&[*g, *g, *g]);
         }
-        let (y, cb, cr) = (full[0][i] as i32, full[1][i] as i32 - 128, full[2][i] as i32 - 128);
-        let r = y + ((fix16(1.40200) * cr + ONE_HALF) >> 16);
-        let g = y + ((-fix16(0.34414) * cb + ONE_HALF + -fix16(0.71414) * cr) >> 16);
-        let b = y + ((fix16(1.77200) * cb + ONE_HALF) >> 16);
-        rgba[i * 4] = clamp(r);
-        rgba[i * 4 + 1] = clamp(g);
-        rgba[i * 4 + 2] = clamp(b);
+    } else {
+        let (fy, fb, fr) = (&full[0], &full[1], &full[2]);
+        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+            let (y, cb, cr) = (fy[i] as i32, fb[i] as i32 - 128, fr[i] as i32 - 128);
+            px[0] = clamp(y + ((fix16(1.40200) * cr + ONE_HALF) >> 16));
+            px[1] = clamp(y + ((-fix16(0.34414) * cb + ONE_HALF + -fix16(0.71414) * cr) >> 16));
+            px[2] = clamp(y + ((fix16(1.77200) * cb + ONE_HALF) >> 16));
+        }
     }
     Some(Decoded { width: w, height: h, rgba, warnings: br.warnings })
 }

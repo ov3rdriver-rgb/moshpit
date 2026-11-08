@@ -137,10 +137,13 @@ fn exports_video_with_sound_and_reads_it_back() {
     let project = moving_project(&dir);
     let lib = media::Library::new();
 
-    // H.264 + AAC in MP4.
+    // H.264 + AAC in MP4, through the OS's hardware encoder when there is one (auto) and through FilmCraft's.
     let mp4 = dir.join("moving.mp4");
-    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", mp4.to_str().unwrap()]);
+    for enc in ["software", "auto"] {
+    let mp4 = if enc == "auto" { mp4.clone() } else { dir.join("moving-software.mp4") };
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", mp4.to_str().unwrap(), "--encoder", enc]);
     assert!(ok, "{log}");
+    println!("{enc} encoder:");
     let src = lib.open(mp4.to_str().unwrap()).unwrap();
     let info = src.info();
     let v = info.video.as_ref().expect("a video track");
@@ -166,6 +169,7 @@ fn exports_video_with_sound_and_reads_it_back() {
     let rms = (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt();
     println!("mp4 audio rms {rms:.3} (want {:.3})", 0.4 / 2f32.sqrt());
     assert!((rms - 0.4 / 2f32.sqrt()).abs() < 0.03, "rms {rms}");
+    }
 
     // ProRes 4444 + PCM in MOV: near-lossless, alpha kept.
     let mov = dir.join("moving.mov");
@@ -196,8 +200,10 @@ fn exports_video_with_sound_and_reads_it_back() {
     assert!(!dir.join("seq_0005.png").exists());
 
     // The MP4 as a video source: a media clip showing it renders the decoded frames.
-    let w = v.width;
-    let h = v.height;
+    let (w, h) = {
+        let v = lib.open(mp4.to_str().unwrap()).unwrap().info().video.clone().unwrap();
+        (v.width, v.height)
+    };
     let mut p2: Value = serde_json::from_str(&std::fs::read_to_string(&project).unwrap()).unwrap();
     p2["media"].as_array_mut().unwrap().push(json!({
         "id": "vid", "name": "moving.mp4", "hash": "vid", "width": w, "height": h, "origin": "file", "path": mp4.to_string_lossy(),

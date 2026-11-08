@@ -67,7 +67,18 @@ pub fn sort_runs(u: &mut [u32], idx: &[usize], keys: &[u8], l: usize, lo: usize,
             j += 1;
         }
         let len = j - i;
-        if len > 1 {
+        if len > 1 && len <= 48 {
+            // Short runs: sort (key, value) pairs directly, the same order as the buckets give, without walking
+            // the whole key range.
+            let mut pairs = [0u64; 48];
+            for t in 0..len {
+                pairs[t] = ((keys[i + t] as u64) << 32) | u[idx[i + t]] as u64;
+            }
+            pairs[..len].sort_unstable();
+            for t in 0..len {
+                u[idx[i + t]] = pairs[if rev { len - 1 - t } else { t }] as u32;
+            }
+        } else if len > 1 {
             for c in &mut s.counts[lo..hi + 2] {
                 *c = 0;
             }
@@ -98,6 +109,16 @@ pub fn sort_runs(u: &mut [u32], idx: &[usize], keys: &[u8], l: usize, lo: usize,
     }
 }
 
+/// key_of with the key chosen once.
+fn key_fn(key: &str) -> fn(u32) -> u8 {
+    match key {
+        "hue" => |v| key_of(v, "hue"),
+        "red" => |v| (v & 255) as u8,
+        "blue" => |v| ((v >> 16) & 255) as u8,
+        _ => |v| (((v & 255) * 77 + ((v >> 8) & 255) * 150 + ((v >> 16) & 255) * 29) >> 8) as u8,
+    }
+}
+
 fn pixelsort(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let (w, h) = (img.width, img.height);
     let mut u = img.to_u32();
@@ -105,19 +126,45 @@ fn pixelsort(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let vert = p.is("dir", "vertical");
     let (l, n) = if vert { (h, w) } else { (w, h) };
     let mut keys = vec![0u8; l];
-    let mut idx = vec![0usize; l];
+    let idx: Vec<usize> = (0..l).collect();
     let mut scratch = sort_scratch(l);
     let max_run = if p.num("chunk") > 0.0 { Some(js_round(p.num("chunk") * c.k).max(2.0)) } else { None };
-    let key = p.str("key").to_string();
-    let step = if vert { w } else { 1 };
-    for n in 0..n {
-        let mut id = if vert { n } else { n * w };
-        for i in 0..l {
-            idx[i] = id;
-            keys[i] = key_of(u[id], &key);
-            id += step;
+    let key = key_fn(p.str("key"));
+    let rev = p.bool("rev");
+    if !vert {
+        for row in u.chunks_exact_mut(w) {
+            for (k, v) in keys.iter_mut().zip(row.iter()) {
+                *k = key(*v);
+            }
+            sort_runs(row, &idx, &keys, l, lo, hi, max_run, &mut c.rng, rev, &mut scratch);
         }
-        sort_runs(&mut u, &idx, &keys, l, lo, hi, max_run, &mut c.rng, p.bool("rev"), &mut scratch);
+    } else {
+        // Columns in groups of 16, gathered a cache line at a time, sorted in order (the RNG is read in column
+        // order, as before), then put back.
+        const G: usize = 16;
+        let mut cols = vec![0u32; G * h];
+        let mut x0 = 0;
+        while x0 < n {
+            let g = G.min(n - x0);
+            for y in 0..h {
+                for (j, v) in u[y * w + x0..y * w + x0 + g].iter().enumerate() {
+                    cols[j * h + y] = *v;
+                }
+            }
+            for j in 0..g {
+                let col = &mut cols[j * h..(j + 1) * h];
+                for (k, v) in keys.iter_mut().zip(col.iter()) {
+                    *k = key(*v);
+                }
+                sort_runs(col, &idx, &keys, l, lo, hi, max_run, &mut c.rng, rev, &mut scratch);
+            }
+            for y in 0..h {
+                for (j, v) in u[y * w + x0..y * w + x0 + g].iter_mut().enumerate() {
+                    *v = cols[j * h + y];
+                }
+            }
+            x0 += g;
+        }
     }
     img = Frame::from_u32(w, h, &u);
     img
@@ -214,11 +261,18 @@ fn datamosh(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
                 }
                 let (x0, y0) = (bx * f.b, by * f.b);
                 let (x1, y1) = (w.min(x0 + f.b), h.min(y0 + f.b));
+                // Inside the frame the block's source is one run per row; at an edge it wraps pixel by pixel.
+                let inside = x0 as i64 - dx >= 0 && x1 as i64 - dx <= w as i64;
                 for y in y0..y1 {
                     let sy = wrap(y as i64 - dy, h as i64) as usize * w;
                     let row = y * w;
-                    for x in x0..x1 {
-                        nxt[row + x] = cur[sy + wrap(x as i64 - dx, w as i64) as usize];
+                    if inside {
+                        let s0 = (sy as i64 + x0 as i64 - dx) as usize;
+                        nxt[row + x0..row + x1].copy_from_slice(&cur[s0..s0 + (x1 - x0)]);
+                    } else {
+                        for x in x0..x1 {
+                            nxt[row + x] = cur[sy + wrap(x as i64 - dx, w as i64) as usize];
+                        }
                     }
                 }
             }
@@ -237,16 +291,23 @@ fn rgb(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let mut o = vec![0u8; s.len()];
     let r = |v: f64| js_round(v * c.k) as i64;
     let (rx, ry, bx, by) = (r(p.num("rx")), r(p.num("ry")), r(p.num("bx")), r(p.num("by")));
-    for y in 0..h {
-        let yr = wrap(y - ry, h) * w;
-        let yb = wrap(y - by, h) * w;
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            o[i] = s[((yr + wrap(x - rx, w)) * 4) as usize];
-            o[i + 1] = s[i + 1];
-            o[i + 2] = s[((yb + wrap(x - bx, w)) * 4 + 2) as usize];
-            o[i + 3] = s[i + 3];
+    let (wu, row) = (w as usize, w as usize * 4);
+    // Channel `ch` of row `dst` from row `src` shifted right by `sh` (wrapping): two runs, no per-pixel modulo.
+    let shift = |o: &mut [u8], dst: usize, src: usize, sh: i64, ch: usize| {
+        let k = wrap(sh, w) as usize;
+        let (d, s) = (&mut o[dst * row..(dst + 1) * row], &s[src * row..(src + 1) * row]);
+        for x in 0..k {
+            d[x * 4 + ch] = s[(wu - k + x) * 4 + ch];
         }
+        for x in k..wu {
+            d[x * 4 + ch] = s[(x - k) * 4 + ch];
+        }
+    };
+    for y in 0..h {
+        let i = (y * w * 4) as usize;
+        o[i..i + row].copy_from_slice(&s[i..i + row]);
+        shift(&mut o, y as usize, wrap(y - ry, h) as usize, rx, 0);
+        shift(&mut o, y as usize, wrap(y - by, h) as usize, bx, 2);
     }
     Frame::from_data(img.width, img.height, o)
 }
@@ -428,20 +489,18 @@ fn noise(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let g = p.num("grain") * 140.0;
     let mono = p.bool("mono");
     let scan = p.num("scan");
-    for y in 0..h {
+    for (y, row) in img.data.chunks_exact_mut(w * 4).enumerate().take(h) {
         let dark = if y % sp == 0 { 1.0 - scan } else { 1.0 };
-        for x in 0..w {
-            let i = (y * w + x) * 4;
-            let d = &mut img.data;
+        for d in row.chunks_exact_mut(4) {
             if mono {
                 let n = (c.rng.next() - 0.5) * g;
-                d[i] = u8c((d[i] as f64 + n) * dark);
-                d[i + 1] = u8c((d[i + 1] as f64 + n) * dark);
-                d[i + 2] = u8c((d[i + 2] as f64 + n) * dark);
+                d[0] = u8c((d[0] as f64 + n) * dark);
+                d[1] = u8c((d[1] as f64 + n) * dark);
+                d[2] = u8c((d[2] as f64 + n) * dark);
             } else {
-                d[i] = u8c((d[i] as f64 + (c.rng.next() - 0.5) * g) * dark);
-                d[i + 1] = u8c((d[i + 1] as f64 + (c.rng.next() - 0.5) * g) * dark);
-                d[i + 2] = u8c((d[i + 2] as f64 + (c.rng.next() - 0.5) * g) * dark);
+                d[0] = u8c((d[0] as f64 + (c.rng.next() - 0.5) * g) * dark);
+                d[1] = u8c((d[1] as f64 + (c.rng.next() - 0.5) * g) * dark);
+                d[2] = u8c((d[2] as f64 + (c.rng.next() - 0.5) * g) * dark);
             }
         }
     }

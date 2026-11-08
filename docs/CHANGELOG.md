@@ -344,7 +344,7 @@ The Rust rebuild renders whole comps over time and exports them (docs/NATIVE-PLA
 - **`crates/gpu`**: the WebGL kernels as wgpu compute shaders (RGB split, Slices, Mirror, Crush, Noise, Wave, Transform, Datamosh, track blends, dissolve and wipe), matching the CPU (most pixel-exact). Not faster yet: each step reads its frame back, which N3 removes.
 - **`cli render`** now uses the timeline: one PNG, or `-o out.mp4 | out.mov | out_%05d.png` over `--from`/`--to`, with `--audio tracks|none` and `--gpu`. Generators (solid, gradient, text) render too.
 - `cargo test` in `native/`: 30 tests; the spike still builds.
-## Native N3, part 1: real footage, speed, audio, playback (2026-11-08)
+## Native N3: playback and audio (2026-11-08)
 
 - **Tested on a real project.** The owner's "uncultured swine2" renders natively within delta 2.4 of the Electron app. Archive footage in MPEG-4 Part 2 opens through a ProRes proxy made once by the user's own ffmpeg (`MOSHPIT_FFMPEG` or the PATH; never bundled). Translucent images are now sampled as Chrome samples them, which fixed JPEG corrupt over transparency.
 - **Faster.** Still edits 33 ms, half-res 1080p preview 44 fps on the CPU, exports on all cores; `cli bench` measures the ARCHITECTURE.md budgets on media it makes itself. The final 1080p render is 2.7× real time on one video, as the Electron app's is (budget 2×). H.264 exports use the encoder's Fast effort unless `--effort balanced|best`. Media are read in place instead of whole.
@@ -352,7 +352,7 @@ The Rust rebuild renders whole comps over time and exports them (docs/NATIVE-PLA
 - **Playback** (`cli play`): a window with the comp's sound, the audio device's clock leading and wall time taking over if it stalls; frames are rendered ahead on several threads and late ones skipped.
 - **The command layer** (`crates/commands`): all 108 commands, the same names, arguments and messages, with undo. Checked against TypeScript command by command: `pnpm --filter @moshpit/project oracle` records the 661 commands the project tests and extra scenarios run, and the port gives the same project (key order included), result or error for every one.
 - **The control API** (`crates/control`, `cli serve [project | --new images…]`): the Electron app's WebSocket JSON-RPC methods (commands, run, state, effects, recipes, setParam, loadRecipe, trigger, render, seek, play, pause, undo, redo, open, save) with the same token and origin checks and `~/.moshpit/control.json`, so the MCP server (`packages/cli`) edits and renders natively without a change. `apps/desktop/e2e/control-native.mjs` runs control.mjs's checks against it.
-- Still to do in N3: the final-render budget.
+- **Exports meet the budget**: the default chain on a 1080p video renders at 1.2–1.4× real time (budget 2×; it was 2.7×). H.264 goes through the OS's hardware encoder when there is one (`--encoder auto|hardware|software`; software gives the same file on every machine), and five default-chain effects are faster with identical pixels.
 ## Macros (2026-11-04)
 
 - A comp has up to eight **macros** (Ableton's rack macros): knobs on the Comp tab that turn several settings at once, each over a range of its own. Right-click any slider → "Map to macro …" or "Map to a new macro"; the Macros panel lists each macro's settings with their lo → hi range (% of the setting's range) and lets you rename, turn and remove it. A setting maps to one macro at a time, mapping it again moves it, and a setting that goes (an effect removed) drops off.

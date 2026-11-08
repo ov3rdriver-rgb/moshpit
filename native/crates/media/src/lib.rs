@@ -3,6 +3,7 @@
 //! alpha + PCM in MOV, PNG sequences. No ffmpeg.
 
 pub mod export;
+pub mod hwenc;
 pub mod mix;
 pub mod yuv;
 

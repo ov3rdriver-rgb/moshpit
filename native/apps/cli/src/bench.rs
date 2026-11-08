@@ -295,7 +295,8 @@ pub fn run(gpu_too: bool) -> Result<()> {
         let still = apply_recipe(&Still::default(), "Classic mosh").map_err(|e| anyhow!(e))?;
         let chain: Vec<Value> = still.clip.chain.iter().map(|f| serde_json::to_value(f).unwrap()).collect();
         let tl = timeline_of(&project(&clip, n, chain, true))?;
-        let frames = 30;
+        // BENCH_FINAL_FRAMES: a longer export (each thread's first frame pays for fitting stills and opening the video).
+        let frames: usize = std::env::var("BENCH_FINAL_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(30).min(n);
         let s = Session::new(&tl, &files).with_cache(2 << 30);
         let t = Instant::now();
         for f in 0..10 {

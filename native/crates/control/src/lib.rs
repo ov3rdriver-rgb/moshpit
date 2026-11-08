@@ -34,12 +34,22 @@ pub struct Doc {
     frame: f64,
     playing: Option<Instant>,
     pub selected: Option<String>,
+    /// Changes whenever the project does (a fresh number per change, unique across documents).
+    pub rev: u64,
+    /// The edit the last one can merge into (a slider drag is one undo step).
+    merge: Option<String>,
+}
+
+/// A new revision number.
+fn next_rev() -> u64 {
+    static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    REV.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Doc {
     pub fn new(project: Value, path: Option<PathBuf>) -> Doc {
         let comp = s(&project, "mainComp").to_string();
-        Doc { saved: project.clone(), project, path, history: History::new(200), comp, frame: 0.0, playing: None, selected: None }
+        Doc { saved: project.clone(), project, path, history: History::new(200), comp, frame: 0.0, playing: None, selected: None, rev: next_rev(), merge: None }
     }
 
     fn comp_value(&self) -> &Value {
@@ -62,11 +72,106 @@ impl Doc {
 
     /// Run a command through the undo history.
     pub fn run(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        self.merge = None;
         let r = self.history.run(&mut self.project, name, args)?;
+        self.changed();
+        Ok(r.unwrap_or(Value::Null))
+    }
+
+    /// Run a command that merges into the previous one when it has the same `key` (one undo step for a whole
+    /// slider drag).
+    pub fn run_merged(&mut self, name: &str, args: &Value, key: &str) -> Result<Value, String> {
+        if self.merge.as_deref() == Some(key) && !self.history.undo.is_empty() {
+            let (next, r) = commands::run_command(&self.project, name, args)?;
+            self.project = next;
+            self.history.redo.clear();
+            self.changed();
+            return Ok(r.unwrap_or(Value::Null));
+        }
+        let r = self.run(name, args)?;
+        self.merge = Some(key.to_string());
+        Ok(r)
+    }
+
+    /// The drag is over: the next edit is a new undo step.
+    pub fn end_merge(&mut self) {
+        self.merge = None;
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.merge = None;
+        let Doc { history, project, .. } = self;
+        let ok = history.undo(project);
+        if ok {
+            self.changed();
+        }
+        ok
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.merge = None;
+        let Doc { history, project, .. } = self;
+        let ok = history.redo(project);
+        if ok {
+            self.changed();
+        }
+        ok
+    }
+
+    /// Unsaved changes.
+    pub fn dirty(&self) -> bool {
+        self.project != self.saved
+    }
+
+    pub fn playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
+    /// Move the playhead (the app's player reports where it is; `playing` keeps it running from there).
+    pub fn set_playhead(&mut self, frame: f64, playing: bool) {
+        self.frame = frame;
+        self.playing = playing.then(Instant::now);
+    }
+
+    /// Start or stop the headless playhead (the app's player follows this).
+    pub fn set_playing(&mut self, on: bool) {
+        if on && self.playing.is_none() {
+            self.frame = self.frame();
+            self.playing = Some(Instant::now());
+        } else if !on {
+            self.frame = self.frame();
+            self.playing = None;
+        }
+    }
+
+    /// The current comp (as JSON).
+    pub fn comp(&self) -> &Value {
+        self.comp_value()
+    }
+
+    /// Save to `path` (or the document's path).
+    pub fn save(&mut self, path: Option<PathBuf>) -> Result<PathBuf, String> {
+        if let Some(mut path) = path {
+            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mosh")) {
+                path.as_mut_os_string().push(".mosh");
+            }
+            self.path = Some(path);
+        }
+        let path = self.path.clone().ok_or("The project has no file yet: pass path.")?;
+        save_project(&self.project, &path)?;
+        self.saved = self.project.clone();
+        Ok(path)
+    }
+
+    fn changed(&mut self) {
+        self.rev = next_rev();
         if !arr(&self.project, "comps").iter().any(|c| is(c, "id", &self.comp)) {
             self.comp = s(&self.project, "mainComp").to_string();
         }
-        Ok(r.unwrap_or(Value::Null))
+        let last = (f(self.comp_value(), "frames") - 1.0).max(0.0);
+        if self.frame > last {
+            self.frame = last;
+        }
     }
 
     /// The clip a clip-wide action means: the selected one, else the top clip under the playhead.
@@ -121,7 +226,7 @@ pub fn open_project(path: &Path) -> Result<Value, String> {
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let abs = |r: &str| {
         let p = Path::new(r);
-        if p.is_absolute() { r.to_string() } else { dir.join(p).to_string_lossy().into_owned() }
+        if p.is_absolute() { r.to_string() } else { normalize(&dir.join(p)).to_string_lossy().into_owned() }
     };
     let p = model::from_file(&text, &abs, &engine::Schemas).map_err(|e| e.to_string())?;
     serde_json::to_value(&p).map_err(|e| e.to_string())
@@ -131,10 +236,50 @@ pub fn open_project(path: &Path) -> Result<Value, String> {
 pub fn save_project(project: &Value, path: &Path) -> Result<(), String> {
     let p: model::Project = serde_json::from_value(project.clone()).map_err(|e| format!("the project doesn't read back: {e}"))?;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let rel = |a: &str| Path::new(a).strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| a.to_string());
+    let rel = |a: &str| relative(&dir, Path::new(a)).unwrap_or_else(|| a.to_string());
     let file = model::to_file(&p, &rel);
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A path with `.` and `..` resolved lexically.
+pub fn normalize(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The full path when the file exists (long names, not 8.3 ones), else the path normalised.
+fn real(p: &Path) -> PathBuf {
+    match std::fs::canonicalize(p) {
+        Ok(c) => PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
+        Err(_) => normalize(p),
+    }
+}
+
+/// `abs` relative to `dir` ("media/a.png", "../../Pictures/b.png"), as forward slashes; None on another drive.
+pub fn relative(dir: &Path, abs: &Path) -> Option<String> {
+    let (d, a) = (real(dir), real(abs));
+    let same = |x: &std::ffi::OsStr, y: &std::ffi::OsStr| if cfg!(windows) { x.to_string_lossy().eq_ignore_ascii_case(&y.to_string_lossy()) } else { x == y };
+    let (dc, ac): (Vec<_>, Vec<_>) = (d.components().collect(), a.components().collect());
+    if dc.is_empty() || ac.is_empty() || !same(dc[0].as_os_str(), ac[0].as_os_str()) {
+        return None;
+    }
+    let common = dc.iter().zip(&ac).take_while(|(x, y)| same(x.as_os_str(), y.as_os_str())).count();
+    let mut parts: Vec<String> = std::iter::repeat_n("..".to_string(), dc.len() - common).collect();
+    parts.extend(ac[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    Some(parts.join("/"))
 }
 
 fn random_u32() -> u32 {
@@ -147,13 +292,36 @@ fn random_u32() -> u32 {
 pub struct Control {
     pub doc: Mutex<Doc>,
     renderer: Box<dyn Renderer>,
+    host: Option<Box<dyn Host>>,
+}
+
+/// Methods a host adds to the API (the app's window: screenshots, selection). Called without the document lock.
+pub trait Host: Send + Sync {
+    /// None when the method isn't the host's.
+    fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>>;
+    fn methods(&self) -> Vec<String>;
 }
 
 const METHODS: [&str; 16] = ["commands", "run", "state", "effects", "recipes", "setParam", "loadRecipe", "trigger", "render", "seek", "play", "pause", "undo", "redo", "open", "save"];
 
 impl Control {
     pub fn new(doc: Doc, renderer: Box<dyn Renderer>) -> Control {
-        Control { doc: Mutex::new(doc), renderer }
+        Control { doc: Mutex::new(doc), renderer, host: None }
+    }
+
+    pub fn with_host(mut self, host: Box<dyn Host>) -> Control {
+        self.host = Some(host);
+        self
+    }
+
+    /// The document, locked.
+    pub fn doc(&self) -> std::sync::MutexGuard<'_, Doc> {
+        self.doc.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Render a frame of a project with the host's renderer.
+    pub fn render(&self, project: &model::Project, comp: &str, frame: f64, long_side: f64) -> Result<engine::Frame, String> {
+        self.renderer.render(project, comp, frame, long_side)
     }
 
     /// Answer one method call.
@@ -216,25 +384,15 @@ impl Control {
                 Ok(Value::Null)
             }
             "play" => {
-                if d.playing.is_none() {
-                    d.frame = d.frame();
-                    d.playing = Some(Instant::now());
-                }
+                d.set_playing(true);
                 Ok(Value::Null)
             }
             "pause" => {
-                d.frame = d.frame();
-                d.playing = None;
+                d.set_playing(false);
                 Ok(Value::Null)
             }
-            "undo" => {
-                let Doc { history, project, .. } = &mut *d;
-                Ok(json!(history.undo(project)))
-            }
-            "redo" => {
-                let Doc { history, project, .. } = &mut *d;
-                Ok(json!(history.redo(project)))
-            }
+            "undo" => Ok(json!(d.undo())),
+            "redo" => Ok(json!(d.redo())),
             "open" => {
                 let path = PathBuf::from(commands::js::tpl(p.get("path")));
                 let project = open_project(&path)?;
@@ -244,19 +402,19 @@ impl Control {
             }
             "save" => {
                 // Saving needs a path when the project has none yet (no dialogs from a script).
-                if let Some(path) = p.get("path").and_then(Value::as_str) {
-                    let mut path = PathBuf::from(path);
-                    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mosh")) {
-                        path.as_mut_os_string().push(".mosh");
-                    }
-                    d.path = Some(path);
-                }
-                let path = d.path.clone().ok_or("The project has no file yet: pass path.")?;
-                save_project(&d.project, &path)?;
-                d.saved = d.project.clone();
+                let path = d.save(p.get("path").and_then(Value::as_str).map(PathBuf::from))?;
                 Ok(json!({ "path": path.to_string_lossy() }))
             }
-            _ => Err(format!("Unknown method \"{method}\". Methods: {}.", METHODS.join(", "))),
+            _ => {
+                drop(d);
+                // Methods the host adds (the app's: screenshots, selection…).
+                if let Some(r) = self.host.as_ref().and_then(|h| h.call(method, p)) {
+                    return r;
+                }
+                let extra = self.host.as_ref().map(|h| h.methods()).unwrap_or_default();
+                let all: Vec<&str> = METHODS.iter().copied().chain(extra.iter().map(String::as_str)).collect();
+                Err(format!("Unknown method \"{method}\". Methods: {}.", all.join(", ")))
+            }
         }
     }
 }

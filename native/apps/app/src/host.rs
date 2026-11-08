@@ -1,0 +1,81 @@
+//! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
+//! PNG, `app.select {clip}` selects a clip (null clears). Scripts and e2e tests use them to see and steer the UI.
+
+use crate::Action;
+use control::Control;
+use eframe::egui;
+use serde_json::{Value, json};
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+type Reply = Sender<Result<Value, String>>;
+
+struct Req {
+    method: String,
+    params: Value,
+    reply: Reply,
+}
+
+pub struct Host {
+    tx: Mutex<Sender<Req>>,
+}
+
+pub struct Inbox {
+    rx: Receiver<Req>,
+}
+
+pub fn pair() -> (Host, Inbox) {
+    let (tx, rx) = channel();
+    (Host { tx: Mutex::new(tx) }, Inbox { rx })
+}
+
+const METHODS: [&str; 2] = ["app.screenshot", "app.select"];
+
+impl control::Host for Host {
+    fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
+        if !METHODS.contains(&method) {
+            return None;
+        }
+        let (reply, wait) = channel();
+        let req = Req { method: method.into(), params: params.clone(), reply };
+        if self.tx.lock().ok()?.send(req).is_err() {
+            return Some(Err("The window is closed.".into()));
+        }
+        Some(wait.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| Err(format!("{method} timed out."))))
+    }
+    fn methods(&self) -> Vec<String> {
+        METHODS.iter().map(|m| m.to_string()).collect()
+    }
+}
+
+impl Inbox {
+    /// Answer what the API asked since the last frame.
+    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, _actions: &mut Vec<Action>) {
+        while let Ok(r) = self.rx.try_recv() {
+            match r.method.as_str() {
+                "app.select" => {
+                    ctl.doc().selected = r.params.get("clip").and_then(Value::as_str).map(str::to_string);
+                    let _ = r.reply.send(Ok(Value::Null));
+                }
+                "app.screenshot" => match r.params.get("out").and_then(Value::as_str) {
+                    Some(out) => {
+                        let (out, reply) = (out.to_string(), r.reply);
+                        let cb = egui::ScreenshotCallback::new(move |image| {
+                            let [w, h] = image.size;
+                            let data: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+                            let frame = engine::Frame::from_data(w, h, data);
+                            let _ = reply.send(engine::io::save_png(&out, &frame).map(|_| json!({ "path": out, "width": w, "height": h })));
+                        });
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(cb));
+                    }
+                    None => {
+                        let _ = r.reply.send(Err("app.screenshot needs out (a .png path).".into()));
+                    }
+                },
+                _ => {}
+            }
+            ctx.request_repaint();
+        }
+    }
+}

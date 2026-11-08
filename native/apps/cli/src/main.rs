@@ -11,15 +11,15 @@ mod serve;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use anyhow::{Context, Result, anyhow, bail};
-use engine::io::{decode_png, save_png};
+use engine::io::save_png;
 use engine::{Frame, apply_recipe, flatten, import_preset_v1, render_still};
 use media::Library;
 use media::export::{Exporter, Format};
-use modulate::{Media, Timeline};
+use modulate::Timeline;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use timeline::{Provider, Session};
+use timeline::Session;
 
 const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
@@ -44,15 +44,7 @@ dissolves on the GPU (correct, not yet faster: each step reads its frame back)."
 
 /// Read an image file into a frame: PNG, or baseline JPEG (the engine's codec).
 pub fn load_image(path: &str) -> Result<Frame> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading {path}"))?;
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        return decode_png(&bytes).map_err(|e| anyhow!("{path}: {e}"));
-    }
-    if bytes.starts_with(&[0xff, 0xd8]) {
-        let d = engine::jpeg::decode(&bytes).ok_or_else(|| anyhow!("{path}: only baseline JPEGs open so far (progressive ones follow)"))?;
-        return Ok(Frame::from_data(d.width, d.height, d.rgba));
-    }
-    bail!("{path}: not a PNG or JPEG")
+    session::files::load_image(path).map_err(|e| anyhow!(e))
 }
 
 #[derive(Default)]
@@ -128,37 +120,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
     Ok(a)
 }
 
-/// Pixels for the timeline: images by path, video frames through FilmCraft's decoders.
-pub(crate) struct Files {
-    pub(crate) lib: std::sync::Arc<Library>,
-    pub(crate) images: RefCell<HashMap<String, Option<Frame>>>,
-    pub(crate) errors: RefCell<Vec<String>>,
-}
-
-impl Files {
-    fn note(&self, e: String) {
-        let mut v = self.errors.borrow_mut();
-        if !v.contains(&e) {
-            v.push(e);
-        }
-    }
-}
-
-impl Provider for Files {
-    fn image(&self, m: &Media) -> Option<Frame> {
-        let path = m.path.clone()?;
-        if let Some(f) = self.images.borrow().get(&path) {
-            return f.clone();
-        }
-        let f = load_image(&path).map_err(|e| self.note(format!("{e:#}"))).ok();
-        self.images.borrow_mut().insert(path, f.clone());
-        f
-    }
-    fn video(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize) -> Option<Frame> {
-        let path = m.path.as_deref()?;
-        self.lib.video_frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
-    }
-}
+pub(crate) use session::files::Files;
 
 fn render(a: &Args) -> Result<(Vec<String>, String)> {
     let text = std::fs::read_to_string(&a.input).with_context(|| format!("reading {}", a.input.display()))?;
@@ -230,6 +192,21 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     let (from, to) = (a.from.unwrap_or(0.0).max(0.0), a.to.unwrap_or(last).min(last));
     if to <= from {
         bail!("nothing to render: --from {from} --to {to} ({} has {last} frames)", comp.name);
+    }
+    if gpu_ref.is_none() {
+        // The app's export path (session::export): every core, in order, with progress.
+        let job = session::export::Job { out: a.out.clone(), format, comp: comp.id.clone(), from, to, size: a.size, audio: a.audio, encoder: a.encoder, effort: a.effort };
+        let n = (to - from) as usize;
+        let encoder = session::export::run(&project, &job, lib.clone(), &mut |done, total| {
+            if done % 25 == 0 || done == total {
+                eprint!("\rframe {done}/{total}");
+            }
+            true
+        })
+        .map_err(|e| anyhow!(e))?;
+        eprintln!("\nencoder: {encoder}");
+        let what = if format == Format::PngSeq { format!("{} … {}", media::export::png_path(&a.out, 0).display(), media::export::png_path(&a.out, n - 1).display()) } else { a.out.clone() };
+        return Ok((files.errors.into_inner(), what));
     }
     let (w, h) = Session::new(&tl, &files).comp_size(comp, a.size.unwrap_or(comp.long_side), 0);
     let audio = (a.audio && format.has_audio() && comp.audio.iter().any(|t| !t.clips.is_empty())).then(|| media::mix::mixdown(&files.lib, &tl, comp, from, to));

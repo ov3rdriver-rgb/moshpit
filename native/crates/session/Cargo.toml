@@ -1,6 +1,6 @@
 [package]
 name = "session"
-description = "The app session: real-time playback (render threads ahead of the clock), later the project, history and jobs"
+description = "The app session: media for the timeline, real-time playback (render threads ahead of the clock), exports"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,3 +13,6 @@ modulate.workspace = true
 timeline.workspace = true
 audio.workspace = true
 rayon.workspace = true
+media.workspace = true
+model.workspace = true
+serde_json.workspace = true

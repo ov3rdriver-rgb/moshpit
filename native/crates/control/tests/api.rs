@@ -88,3 +88,15 @@ fn base64_pads() {
     assert_eq!(control::base64(b"fo"), "Zm8=");
     assert_eq!(control::base64(b"foobar"), "Zm9vYmFy");
 }
+
+#[test]
+fn media_paths_are_written_relative_to_the_project() {
+    use std::path::Path;
+    assert_eq!(control::relative(Path::new("C:/p/proj"), Path::new("C:/p/proj/media/a.png")).as_deref(), Some("media/a.png"));
+    assert_eq!(control::relative(Path::new("C:/p/proj"), Path::new("C:/p/x/b.png")).as_deref(), Some("../x/b.png"));
+    assert_eq!(control::normalize(Path::new("C:/p/proj/../../q/c.png")), Path::new("C:/q/c.png"));
+    if cfg!(windows) {
+        assert_eq!(control::relative(Path::new("C:/P/Proj"), Path::new("c:/p/proj/a.png")).as_deref(), Some("a.png"));
+        assert_eq!(control::relative(Path::new("C:/p"), Path::new("D:/a.png")), None);
+    }
+}

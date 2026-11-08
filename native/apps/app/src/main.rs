@@ -1,0 +1,608 @@
+//! The desktop app (working name `app`; NATIVE-PLAN N4). Panels: the bin (right), the rack (left), the monitor
+//! (centre), the timeline (bottom), a transport and menus on top. The document lives in `control` and the
+//! control API runs inside the app (`~/.moshpit/control.json`), so scripts, the MCP server and the e2e tests drive
+//! exactly what the window shows. Each frame the panels draw from a snapshot of the document and queue actions,
+//! which run afterwards under one short lock.
+
+#![windows_subsystem = "windows"]
+
+mod bin;
+mod exports;
+mod host;
+mod monitor;
+mod rack;
+mod theme;
+mod timeline;
+
+// Frames are large and render threads allocate them at once: Windows' default heap serialises that.
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+use control::{Control, Doc, Renderer, Server};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use media::Library;
+use modulate::Timeline;
+use serde_json::{Value, json};
+use session::files::Files;
+use session::player::{MakeProvider, Options, Player};
+use std::path::PathBuf;
+use std::sync::Arc;
+use theme::T;
+
+/// What the panels ask for; run after drawing.
+pub enum Action {
+    Run(String, Value),
+    /// A slider drag: merged into one undo step while `key` stays the same.
+    Merged(String, Value, String),
+    EndMerge,
+    Select(Option<String>),
+    Seek(f64),
+    TogglePlay,
+    Undo,
+    Redo,
+    Import(Vec<PathBuf>),
+    /// Put a media item on the timeline at the playhead (on the selected track, or the top one).
+    Place(String),
+    Status(String),
+}
+
+/// The document as the panels see it this frame.
+pub struct Snap {
+    pub project: Value,
+    pub comp: Value,
+    pub frame: f64,
+    pub playing: bool,
+    pub selected: Option<String>,
+    pub rev: u64,
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+impl Snap {
+    pub fn media(&self, id: &str) -> Option<&Value> {
+        self.project["media"].as_array()?.iter().find(|m| m["id"] == id)
+    }
+    /// The selected clip (picture), with its track index.
+    pub fn selected_clip(&self) -> Option<(usize, &Value)> {
+        let sel = self.selected.as_deref()?;
+        self.comp["tracks"].as_array()?.iter().enumerate().find_map(|(ti, t)| t["clips"].as_array()?.iter().find(|k| k["id"] == sel).map(|k| (ti, k)))
+    }
+}
+
+struct Native {
+    lib: Arc<Library>,
+}
+
+impl Renderer for Native {
+    fn render(&self, project: &model::Project, comp: &str, frame: f64, long_side: f64) -> Result<engine::Frame, String> {
+        let tl = Timeline::of(project)?;
+        let files = Files::new(self.lib.clone());
+        let mut notes = vec![];
+        let sampler = audio::cache::sampler(&self.lib, &tl, &mut notes);
+        let mut session = ::timeline::Session::new(&tl, &files);
+        if let Some(s) = &sampler {
+            session = session.with_sampler(s);
+        }
+        session.render(comp, frame, Some(long_side))
+    }
+}
+
+/// Playback: the session's player, for one revision of the project.
+struct Playing {
+    player: Player,
+    rev: u64,
+    comp: String,
+}
+
+/// What to do once unsaved changes are dealt with.
+#[derive(Clone)]
+enum Pending {
+    Open(Option<PathBuf>),
+    New,
+    Quit,
+}
+
+pub struct App {
+    ctl: Arc<Control>,
+    lib: Arc<Library>,
+    _server: Option<Server>,
+    host: host::Inbox,
+    monitor: monitor::Monitor,
+    playing: Option<Playing>,
+    timeline: timeline::View,
+    rack: rack::View,
+    exports: exports::Queue,
+    export_dialog: Option<exports::Dialog>,
+    status: String,
+    confirm: Option<Pending>,
+    quitting: bool,
+    rate: (std::time::Instant, f64, f64),
+}
+
+fn project_of(v: &Value) -> Result<model::Project, String> {
+    serde_json::from_value(v.clone()).map_err(|e| format!("the project doesn't read: {e}"))
+}
+
+impl App {
+    fn snap(&self) -> Snap {
+        let d = self.ctl.doc();
+        Snap {
+            project: d.project.clone(),
+            comp: d.comp().clone(),
+            frame: d.frame(),
+            playing: d.playing(),
+            selected: d.selected.clone(),
+            rev: d.rev,
+            path: d.path.clone(),
+            dirty: d.dirty(),
+            can_undo: !d.history.undo.is_empty(),
+            can_redo: !d.history.redo.is_empty(),
+        }
+    }
+
+    fn apply(&mut self, actions: Vec<Action>, s: &Snap) {
+        for a in actions {
+            let mut d = self.ctl.doc();
+            let r = match a {
+                Action::Run(name, args) => d.run(&name, &args).map(|_| ()),
+                Action::Merged(name, args, key) => d.run_merged(&name, &args, &key).map(|_| ()),
+                Action::EndMerge => {
+                    d.end_merge();
+                    Ok(())
+                }
+                Action::Select(c) => {
+                    d.selected = c;
+                    Ok(())
+                }
+                Action::Seek(f) => {
+                    let last = (s.comp["frames"].as_f64().unwrap_or(1.0) - 1.0).max(0.0);
+                    d.set_playhead(f.round().clamp(0.0, last), false);
+                    Ok(())
+                }
+                Action::TogglePlay => {
+                    let on = !d.playing();
+                    d.set_playing(on);
+                    Ok(())
+                }
+                Action::Undo => {
+                    d.undo();
+                    Ok(())
+                }
+                Action::Redo => {
+                    d.redo();
+                    Ok(())
+                }
+                Action::Import(paths) => {
+                    drop(d);
+                    self.import(paths, s);
+                    Ok(())
+                }
+                Action::Place(media) => {
+                    drop(d);
+                    self.place(&media, s)
+                }
+                Action::Status(m) => {
+                    self.status = m;
+                    Ok(())
+                }
+            };
+            if let Err(e) = r {
+                self.status = e;
+            }
+        }
+    }
+
+    /// Probe files into the bin.
+    fn import(&mut self, paths: Vec<PathBuf>, _s: &Snap) {
+        let (mut ok, mut bad) = (0, vec![]);
+        for p in paths {
+            match session::files::probe(&self.lib, &p.to_string_lossy()) {
+                Ok(item) => match self.ctl.doc().run("media.add", &json!({ "item": item })) {
+                    Ok(_) => ok += 1,
+                    Err(e) => bad.push(e),
+                },
+                Err(e) => bad.push(e),
+            }
+        }
+        self.status = if bad.is_empty() { format!("Imported {ok} file{}.", if ok == 1 { "" } else { "s" }) } else { bad.join(" · ") };
+    }
+
+    /// Put media on the timeline at the playhead: pictures on the selected (or top) track, sound on an audio
+    /// track; a video's sound goes with it, linked.
+    fn place(&mut self, media: &str, s: &Snap) -> Result<(), String> {
+        let m = s.media(media).ok_or("That media is gone.")?.clone();
+        let comp = s.comp["id"].clone();
+        let at = s.frame.round();
+        let mut d = self.ctl.doc();
+        let audio_track = |d: &mut Doc| -> Result<Value, String> {
+            match d.comp()["audio"].as_array().and_then(|a| a.first()).map(|t| t["id"].clone()) {
+                Some(t) => Ok(t),
+                None => d.run("audio.addTrack", &json!({ "comp": comp })),
+            }
+        };
+        if m.get("audio").is_some_and(|a| !a.is_null()) && m.get("video").is_none_or(|v| v.is_null()) {
+            let t = audio_track(&mut d)?;
+            d.run("audio.addClip", &json!({ "track": t, "start": at, "media": media }))?;
+            return Ok(());
+        }
+        let track = s.selected_clip().map(|(ti, _)| ti).unwrap_or(0);
+        let tid = s.comp["tracks"][track]["id"].clone();
+        let clip = d.run("clip.addMedia", &json!({ "track": tid, "start": at, "source": { "media": media } }))?;
+        if m["video"]["hasAudio"] == true {
+            let t = audio_track(&mut d)?;
+            if let Ok(a) = d.run("audio.addClip", &json!({ "track": t, "start": at, "media": media })) {
+                let _ = d.run("clip.link", &json!({ "clip": clip, "audio": a }));
+            }
+        }
+        d.selected = clip.as_str().map(str::to_string);
+        Ok(())
+    }
+
+    fn open(&mut self, path: Option<PathBuf>) {
+        let path = path.or_else(|| rfd::FileDialog::new().add_filter("Moshpit project", &["mosh"]).pick_file());
+        let Some(path) = path else { return };
+        self.stop_playing();
+        match control::open_project(&path) {
+            Ok(p) => {
+                *self.ctl.doc() = Doc::new(p, Some(path.clone()));
+                self.status = format!("Opened {}.", path.display());
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    fn save(&mut self, save_as: bool) -> bool {
+        let mut path = self.ctl.doc().path.clone();
+        if path.is_none() || save_as {
+            path = rfd::FileDialog::new().add_filter("Moshpit project", &["mosh"]).set_file_name("Untitled.mosh").save_file();
+            if path.is_none() {
+                return false;
+            }
+        }
+        match self.ctl.doc().save(path) {
+            Ok(p) => {
+                self.status = format!("Saved {}.", p.display());
+                true
+            }
+            Err(e) => {
+                self.status = e;
+                false
+            }
+        }
+    }
+
+    fn stop_playing(&mut self) {
+        if let Some(p) = self.playing.take() {
+            p.player.stop();
+        }
+    }
+
+    /// Keep the player in step with the document: start, restart after an edit, stop.
+    fn drive_player(&mut self, s: &Snap) {
+        let want = s.playing;
+        let stale = self.playing.as_ref().is_some_and(|p| p.rev != s.rev || p.comp != s.comp["id"]);
+        if !want || stale {
+            if let Some(p) = self.playing.take() {
+                p.player.stop();
+            }
+        }
+        if !want || self.playing.is_some() {
+            return;
+        }
+        let start = || -> Result<Playing, String> {
+            let project = project_of(&s.project)?;
+            let tl = Arc::new(Timeline::of(&project)?);
+            let cid = s.comp["id"].as_str().unwrap_or("").to_string();
+            let comp = tl.comp(&cid).ok_or("No comp.")?;
+            let sound = comp.audio.iter().any(|t| !t.clips.is_empty()).then(|| Arc::new(media::mix::mixdown(&self.lib, &tl, comp, 0.0, comp.frames)));
+            let mut notes = vec![];
+            let sampler = audio::cache::sampler(&self.lib, &tl, &mut notes).map(|x| Arc::new(x) as Arc<dyn modulate::FeatureSampler + Send + Sync>);
+            let lib = self.lib.clone();
+            let make: MakeProvider = Arc::new(move || Box::new(Files::new(lib.clone())));
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
+            let opts = Options { comp: cid.clone(), from: s.frame as usize, long_side: Some(self.monitor.preview_size()), threads, looping: true, muted: false, cache_bytes: 2 << 30 };
+            let player = Player::start(tl, opts, make, sampler, sound)?;
+            Ok(Playing { player, rev: s.rev, comp: cid })
+        };
+        match start() {
+            Ok(p) => self.playing = Some(p),
+            Err(e) => {
+                self.status = e;
+                self.ctl.doc().set_playing(false);
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context, s: &Snap, actions: &mut Vec<Action>) {
+        let typing = ctx.egui_wants_keyboard_input();
+        let cmd = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
+        let cmd_shift = |k| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, k);
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd_shift(Key::Z)) || i.consume_shortcut(&cmd(Key::Y))) {
+            actions.push(Action::Redo);
+        } else if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::Z))) {
+            actions.push(Action::Undo);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd_shift(Key::S))) {
+            self.save(true);
+        } else if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::S))) {
+            self.save(false);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::O))) {
+            self.confirm_then(Pending::Open(None), s);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::E))) {
+            self.export_dialog = Some(exports::Dialog::new(s));
+        }
+        if typing {
+            return;
+        }
+        let last = (s.comp["frames"].as_f64().unwrap_or(1.0) - 1.0).max(0.0);
+        ctx.input(|i| {
+            if i.key_pressed(Key::Space) {
+                actions.push(Action::TogglePlay);
+            }
+            let step = if i.modifiers.shift { 10.0 } else { 1.0 };
+            if i.key_pressed(Key::ArrowLeft) {
+                actions.push(Action::Seek((s.frame - step).max(0.0)));
+            }
+            if i.key_pressed(Key::ArrowRight) {
+                actions.push(Action::Seek((s.frame + step).min(last)));
+            }
+            if i.key_pressed(Key::Home) {
+                actions.push(Action::Seek(0.0));
+            }
+            if i.key_pressed(Key::End) {
+                actions.push(Action::Seek(last));
+            }
+        });
+        self.timeline.shortcuts(ctx, s, actions);
+    }
+
+    /// Run `p` now, or ask about unsaved changes first.
+    fn confirm_then(&mut self, p: Pending, s: &Snap) {
+        if s.dirty {
+            self.confirm = Some(p);
+        } else {
+            self.go(p);
+        }
+    }
+
+    fn go(&mut self, p: Pending) {
+        match p {
+            Pending::Open(path) => self.open(path),
+            Pending::New => {
+                self.stop_playing();
+                *self.ctl.doc() = Doc::new(commands::new_project(vec![]), None);
+                self.status = "New project.".into();
+            }
+            Pending::Quit => self.quitting = true,
+        }
+    }
+
+    fn menus(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("New").clicked() {
+                    self.confirm_then(Pending::New, s);
+                }
+                if ui.button("Open…  Ctrl+O").clicked() {
+                    self.confirm_then(Pending::Open(None), s);
+                }
+                if ui.button("Save  Ctrl+S").clicked() {
+                    self.save(false);
+                }
+                if ui.button("Save as…  Ctrl+Shift+S").clicked() {
+                    self.save(true);
+                }
+                ui.separator();
+                if ui.button("Import media…").clicked() {
+                    if let Some(files) = rfd::FileDialog::new().add_filter("Media", &["png", "jpg", "jpeg", "mp4", "mov", "mkv", "webm", "wav", "mp3", "flac", "m4a", "aac", "ogg"]).pick_files() {
+                        actions.push(Action::Import(files));
+                    }
+                }
+                if ui.button("Export…  Ctrl+E").clicked() {
+                    self.export_dialog = Some(exports::Dialog::new(s));
+                }
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    self.confirm_then(Pending::Quit, s);
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                if ui.add_enabled(s.can_undo, egui::Button::new("Undo  Ctrl+Z")).clicked() {
+                    actions.push(Action::Undo);
+                }
+                if ui.add_enabled(s.can_redo, egui::Button::new("Redo  Ctrl+Shift+Z")).clicked() {
+                    actions.push(Action::Redo);
+                }
+            });
+            ui.separator();
+            self.transport(ui, s, actions);
+        });
+    }
+
+    fn transport(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+        let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+        let frames = s.comp["frames"].as_f64().unwrap_or(1.0);
+        if ui.button("|<").on_hover_text("Start (Home)").clicked() {
+            actions.push(Action::Seek(0.0));
+        }
+        if ui.button(if s.playing { "Pause" } else { "Play" }).on_hover_text("Play / pause (Space)").clicked() {
+            actions.push(Action::TogglePlay);
+        }
+        if ui.button(">|").on_hover_text("End (End)").clicked() {
+            actions.push(Action::Seek(frames - 1.0));
+        }
+        let secs = s.frame / fps;
+        ui.monospace(format!("{:>5} / {}  {:02}:{:05.2}", s.frame as i64, frames as i64, (secs / 60.0).floor(), secs % 60.0));
+        if s.playing {
+            ui.monospace(egui::RichText::new(format!("{:.1} fps", self.rate.2)).color(T.dim));
+        }
+        let name = s.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
+        ui.label(egui::RichText::new(format!("{name}{}", if s.dirty { " •" } else { "" })).color(T.dim));
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let s = self.snap();
+        let mut actions = vec![];
+        self.host.serve(&ctx, &self.ctl, &mut actions);
+        self.drive_player(&s);
+        // While playing, the player's frames go to the monitor and set the playhead.
+        if let Some(p) = &mut self.playing {
+            if let Some((f, img)) = p.player.take() {
+                self.monitor.show_frame(&ctx, img, s.rev, f as f64);
+                self.ctl.doc().set_playhead(f as f64, true);
+                let now = std::time::Instant::now();
+                let dt = now.duration_since(self.rate.0).as_secs_f64();
+                self.rate.1 += 1.0;
+                if dt >= 0.5 {
+                    self.rate = (now, 0.0, self.rate.1 / dt);
+                }
+            }
+            if let Some(e) = p.player.error() {
+                self.status = e;
+            }
+            ctx.request_repaint();
+        }
+        self.shortcuts(&ctx, &s, &mut actions);
+        // Files dropped on the window go to the bin.
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if !dropped.is_empty() {
+            actions.push(Action::Import(dropped));
+        }
+
+        egui::Panel::top("menus").show(ui, |ui| self.menus(ui, &s, &mut actions));
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&self.status).color(T.dim));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.exports.summary(ui));
+            });
+        });
+        egui::Panel::bottom("timeline").resizable(true).default_size(260.0).min_size(120.0).show(ui, |ui| self.timeline.show(ui, &s, &mut actions));
+        egui::Panel::left("rack").resizable(true).default_size(320.0).min_size(220.0).show(ui, |ui| self.rack.show(ui, &s, &mut actions));
+        egui::Panel::right("bin").resizable(true).default_size(240.0).min_size(160.0).show(ui, |ui| {
+            bin::show(ui, &s, &mut actions);
+            ui.separator();
+            self.exports.show(ui);
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            let size = ui.available_size();
+            if !s.playing {
+                self.monitor.request(&ctx, &self.ctl, &s, size);
+            }
+            self.monitor.show(ui, &s);
+        });
+
+        if let Some(d) = &mut self.export_dialog {
+            match d.show(&ctx, &s) {
+                exports::Choice::Open => {}
+                exports::Choice::Cancel => self.export_dialog = None,
+                exports::Choice::Add(job) => {
+                    match project_of(&s.project) {
+                        Ok(p) => self.exports.add(job, p, self.lib.clone(), &ctx),
+                        Err(e) => self.status = e,
+                    }
+                    self.export_dialog = None;
+                }
+            }
+        }
+        if let Some(p) = self.confirm.clone() {
+            let mut close = None;
+            egui::Window::new("Unsaved changes").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
+                ui.label("The project has changes that aren't saved.");
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() {
+                        close = Some(self.save(false));
+                    }
+                    if ui.button("Don't save").clicked() {
+                        close = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.confirm = None;
+                    }
+                });
+            });
+            if close == Some(true) {
+                self.confirm = None;
+                self.go(p);
+            }
+        }
+
+        self.apply(actions, &s);
+        // Closing the window asks about unsaved changes first.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            if self.snap().dirty {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.confirm = Some(Pending::Quit);
+            }
+        }
+        if self.quitting {
+            self.stop_playing();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if self.exports.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        // The control API may have changed the document: look again soon.
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
+
+    fn on_exit(&mut self) {
+        self.stop_playing();
+        self.exports.cancel_all();
+    }
+}
+
+fn main() -> eframe::Result {
+    let path = std::env::args().nth(1).map(PathBuf::from);
+    let lib = Arc::new(Library::new());
+    let (doc, status) = match &path {
+        Some(p) => match control::open_project(p) {
+            Ok(v) => (Doc::new(v, Some(p.clone())), format!("Opened {}.", p.display())),
+            Err(e) => (Doc::new(commands::new_project(vec![]), None), e),
+        },
+        None => (Doc::new(commands::new_project(vec![]), None), "Drop images, videos or songs on the window, or File > Import media.".into()),
+    };
+    let (host, inbox) = host::pair();
+    let ctl = Arc::new(Control::new(doc, Box::new(Native { lib: lib.clone() })).with_host(Box::new(host)));
+    let server = match Server::start(ctl.clone()) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("control API: {e}");
+            None
+        }
+    };
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 560.0]).with_title("app").with_drag_and_drop(true),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "app",
+        options,
+        Box::new(move |cc| {
+            theme::apply(&cc.egui_ctx);
+            Ok(Box::new(App {
+                ctl: ctl.clone(),
+                lib: lib.clone(),
+                _server: server,
+                host: inbox,
+                monitor: monitor::Monitor::new(ctl.clone(), &cc.egui_ctx),
+                playing: None,
+                timeline: timeline::View::default(),
+                rack: rack::View::default(),
+                exports: exports::Queue::default(),
+                export_dialog: None,
+                status,
+                confirm: None,
+                quitting: false,
+                rate: (std::time::Instant::now(), 0.0, 0.0),
+            }))
+        }),
+    )
+}

@@ -1,0 +1,34 @@
+[package]
+name = "app"
+description = "The desktop app (working name): bin, rack, monitor, timeline, transport, export queue"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mimalloc = { version = "0.1", default-features = false }
+model = { workspace = true }
+engine = { workspace = true }
+modulate = { workspace = true }
+timeline = { workspace = true }
+media = { workspace = true }
+audio = { workspace = true }
+session = { workspace = true }
+commands = { workspace = true }
+control = { workspace = true }
+eframe = { workspace = true }
+serde_json = { workspace = true }
+rfd = "0.15"
+
+# Windows installer (cargo packager, from native/scripts/package.ps1). Working names: no product name yet.
+[package.metadata.packager]
+product-name = "app"
+identifier = "dev.moshpit.native.app"
+before-packaging-command = "cargo build --release -p app -p cli"
+binaries = [{ path = "app", main = true }, { path = "cli" }]
+out-dir = "../../target/package"
+
+[package.metadata.packager.nsis]
+installer-mode = "currentUser"

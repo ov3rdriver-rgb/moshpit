@@ -4,6 +4,7 @@
 
 mod bench;
 mod play;
+mod serve;
 
 // Frames are large and many threads allocate them at once: Windows' default heap serialises that.
 #[global_allocator]
@@ -31,6 +32,8 @@ const USAGE: &str = "usage:
   cli play <project.mosh> [--comp <id or name>] [--from <frame>] [--size <px> | --full] [--mute]
              [--headless [--seconds <s>]]   play in real time with sound (headless: measure fps and drops)
   cli bench [--gpu]      the ARCHITECTURE.md performance budgets, on media it makes itself
+  cli serve [<project.mosh> | --new <image>…]   a headless session with the control API (WebSocket JSON-RPC,
+             ~/.moshpit/control.json), which the MCP server drives
 
 One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
 sequence covers --from (default 0) to --to (default the comp's end), rendered in order. .mp4 is H.264 with AAC
@@ -296,6 +299,7 @@ fn main() {
         }),
         Some("analyze") => analyze_cmd(args.collect()),
         Some("play") => play::run(args.collect()),
+        Some("serve") => serve::run(args.collect()),
         Some("bench") => bench::run(args.any(|a| a == "--gpu")),
         Some("effects") => {
             for e in engine::effects() {

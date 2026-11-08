@@ -17,6 +17,8 @@ media = { workspace = true }
 gpu = { workspace = true }
 audio = { workspace = true }
 session = { workspace = true }
+commands = { workspace = true }
+control = { workspace = true }
 eframe = { workspace = true }
 filmcraft-h264enc = { workspace = true }
 anyhow = { workspace = true }

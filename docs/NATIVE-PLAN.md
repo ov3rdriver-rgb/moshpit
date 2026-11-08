@@ -221,7 +221,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 ### N3: Playback and audio, medium: **under way**
 - [x] Real-time playback with the stage cache, the audio clock and the stall fallback (`session::player`, `audio::clock`; `cli play`: render threads ahead of the clock, late frames skipped, the device leading and wall time after a 200 ms stall).
 - [x] Audio analysis and Detect (`crates/audio`: exact against TypeScript on the same PCM; on the owner's songs tempo identical, bands within 3%, 97–99% of onsets within 10 ms; `cli analyze`; renders analyse a comp's songs, so followers, onset seeds and onset triggers work).
-- [ ] The control API and MCP server work against it. The command layer it needs is done (`crates/commands`, below); the WebSocket JSON-RPC server is next.
+- [x] The control API and MCP server work against it (`crates/control`: the same WebSocket JSON-RPC methods, token and origin checks and connection file as the Electron app, over the command layer; hosted headless by `cli serve` until the N4 app; `packages/cli`'s MCP server drives it unchanged, 120 tools).
 - [ ] Meets the ARCHITECTURE.md playback budgets. Still edit 33 ms (120), half-res preview with a GPU-only chain 44 fps rendered in order and 148 of 150 frames shown by the player (30), with pixel sort 28 fps (12); the final 1080p render is 2.7× real time on one video, like the Electron app (2×).
 
 **So far** (`cli bench`, this laptop; timings vary by a third under full load):

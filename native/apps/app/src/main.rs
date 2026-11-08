@@ -682,7 +682,7 @@ impl App {
                 }
                 ui.separator();
                 if ui.button("Import media…").clicked() {
-                    if let Some(files) = rfd::FileDialog::new().add_filter("Media", &["png", "jpg", "jpeg", "mp4", "mov", "mkv", "webm", "wav", "mp3", "flac", "m4a", "aac", "ogg"]).pick_files() {
+                    if let Some(files) = rfd::FileDialog::new().add_filter("Media", &["png", "jpg", "jpeg", "mp4", "mov", "mkv", "webm", "wav", "mp3", "flac", "m4a", "aac", "ogg", "ecproj"]).pick_files() {
                         actions.push(Action::Import(files));
                     }
                 }

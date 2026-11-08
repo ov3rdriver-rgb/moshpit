@@ -1,0 +1,23 @@
+[package]
+name = "motion"
+description = "Motion graphics (spike): EffectCraft compositions (.ecproj: text, shapes, masks, precomps, AE expressions) as Moshpit media, rendered by EffectCraft's compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["expressions"]
+# AE expressions through EffectCraft's boa JavaScript runtime (the biggest part of the build).
+expressions = ["dep:effectcraft-expr"]
+
+[dependencies]
+engine = { workspace = true }
+# EffectCraft (MIT OR Apache-2.0), pinned to one commit; updated on purpose only.
+effectcraft-project = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-render = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-keyframe = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-time = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-color = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-expr = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102", optional = true }

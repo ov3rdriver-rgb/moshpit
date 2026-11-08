@@ -248,6 +248,28 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - [ ] The name and the look are decided and applied.
 - [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.
 
+### E0: EffectCraft spike (motion graphics), small: **passed 2026-11-08**
+The owner's direction after N5 (option 2, chosen 2026-11-08): AE-style motion graphics by reusing EffectCraft's document and compositor, nested inside Moshpit comps, with Moshpit's glitch and music timeline on top. The spike asked whether its project and render crates build alongside our wgpu 30 / egui 0.37, whether a text-and-shape comp plays as a Moshpit clip under a glitch, and what it costs.
+- [x] Build: `effectcraft-project`, `-render`, `-keyframe`, `-time`, `-color` and `-expr` (AE expressions on boa) at the commit `crates/vision` already pins build in our workspace with no source changes. One lockfile change: boa needs `icu_normalizer` 2.3.x (we had 2.4.0). The render path pulls in no FilmCraft, no GPU crate and no egui, so the FilmCraft pin mismatch (EffectCraft pins `d5ead4b`, we pin `da535c1`) doesn't arise.
+- [x] Clip: `crates/motion` opens an `.ecproj` as a silent video of its main composition (the first that no other uses); `session::files` probes and plays it like any video (feature `motion`, on in the app and the CLI), and the app's import dialogs accept `.ecproj`. `apps/cli/tests/motion.rs` builds a demo comp in code (text typing on through a text animator, a stroked rounded rectangle with scale keys, a 12-star repeater turned by the expression `time * 45`, a solid), saves it, imports it, puts it on a track with pixel sort, JPEG corruption and an RGB split, and renders it through the timeline. The clip matches EffectCraft's own frame (mean difference < 1) and the CLI exports it to H.264 (120 frames in 1.4 s on all cores).
+- [x] Measured on the laptop:
+
+| | |
+|---|---|
+| Render, 1280×720 | ~19 ms a frame (first frame ~55 ms: opening the project) |
+| Render, 1920×1080 | ~40 ms a frame |
+| Clip + three glitches through the timeline, 720p | ~54 ms |
+| Build, from nothing (`-p motion`, engine included) | 2 min 04 s wall; EffectCraft's crates ~320 s of CPU (effects 82 s, track 42 s, project 40 s), boa ~113 s |
+| Build, incremental | EffectCraft never rebuilds when our crates change; only `motion` and the link |
+| `cli.exe` | 29.3 MB → 46.6 MB with the compositor → 59.8 MB with expressions too (boa and its ICU data: 13.2 MB) |
+
+Open questions for the motion-graphics milestones (to be written with the owner):
+- Footage inside an `.ecproj` draws nothing yet: a `FootageSource` over our `media::Library` (FilmCraft) would fill it.
+- Authoring. EffectCraft's editor (`effectcraft-ui-egui`, 6.4 MB of source) runs on its own fork of egui 0.37, patched in at their workspace root; embedding it means taking that fork for our app too, or opening `.ecproj` files from EffectCraft itself and reloading on change (what the spike supports today: the cache reopens a changed file).
+- Comps the other way round: Moshpit clips as footage inside an EffectCraft comp.
+- Size: expressions are 13 MB of a 60 MB binary; keep them, or load them on demand.
+- The renderer is the CPU path; EffectCraft's GPU crate (`effectcraft-gpu`) is untried here (NATIVE-PLAN §9: its DirectX 12 reports).
+
 ## 8. The Electron app meanwhile
 
 It stays the daily driver until N4. Bug fixes and small features continue; large new features wait for the native app, so nothing is built twice. Every TypeScript change that affects pixels updates the oracle goldens.

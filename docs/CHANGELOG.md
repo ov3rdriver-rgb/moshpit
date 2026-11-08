@@ -375,6 +375,11 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: the EffectCraft spike (2026-11-08)
+
+- **EffectCraft compositions as media**: import an `.ecproj` (EffectCraft's project file) and it joins the bin as a silent video of its main composition, rendered by EffectCraft's compositor: text with animators, shape layers, repeaters, masks, precomps, AE expressions. On a track it takes glitch chains, inserts, automation, freeze and export like any clip (`crates/motion`; footage inside the project doesn't draw yet).
+- `apps/cli/tests/motion.rs` builds a title comp in code, glitches it on the timeline and exports it; about 19 ms a 720p frame and 40 ms at 1080p. The CLI grows from 29 to 60 MB, the app by about as much (NATIVE-PLAN E0 has the measurements and the open questions).
+
 ## Macros (2026-11-04)
 
 - A comp has up to eight **macros** (Ableton's rack macros): knobs on the Comp tab that turn several settings at once, each over a range of its own. Right-click any slider → "Map to macro …" or "Map to a new macro"; the Macros panel lists each macro's settings with their lo → hi range (% of the setting's range) and lets you rename, turn and remove it. A setting maps to one macro at a time, mapping it again moves it, and a setting that goes (an effect removed) drops off.

@@ -7,7 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# EffectCraft compositions (.ecproj) as media (the motion-graphics spike).
+motion = ["dep:motion"]
+
 [dependencies]
+motion = { workspace = true, optional = true }
 engine.workspace = true
 modulate.workspace = true
 timeline.workspace = true

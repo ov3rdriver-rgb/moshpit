@@ -1,7 +1,7 @@
 # The native app (docs/NATIVE-PLAN.md). Working names only: no product name yet.
 [workspace]
 resolver = "3"
-members = ["apps/spike", "apps/cli", "apps/app", "crates/model", "crates/engine", "crates/modulate", "crates/timeline", "crates/media", "crates/gpu", "crates/audio", "crates/session", "crates/commands", "crates/control", "crates/live", "crates/vision", "crates/platform"]
+members = ["apps/spike", "apps/cli", "apps/app", "crates/model", "crates/engine", "crates/modulate", "crates/timeline", "crates/media", "crates/gpu", "crates/audio", "crates/session", "crates/commands", "crates/control", "crates/live", "crates/vision", "crates/platform", "crates/motion"]
 
 [workspace.package]
 version = "0.0.1"
@@ -38,6 +38,7 @@ engine = { path = "crates/engine" }
 modulate = { path = "crates/modulate" }
 timeline = { path = "crates/timeline" }
 media = { path = "crates/media" }
+motion = { path = "crates/motion" }
 commands = { path = "crates/commands" }
 control = { path = "crates/control" }
 live = { path = "crates/live" }

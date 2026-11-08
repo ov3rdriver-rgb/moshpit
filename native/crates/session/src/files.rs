@@ -69,6 +69,10 @@ impl Provider for Files {
             };
         }
         let path = m.path.as_deref()?;
+        #[cfg(feature = "motion")]
+        if motion::is_motion(path) {
+            return motion::frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok();
+        }
         self.lib.video_frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
     }
 }
@@ -93,6 +97,13 @@ pub fn probe(lib: &Library, path: &str) -> Result<Value, String> {
     if IMAGES.contains(&ext.as_str()) {
         let img = load_image(&abs)?;
         return Ok(json!({ "id": id, "name": name, "hash": hash, "width": img.width, "height": img.height, "origin": "file", "path": abs }));
+    }
+    // A motion-graphics project: a silent video of its main composition.
+    #[cfg(feature = "motion")]
+    if motion::is_motion(&abs) {
+        let i = motion::info(&abs)?;
+        let video = json!({ "fps": engine::params::num_value(i.fps), "duration": i.duration, "frames": i.frames, "hasAudio": false });
+        return Ok(json!({ "id": id, "name": name, "hash": hash, "width": i.width, "height": i.height, "origin": "file", "path": abs, "video": video }));
     }
     let src = lib.open(&abs)?;
     let info = src.info();

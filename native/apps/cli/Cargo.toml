@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["motion"]
+motion = ["session/motion", "dep:motion"]
+
 [dependencies]
 mimalloc = { version = "0.1", default-features = false }
 model = { workspace = true }
@@ -17,6 +21,7 @@ media = { workspace = true }
 gpu = { workspace = true }
 audio = { workspace = true }
 session = { workspace = true }
+motion = { workspace = true, optional = true }
 commands = { workspace = true }
 vision = { workspace = true }
 control = { workspace = true }

@@ -1,16 +1,30 @@
-//! List the cameras, open the first (or the one named) and save a frame: `cargo run -p media --example camera -- [name] [out.png]`.
+//! Camera check: list the cameras, open the first (or the one named), report its size and frame rate over a
+//! couple of seconds, then close it. `cargo run -p media --example camera -- [name]`. Saves nothing.
+use std::io::Write;
 fn main() {
-    let names = media::camera::list().unwrap_or_else(|e| panic!("{e}"));
-    println!("cameras: {names:?}");
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(name) = args.first().cloned().or_else(|| names.first().cloned()) else { return };
     let t = std::time::Instant::now();
+    let say = |m: &str| {
+        eprintln!("[{:>6} ms] {m}", t.elapsed().as_millis());
+        let _ = std::io::stderr().flush();
+    };
+    let names = media::camera::list().unwrap_or_else(|e| panic!("{e}"));
+    say(&format!("cameras: {names:?}"));
+    let Some(name) = std::env::args().nth(1).filter(|a| !a.is_empty()).or_else(|| names.first().cloned()) else { return };
     let (w, h) = media::camera::open(&name).unwrap_or_else(|e| panic!("{e}"));
-    println!("{name}: {w}x{h}, first frame in {:?}", t.elapsed());
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let f = media::camera::frame(&name).expect("a frame");
-    let out = args.get(1).cloned().unwrap_or("camera.png".into());
-    engine::io::save_png(&out, &f).unwrap();
-    println!("saved {out}");
+    say(&format!("{name}: {w}x{h}"));
+    let mut seen = 0;
+    let mut last = None;
+    while t.elapsed().as_secs_f64() < 4.0 {
+        if let Some(f) = media::camera::frame(&name) {
+            let sum: u64 = f.data.iter().step_by(997).map(|&b| b as u64).sum();
+            if last != Some(sum) {
+                seen += 1;
+                last = Some(sum);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    say(&format!("{seen} different frames"));
     media::camera::close(&name);
+    say("closed");
 }

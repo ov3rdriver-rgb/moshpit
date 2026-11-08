@@ -29,6 +29,8 @@ pub struct Perform {
     fullscreen: bool,
     /// The output viewport asked to close.
     closed: Arc<Mutex<bool>>,
+    /// A camera being opened (it can take seconds, or never answer): its name and the result.
+    opening: Option<std::sync::mpsc::Receiver<(String, Result<(usize, usize), String>)>>,
 }
 
 /// Open a project's cameras again by name, in the background (a camera takes a moment).
@@ -123,16 +125,19 @@ impl Perform {
     }
 
     /// Run a Live menu choice. Returns a status message.
-    pub fn apply(&mut self, d: Do, ctl: &Control, onsets: Option<Sender<live::Event>>, ctx: &egui::Context) -> Result<String, String> {
+    pub fn apply(&mut self, d: Do, onsets: Option<Sender<live::Event>>, ctx: &egui::Context) -> Result<String, String> {
         match d {
             Do::AddCamera(name) => {
-                let (w, h) = media::camera::open(&name)?;
-                let item = json!({
-                    "id": model::ids::uid("media"), "name": name, "hash": format!("live:{name}"), "width": w, "height": h, "origin": "live",
-                    "video": { "fps": 30, "duration": 86400, "frames": 30 * 86400, "hasAudio": false }, "live": { "kind": "camera", "label": name },
+                // Off the UI thread: a camera can take seconds to start, or never send a picture.
+                let (tx, rx) = std::sync::mpsc::channel();
+                let ctx = ctx.clone();
+                let n = name.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send((n.clone(), media::camera::open(&n)));
+                    ctx.request_repaint();
                 });
-                ctl.doc().run("media.add", &json!({ "item": item }))?;
-                Ok(format!("Added {name}: put it on a track from the bin."))
+                self.opening = Some(rx);
+                Ok(format!("Opening {name}…"))
             }
             Do::StartInput(name) => {
                 self.mic = None;
@@ -168,6 +173,25 @@ impl Perform {
                 Ok(String::new())
             }
         }
+    }
+
+    /// A camera that finished opening goes in the bin. Returns a status message.
+    pub fn poll(&mut self, ctl: &Control) -> Option<String> {
+        let (name, r) = self.opening.as_ref()?.try_recv().ok()?;
+        self.opening = None;
+        Some(match r {
+            Ok((w, h)) => {
+                let item = json!({
+                    "id": model::ids::uid("media"), "name": name, "hash": format!("live:{name}"), "width": w, "height": h, "origin": "live",
+                    "video": { "fps": 30, "duration": 86400, "frames": 30 * 86400, "hasAudio": false }, "live": { "kind": "camera", "label": name },
+                });
+                match ctl.doc().run("media.add", &json!({ "item": item })) {
+                    Ok(_) => format!("Added {name}: put it on a track from the bin."),
+                    Err(e) => e,
+                }
+            }
+            Err(e) => e,
+        })
     }
 
     /// Draw the output window (when open) with the monitor's texture.

@@ -11,6 +11,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 struct Cam {
     latest: Mutex<Option<Frame>>,
     stop: AtomicBool,
+    /// Shuts the camera's source down: a reader blocked waiting for a frame returns.
+    halt: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+impl Cam {
+    fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.halt.lock().unwrap().take() {
+            h();
+        }
+    }
 }
 
 fn cams() -> &'static Mutex<HashMap<String, Arc<Cam>>> {
@@ -32,7 +43,7 @@ pub fn is_open(label: &str) -> bool {
 /// Stop a camera.
 pub fn close(label: &str) {
     if let Some(c) = cams().lock().unwrap().remove(label) {
-        c.stop.store(true, Ordering::Relaxed);
+        c.stop();
     }
 }
 
@@ -42,11 +53,18 @@ pub fn open(label: &str) -> Result<(usize, usize), String> {
         return Ok((f.width, f.height));
     }
     close(label);
-    let cam = Arc::new(Cam { latest: Mutex::new(None), stop: AtomicBool::new(false) });
+    let cam = Arc::new(Cam { latest: Mutex::new(None), stop: AtomicBool::new(false), halt: Mutex::new(None) });
     let (tx, rx) = std::sync::mpsc::channel();
     let (name, c) = (label.to_string(), cam.clone());
     std::thread::Builder::new().name(format!("camera {label}")).spawn(move || if name == FAKE && fake() { run_fake(&c, tx) } else { imp::run(&name, &c, tx) }).map_err(|e| e.to_string())?;
-    let size = rx.recv_timeout(std::time::Duration::from_secs(8)).map_err(|_| format!("{label} didn't send a picture."))??;
+    let size = match rx.recv_timeout(std::time::Duration::from_secs(8)) {
+        Ok(r) => r,
+        Err(_) => {
+            // Never leave a reader stuck on a camera that sends nothing (a privacy switch, or another app has it).
+            cam.stop();
+            Err(format!("{label} didn't send a picture: is it switched off (a privacy key or shutter), or in use by another app?"))
+        }
+    }?;
     cams().lock().unwrap().insert(label.to_string(), cam);
     Ok(size)
 }
@@ -123,7 +141,14 @@ mod imp {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree};
     use windows::core::Interface;
 
+    fn trace(m: &str) {
+        if std::env::var_os("MOSHPIT_CAMERA_TRACE").is_some() {
+            eprintln!("camera: {m}");
+        }
+    }
+
     fn e<T>(r: windows::core::Result<T>, what: &str) -> Result<T, String> {
+        trace(what);
         r.map_err(|err| format!("camera {what}: {err}"))
     }
 
@@ -160,7 +185,17 @@ mod imp {
         ((v >> 32) as u32, v as u32)
     }
 
-    unsafe fn reader(label: &str) -> Result<(IMFSourceReader, usize, usize), String> {
+    struct Halt(IMFMediaSource);
+    // Media Foundation's sources are free-threaded: Shutdown may come from any thread.
+    unsafe impl Send for Halt {}
+    impl Halt {
+        fn shut(&self) {
+            trace("shutdown");
+            let _ = unsafe { self.0.Shutdown() };
+        }
+    }
+
+    unsafe fn reader(label: &str) -> Result<(IMFSourceReader, IMFMediaSource, usize, usize), String> {
         unsafe {
             let act = devices()?.into_iter().find(|(n, _)| n == label).map(|(_, a)| a).ok_or(format!("No camera called {label}."))?;
             let source: IMFMediaSource = e(act.ActivateObject(), "activate")?;
@@ -189,7 +224,7 @@ mod imp {
             e(r.SetCurrentMediaType(stream, None, &out), "RGB output")?;
             let cur = e(r.GetCurrentMediaType(stream), "current type")?;
             let (w, h) = unpack(e(cur.GetUINT64(&MF_MT_FRAME_SIZE), "size")?);
-            Ok((r, w as usize, h as usize))
+            Ok((r, source, w as usize, h as usize))
         }
     }
 
@@ -227,19 +262,31 @@ mod imp {
 
     pub fn run(label: &str, cam: &Cam, ready: Ready) {
         unsafe {
-            let (r, w, h) = match reader(label) {
+            let (r, source, w, h) = match reader(label) {
                 Ok(x) => x,
                 Err(err) => {
                     let _ = ready.send(Err(err));
                     return;
                 }
             };
+            let halt = Halt(source.clone());
+            *cam.halt.lock().unwrap() = Some(Box::new(move || halt.shut()));
+            if cam.stop.load(Ordering::Relaxed) {
+                let _ = source.Shutdown();
+                return;
+            }
             let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
             let mut ready = Some(ready);
             let mut fails = 0;
+            let mut last_err: Option<windows::core::Error> = None;
             while !cam.stop.load(Ordering::Relaxed) {
                 let (mut flags, mut sample) = (0u32, None);
-                if r.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample)).is_err() || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                let read = r.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample));
+                if let Err(err) = &read {
+                    trace(&format!("read failed: {err} ({:#x})", err.code().0));
+                    last_err = Some(err.clone());
+                }
+                if read.is_err() || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                     fails += 1;
                     if fails > 50 {
                         break;
@@ -255,8 +302,16 @@ mod imp {
                 }
             }
             if let Some(tx) = ready.take() {
-                let _ = tx.send(Err(format!("{label} stopped sending pictures.")));
+                let why = match last_err {
+                    // MF_E_HW_MFT_FAILED_START_STREAMING: another app (or a stuck process) has the camera.
+                    Some(e) if e.code().0 as u32 == 0xC00D3704 => ": another app is using it".to_string(),
+                    Some(e) => format!(" ({})", e.message()),
+                    None => String::new(),
+                };
+                let _ = tx.send(Err(format!("{label} stopped sending pictures{why}.")));
             }
+            let _ = source.Shutdown();
+            trace("reader done");
         }
     }
 }

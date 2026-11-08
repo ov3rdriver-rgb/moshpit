@@ -252,7 +252,7 @@ impl App {
                     drop(d);
                     let tx = self.inputs.as_ref().map(|i| i.sender());
                     let ctx = self.ctx.clone();
-                    self.perform.apply(x, &self.ctl, tx, &ctx).map(|m| {
+                    self.perform.apply(x, tx, &ctx).map(|m| {
                         if !m.is_empty() {
                             self.status = m;
                         }
@@ -643,6 +643,9 @@ impl eframe::App for App {
             self.monitor.show(ui, &s);
         });
 
+        if let Some(m) = self.perform.poll(&self.ctl) {
+            self.status = m;
+        }
         let bg = s.comp["background"].as_str().unwrap_or("").to_string();
         self.perform.output_window(&ctx, self.monitor.texture(), &bg);
         if let Some(d) = &mut self.export_dialog {

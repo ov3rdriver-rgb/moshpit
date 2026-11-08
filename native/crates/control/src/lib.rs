@@ -181,6 +181,7 @@ impl Doc {
             self.path = Some(path);
         }
         let path = self.path.clone().ok_or("The project has no file yet: pass path.")?;
+        embed_media(&mut self.project, &path)?;
         save_project(&self.project, &path)?;
         self.saved = self.project.clone();
         self.saves += 1;
@@ -254,6 +255,36 @@ pub fn open_project(path: &Path) -> Result<Value, String> {
     };
     let p = model::from_file(&text, &abs, &engine::Schemas).map_err(|e| e.to_string())?;
     serde_json::to_value(&p).map_err(|e| e.to_string())
+}
+
+/// Portable saves (the Electron app's saveProject): media the app made itself (freezes, resamples: anything not an
+/// imported file, a live input or a generator) live in the app's cache, so on save they're copied into
+/// `<name>.media/` beside the project and the project points at the copies. A copy already there (same name and
+/// size) isn't made again.
+pub fn embed_media(project: &mut Value, path: &Path) -> Result<(), String> {
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "project".into());
+    let media_dir = dir.join(format!("{stem}.media"));
+    let Some(media) = project.get_mut("media").and_then(Value::as_array_mut) else { return Ok(()) };
+    for m in media.iter_mut() {
+        let origin = m["origin"].as_str().unwrap_or("file");
+        if origin == "file" || origin == "live" || m.get("generator").is_some_and(|g| !g.is_null()) {
+            continue;
+        }
+        let Some(from) = m["path"].as_str().map(PathBuf::from) else { continue };
+        if from.parent().is_some_and(|p| normalize(p) == normalize(&media_dir)) || !from.is_file() {
+            continue;
+        }
+        let name = from.file_name().ok_or("a media path has no file name")?;
+        let to = media_dir.join(name);
+        let same = std::fs::metadata(&to).ok().zip(std::fs::metadata(&from).ok()).is_some_and(|(a, b)| a.len() == b.len());
+        if !same {
+            std::fs::create_dir_all(&media_dir).map_err(|e| format!("{}: {e}", media_dir.display()))?;
+            std::fs::copy(&from, &to).map_err(|e| format!("copying {} into {}: {e}", from.display(), media_dir.display()))?;
+        }
+        m["path"] = json!(to.to_string_lossy());
+    }
+    Ok(())
 }
 
 /// Write a project file: media paths relative to it where they're inside its folder.

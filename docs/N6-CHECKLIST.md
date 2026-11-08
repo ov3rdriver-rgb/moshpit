@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 113 YES, 31 PARTIAL, 80 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, and LFO animators.
+**Totals: 224 rows: 114 YES, 31 PARTIAL, 79 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -20,7 +20,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Project | Open a .mosh passed on the command line | E:main/index.ts:21 | YES | N:main.rs:914-921 |
 | Project | Opens every .mosh version (migrations) | packages/project | YES | K:model (format tests), NATIVE-PLAN N1/N4 |
 | Project | Media paths saved relative to the project | E:controller.ts:586 | YES | NATIVE-PLAN N4 ("../ included") |
-| Project | Resamples, freezes, codec moshes and pasted images copied into `<name>.media/` on save (portable projects) | E:controller.ts:560-583, main/index.ts:239 | NO | Native freezes render to `%LOCALAPPDATA%\moshpit-native\resamples` (N:main.rs:358) and stay there: a saved project that uses them is not portable |
+| Project | Resamples, freezes, codec moshes and pasted images copied into `<name>.media/` on save (portable projects) | E:controller.ts:560-583, main/index.ts:239 | YES | control::embed_media on every save (window and API): media the app made (freezes, resamples) are copied beside the project and pointed at (2026-11-09). Native has no pasted images or codec moshes to embed yet |
 | Project | Recent projects (OS recent documents / jump list) | E:main/index.ts:46, 250 | NO | |
 | Project | Autosave every 30 s + recovery offer at next launch | E:controller.ts:676-714, main/index.ts:220-237 | YES | N:autosave.rs (2026-11-09); e2e recover-native.mjs |
 | Project | Relink missing media (dialog per item) | E:controller.ts:506, components/MediaBin.tsx:86 | NO | Only cameras relink by name (N:perform.rs `relink`) |

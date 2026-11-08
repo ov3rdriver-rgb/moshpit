@@ -375,6 +375,10 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: portable saves (2026-11-09)
+
+- Saving copies media the app made itself (frozen tracks, resamples: anything not an imported file, a live input or a generator) from the app's cache into `<name>.media/` beside the project, as the Electron app does, and the project points at the copies (relative in the file). Before, a project with a frozen track opened elsewhere without its video. A copy already there isn't made again.
+
 ## Native: clip time and audio clips in the rack (2026-11-09)
 
 - A clip with a media or comp source has a **Time** section: speed (¼× to 16× on a log slider, double-click for 1×; linked sound follows, tape-style), reverse, and at the end: hold the last frame, loop or ping-pong.

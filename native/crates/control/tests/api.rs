@@ -100,3 +100,33 @@ fn media_paths_are_written_relative_to_the_project() {
         assert_eq!(control::relative(Path::new("C:/p"), Path::new("D:/a.png")), None);
     }
 }
+
+#[test]
+fn a_save_copies_made_media_beside_the_project() {
+    let base = std::env::temp_dir().join(format!("moshpit-embed-{}", std::process::id()));
+    let (cache, proj) = (base.join("cache"), base.join("songs"));
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::create_dir_all(&proj).unwrap();
+    let frozen = cache.join("freeze-Track_1-0-60.mov");
+    std::fs::write(&frozen, b"not really a movie").unwrap();
+    let video = json!({ "fps": 30, "duration": 2, "frames": 60, "hasAudio": false });
+    let made = json!({ "id": "frz", "name": "Track 1 (frozen)", "hash": "f", "width": 64, "height": 64, "origin": "freeze", "path": frozen.to_string_lossy(), "video": video });
+    let file = json!({ "id": "img", "name": "a.png", "hash": "h", "width": 400, "height": 300, "origin": "file", "path": cache.join("a.png").to_string_lossy() });
+    let mut d = Doc::new(commands::new_project(vec![file, made]), None);
+    let out = proj.join("night drive.mosh");
+    d.save(Some(out.clone())).unwrap();
+    let copy = proj.join("night drive.media").join("freeze-Track_1-0-60.mov");
+    assert_eq!(std::fs::read(&copy).unwrap(), b"not really a movie");
+    // The document and the file point at the copy (relative in the file); imported files stay where they are.
+    let m = |id: &str| d.project["media"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap().clone();
+    assert_eq!(Path::new(m("frz")["path"].as_str().unwrap()), copy);
+    assert_eq!(Path::new(m("img")["path"].as_str().unwrap()), cache.join("a.png"));
+    let text = std::fs::read_to_string(&out).unwrap();
+    assert!(text.contains("night drive.media/freeze-Track_1-0-60.mov"), "{text}");
+    // Saved again, nothing changes; reopened, the copy is what it points at.
+    d.save(None).unwrap();
+    let reopened = control::open_project(&out).unwrap();
+    let r = reopened["media"].as_array().unwrap().iter().find(|m| m["id"] == "frz").unwrap().clone();
+    assert_eq!(Path::new(r["path"].as_str().unwrap()), copy);
+    let _ = std::fs::remove_dir_all(&base);
+}

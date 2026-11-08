@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer}` shows the mixer or the lanes, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?}` adds a camera to the bin or opens / closes the output window, `app.variations {}` opens the variations grid. Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?}` adds a camera to the bin or opens / closes the output window, `app.variations {}` opens the variations grid. Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -83,6 +83,9 @@ impl Inbox {
                 "app.view" => {
                     if let Some(m) = r.params.get("mixer").and_then(Value::as_bool) {
                         actions.push(Action::Mixer(m));
+                    }
+                    if let Some(n) = r.params.get("nodes").and_then(Value::as_bool) {
+                        actions.push(Action::Nodes(n));
                     }
                     let _ = r.reply.send(Ok(Value::Null));
                 }

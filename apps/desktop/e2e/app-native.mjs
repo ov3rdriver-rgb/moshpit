@@ -161,6 +161,23 @@ try {
   await rpc('run', { name: 'trigger.add', args: { comp, trigger: { effect: fx, action: 'toggle', source: 'onset', track: 'live' } } });
   await rpc('app.control', { event: { kind: 'live onset' } });
   await until('the live onset to toggle the effect back on', (c) => c.tracks.find((t) => t.id === track)?.clips[0].chain.find((f) => f.id === fx).on === true);
+  // Nodes: the clip opens as a graph; a source (another picture) blended over its chain goes to the output.
+  await rpc('run', { name: 'clip.toGraph', args: { clip } });
+  const graph = async () => (await project()).comps[0].tracks.flatMap((t) => t.clips).find((k) => k.id === clip).graph;
+  const g0 = await graph();
+  const stack = g0.nodes.find((n) => n.kind === 'stack').id, out = g0.nodes.find((n) => n.kind === 'output').id;
+  const src = await rpc('run', { name: 'node.add', args: { graph: clip, kind: 'source', x: 240, y: 200, set: { source: { media: 'img2' } } } });
+  const blend = await rpc('run', { name: 'node.add', args: { graph: clip, kind: 'blend', x: 480, y: 120, set: { blend: 'difference' } } });
+  await rpc('run', { name: 'node.connect', args: { from: stack, to: blend, port: 0 } });
+  await rpc('run', { name: 'node.connect', args: { from: src, to: blend, port: 1 } });
+  await rpc('run', { name: 'node.connect', args: { from: blend, to: out, port: 0 } });
+  assert.equal((await graph()).edges.length, 4);
+  assert.ok((await rpc('render', { size: 160 })).width > 0);
+  await rpc('app.select', { clip });
+  await rpc('app.view', { nodes: true });
+  await new Promise((r) => setTimeout(r, 800));
+  await rpc('app.screenshot', { out: join(dir, 'nodes.png') });
+  await rpc('app.view', { nodes: false });
   // Variations: the grid of six seeds renders (shown in a screenshot).
   await rpc('app.select', { clip });
   await rpc('app.variations');
@@ -173,7 +190,7 @@ try {
   await rpc('app.live', { output: false });
   await new Promise((r) => setTimeout(r, 300));
   assert.ok((await rpc('state')).comp, 'the app still answers after the output window');
-  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png', 'variations.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
+  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png', 'variations.png', 'nodes.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');
   await new Promise((r) => setTimeout(r, 1500));
   const playing = await rpc('state');

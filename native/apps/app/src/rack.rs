@@ -311,6 +311,11 @@ fn source_name(s: &Snap, src: &Value) -> String {
 }
 
 impl View {
+    /// Whether the rack shows the comp (its tab, or nothing selected).
+    pub fn on_comp(&self, s: &Snap) -> bool {
+        self.comp_tab || (s.selected_clip().is_none() && s.selected_auto().is_none())
+    }
+
     /// Show the Comp tab (its macros, triggers and final chain).
     pub fn show_comp(&mut self) {
         self.comp_tab = true;
@@ -654,6 +659,36 @@ impl View {
         theme::heading(ui, "Effects");
         let chain = clip["chain"].as_array().cloned().unwrap_or_default();
         self.chain(ui, s, &chain, &kid, sources.len(), actions);
+    }
+
+    /// A graph node's own settings for the node editor's side panel: a stack's chain, or a mix node's base mix
+    /// (linked nodes are the clip itself and stay in the rack).
+    pub fn node_settings(&mut self, ui: &mut egui::Ui, s: &Snap, node: &Value, sources: usize, actions: &mut Vec<Action>) {
+        let nid = node["id"].as_str().unwrap_or("").to_string();
+        let linked = node["linked"] == true;
+        match node["kind"].as_str().unwrap_or("") {
+            "stack" if linked => {
+                ui.label(RichText::new("The clip's own chain: edit it on the rack's Clip tab.").small().color(T.dim));
+            }
+            "stack" => {
+                let chain = node["chain"].as_array().cloned().unwrap_or_default();
+                self.chain(ui, s, &chain, &format!("node:{nid}"), sources, actions);
+            }
+            "mix" if linked => {
+                ui.label(RichText::new("The clip's sources and base mix: edit them on the rack's Clip tab.").small().color(T.dim));
+            }
+            "mix" => {
+                let base = &node["base"];
+                for d in engine::basemix::base_params().iter() {
+                    let e = param_ui(ui, d, &base[d.key], sources);
+                    if let Some(r) = &e.resp {
+                        automate_menu(r, s, json!({ "base": nid, "param": d.key }), actions);
+                    }
+                    push(actions, e, "base.set", json!({ "clip": nid, "key": d.key }), format!("base:{nid}:{}", d.key));
+                }
+            }
+            _ => {}
+        }
     }
 
     fn chain(&mut self, ui: &mut egui::Ui, s: &Snap, chain: &[Value], target: &str, sources: usize, actions: &mut Vec<Action>) {

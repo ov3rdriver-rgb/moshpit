@@ -119,3 +119,7 @@ Record design decisions here: date, decision, and why.
 ## Native cameras through Media Foundation, not nokhwa (2026-11-08)
 
 NATIVE-PLAN listed nokhwa for webcam input. The native app already links Media Foundation for the hardware H.264 encoder, and its source reader (with video processing on) delivers any camera as RGB32 in about 200 lines (`crates/media/src/camera.rs`). So no new dependency, and nothing else to keep up to date. macOS and Linux need their own path (AVFoundation, V4L2) when those builds come; until then cameras are Windows-only, said so in the menu.
+
+## The native node editor follows Blender's interaction, not its code (2026-11-08)
+
+The owner asked for the node editor to work like Blender's. Blender is GPL; Moshpit's code is MIT and must stay free of GPL code, so the editor copies Blender's behaviour (Shift+A add menu, socket dragging, picking up a wire from an input, box select, Ctrl+right-drag knife, auto-insert on a wire, X, Home, the N panel, middle-drag pan and wheel zoom) from its documentation and use, written from scratch in egui. No Blender source is read or ported.

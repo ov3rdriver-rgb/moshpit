@@ -11,6 +11,7 @@ mod exports;
 mod host;
 mod mixer;
 mod monitor;
+mod nodes;
 mod panels;
 mod perform;
 mod rack;
@@ -61,6 +62,8 @@ pub enum Action {
     Perform(perform::Do),
     /// Open the variations grid.
     Variations,
+    /// Show the node editor (true) or the monitor.
+    Nodes(bool),
     Status(String),
 }
 
@@ -156,6 +159,8 @@ pub struct App {
     perform: perform::Perform,
     ctx: egui::Context,
     variations: Option<variations::Variations>,
+    nodes: nodes::View,
+    stage_nodes: bool,
 }
 
 fn project_of(v: &Value) -> Result<model::Project, String> {
@@ -265,6 +270,10 @@ impl App {
                 Action::Variations => {
                     drop(d);
                     self.variations = Some(variations::Variations::new(s, &self.ctl, &self.ctx));
+                    Ok(())
+                }
+                Action::Nodes(on) => {
+                    self.stage_nodes = on;
                     Ok(())
                 }
                 Action::Mixer(on) => {
@@ -503,7 +512,9 @@ impl App {
                 }
             }
         }
-        self.timeline.shortcuts(ctx, s, actions);
+        if !(self.stage_nodes && self.nodes.hovered) {
+            self.timeline.shortcuts(ctx, s, actions);
+        }
     }
 
     /// Run `p` now, or ask about unsaved changes first.
@@ -669,6 +680,25 @@ impl eframe::App for App {
             self.exports.show(ui);
         });
         egui::CentralPanel::default().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!self.stage_nodes, "Monitor").clicked() {
+                    self.stage_nodes = false;
+                }
+                if ui.selectable_label(self.stage_nodes, "Nodes").on_hover_text("The selected clip's node graph (or the final chain's, on the rack's Comp tab)").clicked() {
+                    self.stage_nodes = true;
+                }
+            });
+            if self.stage_nodes {
+                // The graph: the selected clip's, or the comp's final graph on the Comp tab.
+                let owner = if self.rack.on_comp(&s) {
+                    Some((format!("final:{}", s.comp["id"].as_str().unwrap_or("")), s.comp.get("finalGraph").filter(|g| !g.is_null()).cloned()))
+                } else {
+                    s.selected_clip().map(|(_, k)| (k["id"].as_str().unwrap_or("").to_string(), k.get("graph").filter(|g| !g.is_null()).cloned()))
+                };
+                self.nodes.show(ui, &s, owner, &mut self.rack, &mut actions);
+                return;
+            }
+            self.nodes.hovered = false;
             let size = ui.available_size();
             if !s.playing {
                 let live = perform::is_live(&s, &self.perform);
@@ -796,6 +826,8 @@ fn main() -> eframe::Result {
                 perform: perform::Perform::default(),
                 ctx: cc.egui_ctx.clone(),
                 variations: None,
+                nodes: nodes::View::default(),
+                stage_nodes: false,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

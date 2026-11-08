@@ -106,6 +106,50 @@ pub fn macros(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
     }
 }
 
+/// MIDI and OSC: inputs, the last message, learning, and every mapping with its sweep (Controls.tsx).
+pub fn controls(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+    ui.label(RichText::new(&s.live_status).small().color(T.dim)).on_hover_text("MIDI inputs found, and the OSC port (send to it on this machine, or from another one on the network)");
+    match &s.learning {
+        Some(t) => {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("Move a knob, press a key or send an OSC message to map it to {}…", target_label(s, t))).color(T.accent));
+                if ui.small_button("Cancel").clicked() {
+                    actions.push(Action::Learn(None));
+                }
+            });
+        }
+        None => {
+            let last = s.last_control.as_ref().map_or(String::new(), |l| format!(" Last message: {l}."));
+            ui.label(RichText::new(format!("Right-click any slider > Learn MIDI / OSC.{last}")).small().color(T.dim));
+        }
+    }
+    for m in s.project["controls"].as_array().cloned().unwrap_or_default() {
+        let id = m["id"].as_str().unwrap_or("").to_string();
+        ui.push_id(&id, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(commands::source_label(&m["source"])).strong()).on_hover_text("What controls it");
+                ui.label("to");
+                ui.label(target_label(s, &m["target"])).on_hover_text("What it controls");
+                if ui.small_button("x").on_hover_text("Remove this mapping").clicked() {
+                    actions.push(Action::Run("control.remove".into(), json!({ "id": id })));
+                }
+            });
+            for (k, tip) in [("min", "Where the setting sits at the bottom of the knob (0–1 of its range)"), ("max", "Where it sits at the top (below min turns the knob around)")] {
+                let old = m[k].as_f64().unwrap_or(if k == "min" { 0.0 } else { 1.0 });
+                let mut v = old;
+                let r = ui.add(egui::Slider::new(&mut v, 0.0..=1.0).step_by(0.01).text(k)).on_hover_text(tip);
+                let v = (v * 100.0).round() / 100.0;
+                if by_user(&r) && v != old {
+                    actions.push(Action::Merged("control.set".into(), json!({ "id": id, "set": { k: engine::params::num_value(v) } }), format!("ctl-range:{id}")));
+                }
+                if r.drag_stopped() || r.lost_focus() {
+                    actions.push(Action::EndMerge);
+                }
+            }
+        });
+    }
+}
+
 /// Everything a trigger can act on: (id, label) for effects and for clips.
 fn trigger_targets(s: &Snap) -> (Vec<(String, String)>, Vec<(String, String)>) {
     let label = |f: &Value| engine::effects::effect(f["type"].as_str().unwrap_or("")).map_or_else(|| f["type"].as_str().unwrap_or("?").to_string(), |d| d.label.to_string());

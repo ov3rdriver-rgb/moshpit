@@ -201,6 +201,10 @@ pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut 
             actions.push(Action::Automate(target.clone(), "curve".into()));
             ui.close();
         }
+        if ui.button("Learn MIDI / OSC").on_hover_text("Map a MIDI knob, key or OSC message to this setting: choose this, then move the knob").clicked() {
+            actions.push(Action::Learn(Some(target.clone())));
+            ui.close();
+        }
         if ui.button("Automate from audio").on_hover_text("An automation clip that follows an audio track: level, onsets or a frequency band").clicked() {
             actions.push(Action::Automate(target.clone(), "audio".into()));
             ui.close();
@@ -515,6 +519,8 @@ impl View {
         egui::CollapsingHeader::new(format!("Macros ({n})")).id_salt("macros").default_open(true).show(ui, |ui| panels::macros(ui, s, actions));
         let n = c["triggers"].as_array().map_or(0, Vec::len);
         egui::CollapsingHeader::new(format!("Triggers ({n})")).id_salt("triggers").default_open(true).show(ui, |ui| panels::triggers(ui, s, actions));
+        let n = s.project["controls"].as_array().map_or(0, Vec::len);
+        egui::CollapsingHeader::new(format!("MIDI / OSC ({n})")).id_salt("controls").default_open(true).show(ui, |ui| panels::controls(ui, s, actions));
         ui.separator();
         theme::heading(ui, "Final chain (on the whole comp)");
         let chain = c["finalChain"].as_array().cloned().unwrap_or_default();

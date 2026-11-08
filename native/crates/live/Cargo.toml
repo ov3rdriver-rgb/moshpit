@@ -1,0 +1,16 @@
+[package]
+name = "live"
+description = "Live control: MIDI and OSC input, MIDI/OSC learn, mapped settings and live triggers over the command layer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine = { workspace = true }
+commands = { workspace = true }
+control = { workspace = true }
+serde_json = { workspace = true }
+midir = "0.10"
+rosc = "0.11"

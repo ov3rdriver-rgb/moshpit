@@ -19,7 +19,8 @@ if (!existsSync(exe)) throw new Error(`${exe} is missing: run cargo build --rele
 const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-app-'));
 const controlFile = join(dir, 'control.json');
 const t0 = Date.now();
-const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile }, stdio: 'ignore' });
+const oscPort = 20000 + Math.floor(Math.random() * 20000);
+const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile, MOSHPIT_OSC_PORT: String(oscPort) }, stdio: 'ignore' });
 const sdk = createRequire(join(repo, 'packages/cli/package.json'));
 const { Client } = await import(pathToFileURL(sdk.resolve('@modelcontextprotocol/sdk/client/index.js')).href);
 const { StdioClientTransport } = await import(pathToFileURL(sdk.resolve('@modelcontextprotocol/sdk/client/stdio.js')).href);
@@ -103,6 +104,42 @@ try {
   await rpc('app.screenshot', { out: join(dir, 'mixer.png') });
   await rpc('app.view', { mixer: false });
   assert.deepEqual((await rpc('state')).comps, before, 'showing the macros, triggers and mixer changed the project');
+  // Live control: learn a CC onto the macro, turn it; learn OSC (a real UDP packet) onto the track's opacity; a MIDI
+  // note fires a live trigger.
+  // The whole project (state is a compact view without macros or controls), through a save to the temp folder.
+  const live = join(dir, 'live.mosh');
+  const project = async () => { await rpc('save', { path: live }); return JSON.parse(await readFile(live, 'utf8')); };
+  const comp0 = async () => (await project()).comps[0];
+  const until = async (what, ok) => {
+    for (let i = 0; i < 50; i++) {
+      const v = await comp0();
+      if (ok(v)) return v;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  await rpc('app.learn', { target: { macro: mac } });
+  await rpc('app.control', { event: { kind: 'cc', channel: 1, number: 74, value: 1 } });
+  await rpc('app.control', { event: { kind: 'cc', channel: 1, number: 74, value: 0.25 } });
+  await until('the CC to turn the macro', (c) => c.macros?.[0]?.value === 0.25);
+  assert.deepEqual((await project()).controls.map((m) => m.source), [{ kind: 'cc', channel: 1, number: 74 }]);
+  const osc = (address, f) => {
+    const pad = (b) => Buffer.concat([b, Buffer.alloc(4 - (b.length % 4))]);
+    const v = Buffer.alloc(4);
+    v.writeFloatBE(f);
+    return Buffer.concat([pad(Buffer.from(address)), pad(Buffer.from(',f')), v]);
+  };
+  const udp = (await import('node:dgram')).createSocket('udp4');
+  const send = (msg) => new Promise((r) => udp.send(msg, oscPort, '127.0.0.1', r));
+  await rpc('app.learn', { target: { track, prop: 'opacity' } });
+  await send(osc('/e2e/fade', 1));
+  await new Promise((r) => setTimeout(r, 400));
+  await send(osc('/e2e/fade', 0.3));
+  await until('OSC to set the opacity', (c) => c.tracks.find((t) => t.id === track)?.opacity === 0.3);
+  udp.close();
+  await rpc('run', { name: 'trigger.add', args: { comp, trigger: { effect: fx, action: 'toggle', source: 'midi note', note: 36 } } });
+  await rpc('app.control', { event: { kind: 'note', channel: 10, number: 36, value: 1 } });
+  await until('the note to toggle the effect', (c) => c.tracks.find((t) => t.id === track)?.clips[0].chain.find((f) => f.id === fx).on === false);
   if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');
   await new Promise((r) => setTimeout(r, 1500));

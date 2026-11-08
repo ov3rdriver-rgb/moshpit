@@ -51,6 +51,10 @@ pub enum Action {
     MapNewMacro(Value),
     /// Show the mixer (true) or the lanes.
     Mixer(bool),
+    /// Learn MIDI / OSC for a setting (None cancels).
+    Learn(Option<Value>),
+    /// A control message (from the API, as if from MIDI or OSC).
+    Control(live::Event),
     Status(String),
 }
 
@@ -66,6 +70,12 @@ pub struct Snap {
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// MIDI inputs and the OSC port.
+    pub live_status: String,
+    /// The setting waiting for MIDI / OSC learn.
+    pub learning: Option<Value>,
+    /// The last control message.
+    pub last_control: Option<String>,
 }
 
 impl Snap {
@@ -132,6 +142,8 @@ pub struct App {
     confirm: Option<Pending>,
     quitting: bool,
     rate: (std::time::Instant, f64, f64),
+    live: live::Live,
+    inputs: Option<live::Inputs>,
 }
 
 fn project_of(v: &Value) -> Result<model::Project, String> {
@@ -152,6 +164,9 @@ impl App {
             dirty: d.dirty(),
             can_undo: !d.history.undo.is_empty(),
             can_redo: !d.history.redo.is_empty(),
+            live_status: self.inputs.as_ref().map_or_else(|| "live input off".into(), |i| i.status()),
+            learning: self.live.learn.clone(),
+            last_control: self.live.last.clone(),
         }
     }
 
@@ -209,6 +224,21 @@ impl App {
                         self.status = "Mapped to a new macro: it's on the rack's Comp tab, under Macros.".into();
                     }
                     r.map(|_| ())
+                }
+                Action::Learn(t) => {
+                    self.status = match &t {
+                        Some(t) => format!("Learning: move a MIDI knob, press a key or send an OSC message for {} (Esc cancels).", rack::target_label(s, t)),
+                        None => "Stopped learning.".into(),
+                    };
+                    self.live.learn = t;
+                    Ok(())
+                }
+                Action::Control(e) => {
+                    let out = self.live.handle(&mut d, &e);
+                    if let Some(m) = out.status {
+                        self.status = m;
+                    }
+                    Ok(())
                 }
                 Action::Mixer(on) => {
                     self.timeline.mixer = on;
@@ -528,6 +558,18 @@ impl eframe::App for App {
             }
             ctx.request_repaint();
         }
+        // MIDI and OSC: learn, mappings and live triggers, then gates closing and knob turns settling.
+        if let Some(i) = &self.inputs {
+            while let Ok(e) = i.rx.try_recv() {
+                actions.push(Action::Control(e));
+            }
+        }
+        if self.live.tick(&mut self.ctl.doc()) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(30));
+        }
+        if self.live.learn.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            actions.push(Action::Learn(None));
+        }
         self.shortcuts(&ctx, &s, &mut actions);
         // Files dropped on the window go to the bin.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
@@ -661,6 +703,11 @@ fn main() -> eframe::Result {
                 confirm: None,
                 quitting: false,
                 rate: (std::time::Instant::now(), 0.0, 0.0),
+                live: live::Live::default(),
+                inputs: Some(live::Inputs::start({
+                    let ctx = cc.egui_ctx.clone();
+                    Arc::new(move || ctx.request_repaint())
+                })),
             }))
         }),
     )

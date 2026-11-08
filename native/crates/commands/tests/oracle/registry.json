@@ -1,0 +1,2383 @@
+[
+ {
+  "name": "media.add",
+  "description": "Add a media item (already probed by the host) to the project library.",
+  "args": {
+   "item": {
+    "type": "json",
+    "description": "The media item",
+    "shape": "MediaItem: {id,name,hash,width,height,origin,path?,video?}",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "media.remove",
+  "description": "Remove a media item from the project library. Refused while any clip uses it.",
+  "args": {
+   "media": {
+    "type": "string",
+    "description": "Media id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "media.relink",
+  "description": "Point a media item at a new file (keeps its id, so every clip using it follows).",
+  "args": {
+   "media": {
+    "type": "string",
+    "description": "Media id",
+    "optional": false
+   },
+   "item": {
+    "type": "json",
+    "description": "The replacement, freshly probed",
+    "shape": "MediaItem",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "comp.add",
+  "description": "Add an empty comp (one track, no clips). Returns its id.",
+  "args": {
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   },
+   "fps": {
+    "type": "number",
+    "description": "Frames per second",
+    "optional": true,
+    "min": 1,
+    "max": 240
+   },
+   "frames": {
+    "type": "integer",
+    "description": "Length in frames",
+    "optional": true,
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "comp.set",
+  "description": "Change comp settings. Changing the length keeps clips that ran to the end running to the new end.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   },
+   "fps": {
+    "type": "number",
+    "description": "Frames per second",
+    "optional": true,
+    "min": 1,
+    "max": 240
+   },
+   "frames": {
+    "type": "integer",
+    "description": "Length in frames",
+    "optional": true,
+    "min": 1
+   },
+   "longSide": {
+    "type": "integer",
+    "description": "Render long side in pixels",
+    "optional": true,
+    "min": 8
+   },
+   "aspect": {
+    "type": "string",
+    "description": "\"first image\" or \"W:H\"",
+    "optional": true
+   },
+   "background": {
+    "type": "enum",
+    "description": "Background",
+    "options": [
+     "transparent",
+     "white",
+     "black"
+    ],
+    "optional": true
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Project seed",
+    "optional": true,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "comp.duplicate",
+  "description": "Duplicate a comp with fresh ids. Returns the new id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "comp.remove",
+  "description": "Remove a comp that no other comp uses (the main comp cannot be removed).",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "comp.setMain",
+  "description": "Make a comp the main comp.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "track.add",
+  "description": "Add a track to a comp, on top unless an index is given (0 is the top). Returns its id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "index": {
+    "type": "integer",
+    "description": "Position, 0 = top",
+    "optional": true,
+    "min": 0
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "track.remove",
+  "description": "Remove a track and its clips (a comp keeps at least one track).",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "track.addReturn",
+  "description": "Add a return track on top of a comp: it has no clips; it shows the tracks that send to it, at their send levels, through its own insert. Returns its id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "track.send",
+  "description": "How much of a track goes to a return track in the same comp (0 to 1; 0 removes the send). A return hears every sender, above or below it, except a track above it that mixes from the tracks below, or another return above it.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "to": {
+    "type": "string",
+    "description": "Return track id",
+    "optional": false
+   },
+   "level": {
+    "type": "number",
+    "description": "Send level",
+    "optional": false,
+    "min": 0,
+    "max": 1
+   }
+  }
+ },
+ {
+  "name": "track.set",
+  "description": "Set a track's name, blend, opacity, mute, solo, lock or auto-select (ripple edits, inserts and the cut at the playhead on other tracks act on it too).",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   },
+   "blend": {
+    "type": "enum",
+    "description": "Blend mode onto the tracks below",
+    "options": [
+     "normal",
+     "screen",
+     "multiply",
+     "difference",
+     "exclusion",
+     "overlay",
+     "hard-light",
+     "lighter",
+     "hue",
+     "color-dodge"
+    ],
+    "optional": true
+   },
+   "opacity": {
+    "type": "number",
+    "description": "Opacity 0–1",
+    "optional": true,
+    "min": 0,
+    "max": 1
+   },
+   "mute": {
+    "type": "boolean",
+    "description": "Muted",
+    "optional": true
+   },
+   "solo": {
+    "type": "boolean",
+    "description": "Soloed",
+    "optional": true
+   },
+   "locked": {
+    "type": "boolean",
+    "description": "Locked against edits",
+    "optional": true
+   },
+   "autoSelect": {
+    "type": "boolean",
+    "description": "Auto-select: follows ripple edits, inserts and the playhead cut made on other tracks",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "track.move",
+  "description": "Move a track up (negative) or down (positive) in the stack.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "delta": {
+    "type": "integer",
+    "description": "Positions to move",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.add",
+  "description": "Add a mosh clip (a container: several sources, which can include {below:true}, a base mix and a chain) to a track. Length defaults to the first video or comp source, else to the end of the comp. Returns its id.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame",
+    "optional": false,
+    "min": 0
+   },
+   "length": {
+    "type": "integer",
+    "description": "Length in frames",
+    "optional": true,
+    "min": 1
+   },
+   "sources": {
+    "type": "json",
+    "description": "Sources",
+    "shape": "[{media:id, in?:seconds} | {comp:id, in?:frames}]",
+    "optional": true
+   },
+   "recipe": {
+    "type": "string",
+    "description": "Recipe to apply (default: none)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.remove",
+  "description": "Remove a clip.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.move",
+  "description": "Move a clip to a start frame, optionally onto another track of the same comp. Clips it lands on are trimmed.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "New first frame",
+    "optional": false,
+    "min": 0
+   },
+   "track": {
+    "type": "string",
+    "description": "Destination track id",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.trim",
+  "description": "Move a clip edge to a frame. Trimming the start also moves the in-points, so the content stays put.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "edge": {
+    "type": "enum",
+    "description": "Which edge",
+    "options": [
+     "start",
+     "end"
+    ]
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Frame for the edge",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "clip.slip",
+  "description": "Slide a clip's content under it by a number of frames, keeping its position and length.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "delta": {
+    "type": "integer",
+    "description": "Frames (positive shows later content)",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.split",
+  "description": "Split a clip at a comp frame into two clips. Returns the id of the second.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Comp frame to split at",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "clip.addMedia",
+  "description": "Add a media clip: one media item or comp on a track, like a clip in an editor. Overwrites what it lands on, or with insert:true pushes later clips right. Length defaults to the media's length (stills: to the comp end). Returns its id.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame",
+    "optional": false,
+    "min": 0
+   },
+   "source": {
+    "type": "json",
+    "description": "The source",
+    "shape": "{media:id, in?:seconds} | {comp:id, in?:frames}",
+    "optional": false
+   },
+   "length": {
+    "type": "integer",
+    "description": "Length in frames",
+    "optional": true,
+    "min": 1
+   },
+   "insert": {
+    "type": "boolean",
+    "description": "Insert (push later clips right) instead of overwriting",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.combine",
+  "description": "Combine clips of one comp into a single mosh clip spanning them all, on the top-most of their tracks. Their sources become its sources (in-points lined up), their chains are joined in order. Returns its id.",
+  "args": {
+   "clips": {
+    "type": "json",
+    "description": "Clip ids",
+    "shape": "string[]",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.breakApart",
+  "description": "Split a mosh clip into media clips, one per media or comp source, on the clip's track and new tracks below it. Its chain stays on the first. Returns the new clip ids.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Mosh clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.convert",
+  "description": "Turn a media clip into a mosh clip (keeping its source and chain), so it can take more sources and a base mix.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.duplicate",
+  "description": "Copy a clip (fresh ids, same look) to a start frame and track, by default right after itself. Returns the new id.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame (default: after the clip)",
+    "optional": true,
+    "min": 0
+   },
+   "track": {
+    "type": "string",
+    "description": "Track id (default: same track)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.paste",
+  "description": "Paste a copied clip (its JSON) onto a track at a frame, with fresh ids. Sources must exist in this project and not loop. Returns the new id.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame",
+    "optional": false,
+    "min": 0
+   },
+   "clip": {
+    "type": "json",
+    "description": "A clip, as copied",
+    "shape": "Clip",
+    "optional": false
+   },
+   "insert": {
+    "type": "boolean",
+    "description": "Insert instead of overwrite",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.rippleDelete",
+  "description": "Delete a clip and pull every later clip on its track left to close the gap. Auto-selected tracks lose the same frames.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "gap.close",
+  "description": "Close the empty gap on a track that contains a frame, pulling later clips left. Auto-selected tracks lose the same frames.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "frame": {
+    "type": "integer",
+    "description": "A frame inside the gap",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "source.add",
+  "description": "Add a source to a clip (a media item or another comp). Returns its index.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "source": {
+    "type": "json",
+    "description": "The source",
+    "shape": "{media:id, in?:seconds} | {comp:id, in?:frames}",
+    "optional": false
+   },
+   "index": {
+    "type": "integer",
+    "description": "Position",
+    "optional": true,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "source.remove",
+  "description": "Remove a clip source by index.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "index": {
+    "type": "integer",
+    "description": "Source index",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "source.move",
+  "description": "Move a clip source earlier (negative) or later.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "index": {
+    "type": "integer",
+    "description": "Source index",
+    "optional": false,
+    "min": 0
+   },
+   "delta": {
+    "type": "integer",
+    "description": "Positions",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "source.set",
+  "description": "Replace a clip source, or set its in-point (seconds for videos, frames for comps).",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "index": {
+    "type": "integer",
+    "description": "Source index",
+    "optional": false,
+    "min": 0
+   },
+   "source": {
+    "type": "json",
+    "description": "New source",
+    "shape": "ClipSource",
+    "optional": true
+   },
+   "in": {
+    "type": "number",
+    "description": "In-point",
+    "optional": true,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "resample.apply",
+  "description": "Put a resampled media item into a clip: add it, replace all sources, or replace source 1.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "media": {
+    "type": "string",
+    "description": "Media id",
+    "optional": false
+   },
+   "mode": {
+    "type": "enum",
+    "description": "How",
+    "options": [
+     "add",
+     "replace",
+     "first"
+    ]
+   }
+  }
+ },
+ {
+  "name": "base.set",
+  "description": "Set a base-mix parameter on a clip.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "key": {
+    "type": "enum",
+    "description": "Base-mix param",
+    "options": [
+     "mode",
+     "count",
+     "snap",
+     "zoom",
+     "rot",
+     "dir",
+     "op",
+     "alpha",
+     "a",
+     "b",
+     "thr",
+     "inv",
+     "fit",
+     "px",
+     "py",
+     "scale",
+     "turn"
+    ]
+   },
+   "value": {
+    "type": "json",
+    "description": "Value",
+    "shape": "number | string | boolean",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "media.set",
+  "description": "Edit a media item: its name, or (for a generator) its settings and size. A generator's hash follows its settings.",
+  "args": {
+   "media": {
+    "type": "string",
+    "description": "Media id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "New name",
+    "optional": true
+   },
+   "generator": {
+    "type": "json",
+    "description": "Generator settings to merge",
+    "shape": "{ type?: string; params?: Record<string, unknown> }",
+    "optional": true
+   },
+   "width": {
+    "type": "integer",
+    "description": "New width (generators)",
+    "optional": true,
+    "min": 1
+   },
+   "height": {
+    "type": "integer",
+    "description": "New height (generators)",
+    "optional": true,
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "effect.add",
+  "description": "Add an effect to a clip chain, a track insert (\"track:<trackId>\": every clip on the track passes through it) or a comp final chain (\"final:<compId>\"). Returns the instance id.",
+  "args": {
+   "target": {
+    "type": "string",
+    "description": "Clip id, track:<trackId>, or final:<compId>",
+    "optional": false
+   },
+   "type": {
+    "type": "enum",
+    "description": "Effect type",
+    "options": [
+     "cutout",
+     "quad",
+     "drag",
+     "tracker",
+     "labels",
+     "face",
+     "datamosh",
+     "jpeg",
+     "pixelsort",
+     "rgb",
+     "slices",
+     "mirror",
+     "echo",
+     "crush",
+     "noise",
+     "transform",
+     "wave",
+     "feedback",
+     "bleed",
+     "stutter",
+     "slitscan",
+     "flowsort",
+     "vectors",
+     "track",
+     "lens",
+     "splitter",
+     "smear",
+     "stretch",
+     "melt",
+     "shake",
+     "glitch",
+     "strobe",
+     "ascii",
+     "color",
+     "glow",
+     "blur",
+     "solarize",
+     "duotone",
+     "dither",
+     "edges"
+    ]
+   },
+   "index": {
+    "type": "integer",
+    "description": "Position (default: end)",
+    "optional": true,
+    "min": 0
+   },
+   "params": {
+    "type": "json",
+    "description": "Initial params",
+    "shape": "Record<string, value>",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "effect.remove",
+  "description": "Remove an effect instance.",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "effect.move",
+  "description": "Move an effect up (negative) or down its chain.",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": false
+   },
+   "delta": {
+    "type": "integer",
+    "description": "Positions",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "effect.duplicate",
+  "description": "Duplicate an effect right after itself. Returns the new id.",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "effect.set",
+  "description": "Turn an effect on or off, or set its seed mode.",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": false
+   },
+   "on": {
+    "type": "boolean",
+    "description": "Enabled",
+    "optional": true
+   },
+   "seedMode": {
+    "type": "json",
+    "description": "Seed mode",
+    "shape": "{kind:\"fixed\"} | {kind:\"everyFrame\"} | {kind:\"everyN\", n} | {kind:\"everyBeat\"} | {kind:\"everyBar\"} | {kind:\"onset\", track?} | {kind:\"everyLoop\"} (a fresh look on every pass of the clip's looping or ping-ponging source)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "param.set",
+  "description": "Set an effect parameter. Values are clamped and validated against the effect's schema.",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": false
+   },
+   "key": {
+    "type": "string",
+    "description": "Param key",
+    "optional": false
+   },
+   "value": {
+    "type": "json",
+    "description": "Value",
+    "shape": "number | string | boolean",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "param.animate",
+  "description": "Give a setting an LFO animator (sweeps it over time), change it, or remove it (lfo: null). Pass effect for an effect param, clip for a base-mix param, or media for a generator setting (comp time).",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": true
+   },
+   "clip": {
+    "type": "string",
+    "description": "Clip id (base-mix params)",
+    "optional": true
+   },
+   "media": {
+    "type": "string",
+    "description": "Generator media id",
+    "optional": true
+   },
+   "param": {
+    "type": "string",
+    "description": "Param key",
+    "optional": false
+   },
+   "lfo": {
+    "type": "json",
+    "description": "Animator, merged over the current one or the defaults",
+    "shape": "{shape?, rate?, sync?: \"clip\"|\"beat\"|\"bar\"|\"second\", min?, max?, phase?, chance?, from?, to?} | null",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "recipe.apply",
+  "description": "Replace a clip's base mix and chain with a recipe (and set the comp background).",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "recipe": {
+    "type": "enum",
+    "description": "Recipe",
+    "options": [
+     "Mosaic drip portrait",
+     "Body-part collage",
+     "Landmark mesh",
+     "Blob tracker",
+     "Colour blob tracker",
+     "Classic mosh",
+     "Moving datamosh",
+     "Kaleido tunnel",
+     "Slit-scan drift",
+     "Stutter cut",
+     "VHS melt",
+     "Motion map"
+    ]
+   }
+  }
+ },
+ {
+  "name": "preset.import",
+  "description": "Load a v1 preset JSON into a clip (base and chain) and its comp (seed, long side, aspect, background).",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "preset": {
+    "type": "json",
+    "description": "Preset",
+    "shape": "{app:\"moshpit\", v:1, ...}",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "tempo.set",
+  "description": "Set the tempo map: BPM, offset of the first downbeat in seconds, beats per bar.",
+  "args": {
+   "bpm": {
+    "type": "number",
+    "description": "Beats per minute",
+    "optional": true,
+    "min": 20,
+    "max": 400
+   },
+   "offset": {
+    "type": "number",
+    "description": "Seconds to the first downbeat",
+    "optional": true,
+    "min": 0
+   },
+   "beatsPerBar": {
+    "type": "integer",
+    "description": "Beats per bar",
+    "optional": true,
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "marker.add",
+  "description": "Add a marker at a frame, or a section (a marker with a length, shown as a band). Returns its id.",
+  "args": {
+   "frame": {
+    "type": "integer",
+    "description": "Frame",
+    "optional": false,
+    "min": 0
+   },
+   "name": {
+    "type": "string",
+    "description": "Label",
+    "optional": true
+   },
+   "length": {
+    "type": "integer",
+    "description": "Section length in frames",
+    "optional": true,
+    "min": 1
+   },
+   "color": {
+    "type": "string",
+    "description": "Section colour (a clip colour name)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "marker.remove",
+  "description": "Remove a marker.",
+  "args": {
+   "marker": {
+    "type": "string",
+    "description": "Marker id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "marker.set",
+  "description": "Move, rename, resize or recolour a marker (length 0 makes a section a plain marker).",
+  "args": {
+   "marker": {
+    "type": "string",
+    "description": "Marker id",
+    "optional": false
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Frame",
+    "optional": true,
+    "min": 0
+   },
+   "name": {
+    "type": "string",
+    "description": "Label",
+    "optional": true
+   },
+   "length": {
+    "type": "integer",
+    "description": "Section length in frames (0: none)",
+    "optional": true,
+    "min": 0
+   },
+   "color": {
+    "type": "string",
+    "description": "Colour name, or \"none\"",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "audio.addTrack",
+  "description": "Add an audio track to a comp (below the others). Returns its id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "audio.removeTrack",
+  "description": "Remove an audio track and its clips.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Audio track id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "audio.setTrack",
+  "description": "Set an audio track's name, gain (linear, 1 = unchanged), mute, solo or auto-select (ripple edits, inserts and the cut at the playhead on other tracks act on it too).",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Audio track id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   },
+   "gain": {
+    "type": "number",
+    "description": "Linear gain",
+    "optional": true,
+    "min": 0,
+    "max": 4
+   },
+   "mute": {
+    "type": "boolean",
+    "description": "Muted",
+    "optional": true
+   },
+   "solo": {
+    "type": "boolean",
+    "description": "Soloed",
+    "optional": true
+   },
+   "autoSelect": {
+    "type": "boolean",
+    "description": "Auto-select: follows ripple edits, inserts and the playhead cut made on other tracks",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "audio.addClip",
+  "description": "Place audio (an audio file, or a video's sound) on an audio track. Length defaults to the rest of the audio. Overwrites what it lands on. Returns its id.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Audio track id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First comp frame",
+    "optional": false,
+    "min": 0
+   },
+   "media": {
+    "type": "string",
+    "description": "Media id",
+    "optional": false
+   },
+   "in": {
+    "type": "number",
+    "description": "Seconds into the audio",
+    "optional": true,
+    "min": 0
+   },
+   "length": {
+    "type": "integer",
+    "description": "Length in frames",
+    "optional": true,
+    "min": 1
+   },
+   "gain": {
+    "type": "number",
+    "description": "Linear gain",
+    "optional": true,
+    "min": 0,
+    "max": 4
+   }
+  }
+ },
+ {
+  "name": "audio.moveClip",
+  "description": "Move an audio clip to a start frame, optionally onto another audio track of the same comp.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Audio clip id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "New first frame",
+    "optional": false,
+    "min": 0
+   },
+   "track": {
+    "type": "string",
+    "description": "Destination audio track id",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "audio.trimClip",
+  "description": "Move an audio clip edge to a frame (trimming the start moves its in-point, so the sound stays in place).",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Audio clip id",
+    "optional": false
+   },
+   "edge": {
+    "type": "enum",
+    "description": "Which edge",
+    "options": [
+     "start",
+     "end"
+    ]
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Frame for the edge",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "audio.splitClip",
+  "description": "Split an audio clip at a comp frame. Returns the id of the second part.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Audio clip id",
+    "optional": false
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Comp frame",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "audio.removeClip",
+  "description": "Remove an audio clip.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Audio clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "audio.setClip",
+  "description": "Set an audio clip's gain (linear), in-point (seconds; slipping the sound under the clip), fades (frames from each end; 0 removes one), speed (tape-style, the pitch follows) or reverse. Speed and reverse also set a linked picture clip's.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Audio clip id",
+    "optional": false
+   },
+   "gain": {
+    "type": "number",
+    "description": "Linear gain",
+    "optional": true,
+    "min": 0,
+    "max": 4
+   },
+   "in": {
+    "type": "number",
+    "description": "Seconds into the audio",
+    "optional": true,
+    "min": 0
+   },
+   "fadeIn": {
+    "type": "integer",
+    "description": "Fade-in length in frames",
+    "optional": true,
+    "min": 0
+   },
+   "fadeOut": {
+    "type": "integer",
+    "description": "Fade-out length in frames",
+    "optional": true,
+    "min": 0
+   },
+   "speed": {
+    "type": "number",
+    "description": "Playback speed (1 is normal)",
+    "optional": true,
+    "min": 0.05,
+    "max": 16
+   },
+   "reverse": {
+    "type": "boolean",
+    "description": "Play backwards",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.rippleTrim",
+  "description": "Trim a clip edge and ripple: later clips on the track move to close (or open) the difference, and auto-selected tracks lose or gain the same frames. Trimming the head keeps the clip's position and moves its in-points.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "edge": {
+    "type": "enum",
+    "description": "Which edge",
+    "options": [
+     "start",
+     "end"
+    ]
+   },
+   "frames": {
+    "type": "integer",
+    "description": "Frames to trim (positive shortens the clip)",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.roll",
+  "description": "Roll the edit point between a clip and the clip touching it: one gets longer, the other shorter, nothing else moves.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "edge": {
+    "type": "enum",
+    "description": "Which of its edit points",
+    "options": [
+     "start",
+     "end"
+    ]
+   },
+   "frames": {
+    "type": "integer",
+    "description": "Frames to move the edit point (positive is later)",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.slide",
+  "description": "Slide a clip between its neighbours: it moves, the clip before it gets longer or shorter to meet it, and the clip after it adjusts its head. Its own content stays the same.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "frames": {
+    "type": "integer",
+    "description": "Frames to slide (positive is later)",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clips.nudge",
+  "description": "Move clips by a number of frames (they overwrite what they land on). Clips on locked tracks are skipped.",
+  "args": {
+   "clips": {
+    "type": "json",
+    "description": "Clip ids",
+    "shape": "string[]",
+    "optional": false
+   },
+   "frames": {
+    "type": "integer",
+    "description": "Frames (negative is earlier)",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.set",
+  "description": "Enable or disable a clip (disabled clips don't render), set its label colour, or how it plays its sources: speed, reverse, and what happens past the source's end.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "disabled": {
+    "type": "boolean",
+    "description": "Disabled",
+    "optional": true
+   },
+   "color": {
+    "type": "enum",
+    "description": "Label colour (or \"none\")",
+    "options": [
+     "none",
+     "orange",
+     "apricot",
+     "yellow",
+     "lime",
+     "olive",
+     "green",
+     "teal",
+     "navy",
+     "blue",
+     "purple",
+     "violet",
+     "pink",
+     "tan",
+     "beige",
+     "brown",
+     "chocolate"
+    ],
+    "optional": true
+   },
+   "speed": {
+    "type": "number",
+    "description": "Playback speed (1 is normal)",
+    "optional": true,
+    "min": 0.05,
+    "max": 16
+   },
+   "reverse": {
+    "type": "boolean",
+    "description": "Play backwards",
+    "optional": true
+   },
+   "end": {
+    "type": "enum",
+    "description": "Past the source's end",
+    "options": [
+     "hold",
+     "loop",
+     "ping-pong"
+    ],
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.transition",
+  "description": "Set or remove the transition from a clip into the clip that starts where it ends: rendered over that clip's first frames, with this one playing on underneath. Nothing shows without a clip right after.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "type": {
+    "type": "enum",
+    "description": "Transition (or \"none\" to remove it)",
+    "options": [
+     "none",
+     "dissolve",
+     "wipe",
+     "bleed",
+     "stutter",
+     "slitscan"
+    ]
+   },
+   "length": {
+    "type": "integer",
+    "description": "Frames, from the cut (default: the current length, else half a second)",
+    "optional": true,
+    "min": 1
+   },
+   "dir": {
+    "type": "enum",
+    "description": "Wipe and slit-scan: which way the edge travels",
+    "options": [
+     "right",
+     "left",
+     "down",
+     "up"
+    ],
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "clip.replace",
+  "description": "Replace a clip's (first) source, keeping its place, length and effects (Resolve's replace edit).",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "source": {
+    "type": "json",
+    "description": "New source",
+    "shape": "{media:id, in?} | {comp:id, in?}",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.take",
+  "description": "Takes (seeds kept on a clip): pick a seed (it joins the takes), step to the next or previous take, forget one, or clear the clip back to the comp seed. Returns the seed the clip is on.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Pick this seed for the clip (added to its takes)",
+    "optional": true,
+    "min": 0
+   },
+   "step": {
+    "type": "integer",
+    "description": "Cycle the takes: 1 is the next, -1 the previous",
+    "optional": true
+   },
+   "forget": {
+    "type": "integer",
+    "description": "Drop this seed from the takes",
+    "optional": true,
+    "min": 0
+   },
+   "clear": {
+    "type": "boolean",
+    "description": "Back to the comp seed (the takes stay)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "track.freeze",
+  "description": "Freeze a track: a rendered video of it (a media item already added) plays in place of its clips over comp frames [from, to), and edits to it are refused. Without media: unfreeze (the old video leaves the project).",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   },
+   "media": {
+    "type": "string",
+    "description": "The rendered video media item",
+    "optional": true
+   },
+   "from": {
+    "type": "integer",
+    "description": "First comp frame it covers",
+    "optional": true,
+    "min": 0
+   },
+   "to": {
+    "type": "integer",
+    "description": "One past the last frame it covers",
+    "optional": true,
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "track.flatten",
+  "description": "Flatten a frozen track: its rendered video becomes the track's one clip (a media clip over the frozen span) and its old clips, transitions and insert go, since the video has them baked in. The video stays in the bin as a resample. Returns the new clip's id.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Track id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "auto.addTrack",
+  "description": "Add an automation track to a comp. Returns its id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "auto.removeTrack",
+  "description": "Remove an automation track and its clips.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Automation track id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "auto.setTrack",
+  "description": "Rename or mute an automation track.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Automation track id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   },
+   "mute": {
+    "type": "boolean",
+    "description": "Muted",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "auto.addClip",
+  "description": "Add an automation clip driving a param. kind \"curve\" plays a new pattern (from a preset, cycling every `beats` beats; default: flat at the current value); kind \"audio\" follows an audio track. Returns its id.",
+  "args": {
+   "track": {
+    "type": "string",
+    "description": "Automation track id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame",
+    "optional": false,
+    "min": 0
+   },
+   "length": {
+    "type": "integer",
+    "description": "Length in frames",
+    "optional": false,
+    "min": 1
+   },
+   "target": {
+    "type": "json",
+    "description": "What it drives",
+    "shape": "{effect:id, param} | {base:clipId, param} | {track:id, prop:\"opacity\"} | {track:id, prop:\"send\", to:returnId} | {media:generatorId, param}",
+    "optional": false
+   },
+   "kind": {
+    "type": "enum",
+    "description": "curve or audio",
+    "options": [
+     "curve",
+     "audio"
+    ]
+   },
+   "preset": {
+    "type": "enum",
+    "description": "Curve preset",
+    "options": [
+     "flat",
+     "ramp up",
+     "ramp down",
+     "sine",
+     "triangle",
+     "square",
+     "saw",
+     "random steps"
+    ],
+    "optional": true
+   },
+   "beats": {
+    "type": "number",
+    "description": "Preset cycle length in beats (default: the whole clip)",
+    "optional": true,
+    "min": 0.0625
+   },
+   "audio": {
+    "type": "json",
+    "description": "Audio drive",
+    "shape": "{track, feature?, amount?, attack?, release?, invert?}",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "auto.moveClip",
+  "description": "Move an automation clip to a start frame, optionally onto another automation track of the same comp.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame",
+    "optional": false,
+    "min": 0
+   },
+   "track": {
+    "type": "string",
+    "description": "Destination automation track",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "auto.trimClip",
+  "description": "Move an automation clip edge. Trimming the start moves where the clip reads its pattern, so the curve stays put.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   },
+   "edge": {
+    "type": "enum",
+    "description": "Which edge",
+    "options": [
+     "start",
+     "end"
+    ]
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Frame",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "auto.splitClip",
+  "description": "Split an automation clip at a frame (both halves share the pattern). Returns the second part's id.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   },
+   "frame": {
+    "type": "integer",
+    "description": "Frame",
+    "optional": false,
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "auto.removeClip",
+  "description": "Remove an automation clip.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "auto.setClip",
+  "description": "Change an automation clip: its target, looping, pattern offset, or audio drive settings (merged).",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   },
+   "target": {
+    "type": "json",
+    "description": "New target",
+    "shape": "AutoTarget",
+    "optional": true
+   },
+   "loop": {
+    "type": "boolean",
+    "description": "Repeat the pattern",
+    "optional": true
+   },
+   "offset": {
+    "type": "integer",
+    "description": "Frames into the pattern where the clip starts",
+    "optional": true,
+    "min": 0
+   },
+   "audio": {
+    "type": "json",
+    "description": "Audio drive changes",
+    "shape": "Partial<AudioDrive>",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "auto.setPoints",
+  "description": "Replace the points of an automation clip's pattern (every linked copy changes). Points are {t (frames), v (0–1), shape, tension}.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Curve automation clip id",
+    "optional": false
+   },
+   "points": {
+    "type": "json",
+    "description": "Points",
+    "shape": "CurvePoint[]",
+    "optional": false
+   },
+   "length": {
+    "type": "integer",
+    "description": "Pattern length in frames",
+    "optional": true,
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "auto.preset",
+  "description": "Replace an automation clip's curve with a preset, cycling every `beats` beats (looped), or once over the clip.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Curve automation clip id",
+    "optional": false
+   },
+   "preset": {
+    "type": "enum",
+    "description": "Preset",
+    "options": [
+     "flat",
+     "ramp up",
+     "ramp down",
+     "sine",
+     "triangle",
+     "square",
+     "saw",
+     "random steps"
+    ]
+   },
+   "beats": {
+    "type": "number",
+    "description": "Cycle length in beats",
+    "optional": true,
+    "min": 0.0625
+   },
+   "steps": {
+    "type": "integer",
+    "description": "Random steps per cycle",
+    "optional": true,
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "auto.duplicateClip",
+  "description": "Copy an automation clip (by default right after itself). Linked copies share the pattern; unlinked get their own copy. Returns the new id.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   },
+   "start": {
+    "type": "integer",
+    "description": "First frame",
+    "optional": true,
+    "min": 0
+   },
+   "linked": {
+    "type": "boolean",
+    "description": "Share the pattern (default true)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "auto.makeUnique",
+  "description": "Give a linked automation clip its own copy of the pattern, so editing it no longer changes the others.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Automation clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "macro.add",
+  "description": "Add a macro to a comp: a knob (0–1) that turns every setting mapped to it (macro.map). At most 8 per comp. Returns its id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   },
+   "value": {
+    "type": "number",
+    "description": "Starting value 0–1",
+    "optional": true,
+    "min": 0,
+    "max": 1
+   }
+  }
+ },
+ {
+  "name": "macro.remove",
+  "description": "Remove a macro: the settings it turned stay where it left them.",
+  "args": {
+   "macro": {
+    "type": "string",
+    "description": "Macro id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "macro.set",
+  "description": "Turn a macro (0–1), or rename it.",
+  "args": {
+   "macro": {
+    "type": "string",
+    "description": "Macro id",
+    "optional": false
+   },
+   "value": {
+    "type": "number",
+    "description": "Value 0–1",
+    "optional": true,
+    "min": 0,
+    "max": 1
+   },
+   "name": {
+    "type": "string",
+    "description": "Name",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "macro.map",
+  "description": "Map a setting to a macro: as the macro goes 0 → 1 the setting goes lo → hi (0–1 of its range; default the whole range). A setting maps to one macro at a time; mapping it again moves it. Macros can't map macros.",
+  "args": {
+   "macro": {
+    "type": "string",
+    "description": "Macro id",
+    "optional": false
+   },
+   "target": {
+    "type": "json",
+    "description": "The setting",
+    "shape": "{effect, param} | {base: clipId, param} | {track, prop:\"opacity\"} | {track, prop:\"send\", to} | {media: generatorId, param}",
+    "optional": false
+   },
+   "lo": {
+    "type": "number",
+    "description": "Where the setting sits at macro 0 (0–1 of its range)",
+    "optional": true,
+    "min": 0,
+    "max": 1
+   },
+   "hi": {
+    "type": "number",
+    "description": "Where it sits at macro 1",
+    "optional": true,
+    "min": 0,
+    "max": 1
+   }
+  }
+ },
+ {
+  "name": "macro.unmap",
+  "description": "Take a setting off its macro (it stays where the macro left it).",
+  "args": {
+   "macro": {
+    "type": "string",
+    "description": "Macro id",
+    "optional": false
+   },
+   "target": {
+    "type": "json",
+    "description": "The setting",
+    "shape": "AutoTarget",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.link",
+  "description": "Link a media clip and an audio clip (a picture and its sound): moving, trimming, splitting or deleting one does the other.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Media clip id",
+    "optional": false
+   },
+   "audio": {
+    "type": "string",
+    "description": "Audio clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.unlink",
+  "description": "Unlink a clip from its picture or sound, so each edits on its own.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Media or audio clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "track.group",
+  "description": "Group tracks: they move into a new comp, and a track with a clip of that comp takes their place (its chain runs on top of the group). Returns the clip id.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "tracks": {
+    "type": "json",
+    "description": "Track ids to group",
+    "shape": "string[]",
+    "optional": false
+   },
+   "name": {
+    "type": "string",
+    "description": "Group name",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "track.ungroup",
+  "description": "Ungroup a group clip: its tracks come back in its place and its comp goes (its chain is dropped). Returns the track ids.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Group clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "trigger.add",
+  "description": "Add a trigger to a comp: on onsets, beats, bars or markers, reseed/toggle/gate an effect, step a clip through recipes or its takes, or resample a clip.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   },
+   "trigger": {
+    "type": "json",
+    "description": "Trigger settings",
+    "shape": "{on?, source?: \"onset\"|\"beat\"|\"bar\"|\"marker\", track?, every?, chance?, action?: \"reseed\"|\"toggle\"|\"gate\"|\"recipe\"|\"resample\"|\"take\", effect?, clip?, recipes?: string[], hold?}",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "trigger.set",
+  "description": "Change a trigger (fields merge over the current ones).",
+  "args": {
+   "trigger": {
+    "type": "string",
+    "description": "Trigger id",
+    "optional": false
+   },
+   "set": {
+    "type": "json",
+    "description": "Fields to change",
+    "shape": "{on?, source?: \"onset\"|\"beat\"|\"bar\"|\"marker\", track?, every?, chance?, action?: \"reseed\"|\"toggle\"|\"gate\"|\"recipe\"|\"resample\"|\"take\", effect?, clip?, recipes?: string[], hold?}",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "trigger.remove",
+  "description": "Remove a trigger.",
+  "args": {
+   "trigger": {
+    "type": "string",
+    "description": "Trigger id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.toGraph",
+  "description": "Give a clip a node graph. The clip keeps its sources, base mix and chain (the rack edits them as usual); the graph starts as two linked nodes that read them, ready for extra nodes around them.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "clip.toStack",
+  "description": "Remove a clip's node graph, when it adds nothing (only its linked nodes in a line). Graphs from before linked nodes turn back into a plain clip.",
+  "args": {
+   "clip": {
+    "type": "string",
+    "description": "Clip id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "final.toGraph",
+  "description": "Give a comp's final chain a node graph: the composite → the final chain (linked, still edited in the rack) → output.",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "final.toStack",
+  "description": "Remove a comp's final graph when it adds nothing (the composite → the linked chain → output).",
+  "args": {
+   "comp": {
+    "type": "string",
+    "description": "Comp id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "node.add",
+  "description": "Add a node to a graph. Returns the node id.",
+  "args": {
+   "graph": {
+    "type": "string",
+    "description": "Clip id, or final:<compId>",
+    "optional": false
+   },
+   "kind": {
+    "type": "enum",
+    "description": "Node kind",
+    "options": [
+     "source",
+     "mix",
+     "stack",
+     "blend",
+     "key",
+     "delay"
+    ]
+   },
+   "x": {
+    "type": "number",
+    "description": "Editor x",
+    "optional": true
+   },
+   "y": {
+    "type": "number",
+    "description": "Editor y",
+    "optional": true
+   },
+   "set": {
+    "type": "json",
+    "description": "Initial settings",
+    "shape": "{source?, blend?, opacity?, key?, frames?}",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "node.remove",
+  "description": "Remove a node and its wires (not the output).",
+  "args": {
+   "node": {
+    "type": "string",
+    "description": "Node id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "node.connect",
+  "description": "Wire a node's output into another node's input port (replacing what was on that port).",
+  "args": {
+   "from": {
+    "type": "string",
+    "description": "Node id",
+    "optional": false
+   },
+   "to": {
+    "type": "string",
+    "description": "Node id",
+    "optional": false
+   },
+   "port": {
+    "type": "integer",
+    "description": "Input port",
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "node.disconnect",
+  "description": "Remove the wire into a node's input port.",
+  "args": {
+   "to": {
+    "type": "string",
+    "description": "Node id",
+    "optional": false
+   },
+   "port": {
+    "type": "integer",
+    "description": "Input port",
+    "min": 0
+   }
+  }
+ },
+ {
+  "name": "node.move",
+  "description": "Move a node in the editor.",
+  "args": {
+   "node": {
+    "type": "string",
+    "description": "Node id",
+    "optional": false
+   },
+   "x": {
+    "type": "number",
+    "description": "x",
+    "optional": false
+   },
+   "y": {
+    "type": "number",
+    "description": "y",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "node.set",
+  "description": "Change a node's settings: a source's source, a blend's mode and opacity, a key's mode, a delay's frames.",
+  "args": {
+   "node": {
+    "type": "string",
+    "description": "Node id",
+    "optional": false
+   },
+   "set": {
+    "type": "json",
+    "description": "Settings",
+    "shape": "{source?, blend?, opacity?, key?, frames?}",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "node.split",
+  "description": "Split a Stack in two at an effect: effects before `at` stay (in the clip's own chain, for the linked stack); the rest go to a new Stack wired after it, with the same source ports. Returns the new node id.",
+  "args": {
+   "node": {
+    "type": "string",
+    "description": "Stack node id",
+    "optional": false
+   },
+   "at": {
+    "type": "integer",
+    "description": "Index of the first effect of the second stack",
+    "min": 1
+   }
+  }
+ },
+ {
+  "name": "node.join",
+  "description": "Join a Stack with the Stack it feeds (only that one, on its image port) into one. The linked (clip) stack keeps the joined chain.",
+  "args": {
+   "node": {
+    "type": "string",
+    "description": "Stack node id (the first of the two)",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "control.add",
+  "description": "Map a MIDI CC or note, or an OSC address, to a setting (MIDI-learn / OSC mapping). Returns the mapping id.",
+  "args": {
+   "source": {
+    "type": "json",
+    "description": "What controls it",
+    "shape": "{kind:\"cc\"|\"note\", channel: 1-16, number: 0-127} | {kind:\"osc\", address:\"/path\"}",
+    "optional": false
+   },
+   "target": {
+    "type": "json",
+    "description": "What it controls",
+    "shape": "{effect, param} | {base: clipId, param} | {track, prop:\"opacity\"} | {track, prop:\"send\", to: returnId} | {media: generatorId, param} | {macro: id}",
+    "optional": false
+   },
+   "min": {
+    "type": "number",
+    "description": "Bottom of the sweep (0–1)",
+    "optional": true
+   },
+   "max": {
+    "type": "number",
+    "description": "Top of the sweep (0–1)",
+    "optional": true
+   }
+  }
+ },
+ {
+  "name": "control.set",
+  "description": "Change a mapping's source or sweep.",
+  "args": {
+   "id": {
+    "type": "string",
+    "description": "Mapping id",
+    "optional": false
+   },
+   "set": {
+    "type": "json",
+    "description": "Fields",
+    "shape": "{source?, min?, max?}",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "control.remove",
+  "description": "Remove a MIDI/OSC mapping.",
+  "args": {
+   "id": {
+    "type": "string",
+    "description": "Mapping id",
+    "optional": false
+   }
+  }
+ },
+ {
+  "name": "effect.reseed",
+  "description": "Give an effect a new random look (a fresh seed key), as a live trigger hit does.",
+  "args": {
+   "effect": {
+    "type": "string",
+    "description": "Effect instance id",
+    "optional": false
+   },
+   "key": {
+    "type": "string",
+    "description": "The new seed key (default: random)",
+    "optional": true
+   }
+  }
+ }
+]

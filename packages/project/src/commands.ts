@@ -81,8 +81,16 @@ export function frozenTrackOf(p: Project, name: string, a: Record<string, unknow
     (fx !== undefined && (t.chain ?? []).some((f) => f.id === fx)));
 }
 
+type Ran = { project: Project; result: unknown };
+/** A hook around every runCommand (the native port's parity oracle records commands through it). */
+export const TRACE: { on?: (p: Project, name: string, args: Record<string, unknown>, run: () => Ran) => Ran } = {};
+
 /** Run a command on a project: returns a new project (the input is untouched) and the command's result. */
-export function runCommand(p: Project, name: string, args: Record<string, unknown> = {}): { project: Project; result: unknown } {
+export function runCommand(p: Project, name: string, args: Record<string, unknown> = {}): Ran {
+  return TRACE.on ? TRACE.on(p, name, args, () => run(p, name, args)) : run(p, name, args);
+}
+
+function run(p: Project, name: string, args: Record<string, unknown>): Ran {
   const d = COMMANDS[name];
   if (!d) throw new Error(`Unknown command "${name}".`);
   validate(d, args);

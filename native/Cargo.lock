@@ -334,6 +334,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "commands"
+version = "0.0.1"
+dependencies = [
+ "engine",
+ "model",
+ "modulate",
+ "serde_json",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -6,7 +6,6 @@ use crate::params::{defaults, resolve};
 use model::{EffectInstance, Obj, SeedMode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct StillClip {
@@ -45,14 +44,7 @@ impl Default for Still {
 /// A fresh instance id ("fx_" + 12 hex digits). Ids only name instances; nothing renders from them unless
 /// they are the seed key, and then they are stored in the file.
 pub fn new_instance_id() -> String {
-    static N: AtomicU64 = AtomicU64::new(0);
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    let mut x = t ^ n.wrapping_mul(0x9e3779b97f4a7c15) ^ (std::process::id() as u64).rotate_left(32);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51afd7ed558ccd);
-    x ^= x >> 33;
-    format!("fx_{:012x}", x & 0xffff_ffff_ffff)
+    model::ids::instance_id()
 }
 
 /// A new instance with default params, keyed by its own id.

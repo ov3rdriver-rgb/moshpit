@@ -1,7 +1,7 @@
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['prototype/**', '**/node_modules/**', '**/dist/**', '**/out/**', '**/release/**', 'packages/engine/test/goldens/**', 'apps/desktop/resources/**'] },
+  { ignores: ['prototype/**', '**/node_modules/**', '**/dist/**', '**/out/**', '**/release/**', 'packages/engine/test/goldens/**', 'apps/desktop/resources/**', 'native/target/**'] },
   ...tseslint.configs.recommended,
   {
     files: ['packages/engine/src/**/*.ts'],

@@ -2,6 +2,7 @@
 //! reads. A port of packages/project/src/format.ts and the engine's model types.
 
 pub mod format;
+pub mod ids;
 pub mod jsnum;
 pub mod types;
 

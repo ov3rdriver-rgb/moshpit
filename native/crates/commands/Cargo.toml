@@ -1,0 +1,14 @@
+[package]
+name = "commands"
+description = "The command layer: every project edit as a named, validated command with undo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+model = { workspace = true }
+engine = { workspace = true }
+modulate = { workspace = true }
+serde_json = { workspace = true }

@@ -1,6 +1,6 @@
 //! The timeline: a ruler (with markers), picture tracks (top first, as they composite last) and audio tracks. Click
 //! a clip to select it, drag it to move it (to another track of the same kind too), drag an edge to trim it; click
-//! or drag the ruler (or empty space) to scrub. Wheel scrolls, Ctrl+wheel zooms. S splits at the playhead, Delete
+//! or drag the ruler (or empty space) to scrub. Wheel or middle-drag scrolls, Ctrl+wheel zooms. S splits at the playhead, Delete
 //! removes, Shift+Delete ripple-deletes, Ctrl+D duplicates; right-click a clip for the rest.
 
 use crate::theme::T;
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 const HEADER: f32 = 150.0;
 const RULER: f32 = 22.0;
-const EDGE: f32 = 6.0;
+const EDGE: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum DragKind {
@@ -136,7 +136,7 @@ impl View {
                 self.ppf = 0.0;
                 self.scroll = 0.0;
             }
-            ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom").small().color(T.dim));
+            ui.label(egui::RichText::new("wheel or middle-drag: scroll · Ctrl+wheel: zoom · drag a clip edge: trim").small().color(T.dim));
         });
 
         let avail = ui.available_rect_before_wrap();
@@ -287,34 +287,53 @@ impl View {
             painter.line_segment([pos2(px, area.top()), pos2(px, area.bottom())], Stroke::new(1.5, T.playhead));
         }
 
-        // Pointer: what's under it, and the cursor it gets.
+        // Pointer: what's under it, and the cursor it gets. A clip's edges (its real ones, not where the view cuts it)
+        // grab within EDGE px on either side, at most a third of a short clip each.
         let hit_at = |p: Pos2| hits.iter().find(|h| h.rect.contains(p) && p.x >= lane.left());
+        let edge_at = |p: Pos2| -> Option<(&Hit, DragKind)> {
+            hits.iter().find_map(|h| {
+                if p.y < h.rect.top() || p.y > h.rect.bottom() {
+                    return None;
+                }
+                let (l, r) = (x_of(h.start), x_of(h.start + h.length));
+                let zone = EDGE.min((r - l) / 3.0).max(2.0);
+                if (p.x - l).abs() <= zone && l >= lane.left() {
+                    Some((h, DragKind::TrimStart))
+                } else if (p.x - r).abs() <= zone && r <= lane.right() {
+                    Some((h, DragKind::TrimEnd))
+                } else {
+                    None
+                }
+            })
+        };
         if let Some(p) = resp.hover_pos() {
-            if let Some(h) = hit_at(p) {
-                let near_edge = (p.x - h.rect.left()).abs() < EDGE || (h.rect.right() - p.x).abs() < EDGE;
-                ui.ctx().set_cursor_icon(if near_edge { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::Grab });
+            if edge_at(p).is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            } else if hit_at(p).is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
+        }
+        // Middle-drag pans the view.
+        if resp.dragged_by(egui::PointerButton::Middle) {
+            self.scroll = (self.scroll - (resp.drag_delta().x / ppf) as f64).clamp(0.0, (frames - (lane.width() / ppf) as f64 * 0.5).max(0.0));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         let row_of = |y: f32, sound: bool| -> usize {
             let r = ((y - body.top()) / row_h).floor().max(0.0) as usize;
             if sound { r.saturating_sub(tracks.len()).min(audio.len().saturating_sub(1)) } else { r.min(tracks.len().saturating_sub(1)) }
         };
-        if resp.drag_started() {
-            if let Some(p) = resp.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.press_origin())) {
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            // Where the button went down, not where the pointer is once the drag registers (a few pixels on).
+            if let Some(p) = ui.input(|i| i.pointer.press_origin()).or_else(|| resp.interact_pointer_pos()) {
                 let f = f_of(p.x);
-                self.drag = match (p.y < body.top() || p.x < lane.left(), hit_at(p)) {
-                    (false, Some(h)) => {
-                        let kind = if (p.x - h.rect.left()).abs() < EDGE {
-                            DragKind::TrimStart
-                        } else if (h.rect.right() - p.x).abs() < EDGE {
-                            DragKind::TrimEnd
-                        } else {
-                            DragKind::Move
-                        };
+                let on_lane = p.y >= body.top() && p.x >= lane.left();
+                let grab = if on_lane { edge_at(p).or_else(|| hit_at(p).map(|h| (h, DragKind::Move))) } else { None };
+                self.drag = match grab {
+                    Some((h, kind)) => {
                         actions.push(Action::Select(Some(h.id.clone())));
                         Some(Drag { kind, clip: h.id.clone(), audio: h.audio, start: h.start, length: h.length, track: h.track, grab: f, now: f, to_track: h.track })
                     }
-                    _ => Some(Drag { kind: DragKind::Scrub, clip: String::new(), audio: false, start: 0.0, length: 0.0, track: 0, grab: f, now: f, to_track: 0 }),
+                    None => Some(Drag { kind: DragKind::Scrub, clip: String::new(), audio: false, start: 0.0, length: 0.0, track: 0, grab: f, now: f, to_track: 0 }),
                 };
             }
         }
@@ -329,7 +348,7 @@ impl View {
                 }
             }
         }
-        if resp.drag_stopped() {
+        if resp.drag_stopped_by(egui::PointerButton::Primary) {
             if let Some(d) = self.drag.take() {
                 let delta = (d.now - d.grab).round();
                 let (move_cmd, trim_cmd) = if d.audio { ("audio.moveClip", "audio.trimClip") } else { ("clip.move", "clip.trim") };

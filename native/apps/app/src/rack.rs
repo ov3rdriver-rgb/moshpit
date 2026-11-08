@@ -106,6 +106,54 @@ fn push(actions: &mut Vec<Action>, e: Edit, name: &str, mut args: Value, key: St
     }
 }
 
+/// A seed for "New": 0–999998, as the Electron app's randomSeed.
+fn random_seed() -> i64 {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    let mut x = n ^ 0x9e3779b97f4a7c15;
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    (x % 999_999) as i64
+}
+
+/// How often an effect's randomness changes (its seed mode).
+const SEED_MODES: [(&str, &str); 7] = [
+    ("fixed", "same every frame"),
+    ("everyFrame", "new every frame"),
+    ("everyN", "new every N frames"),
+    ("everyBeat", "new every beat"),
+    ("everyBar", "new every bar"),
+    ("onset", "new on each onset"),
+    ("everyLoop", "new each loop of the source"),
+];
+
+fn seed_mode(ui: &mut egui::Ui, fx: &Value, fid: &str, actions: &mut Vec<Action>) {
+    let mode = fx["seedMode"]["kind"].as_str().unwrap_or("fixed").to_string();
+    ui.horizontal(|ui| {
+        ui.label("Look");
+        let label = SEED_MODES.iter().find(|(k, _)| *k == mode).map_or(mode.as_str(), |(_, l)| l);
+        egui::ComboBox::from_id_salt(("seedmode", fid)).selected_text(label).show_ui(ui, |ui| {
+            for (k, l) in SEED_MODES {
+                if ui.selectable_label(mode == k, l).clicked() && mode != k {
+                    let m = if k == "everyN" { json!({ "kind": k, "n": 4 }) } else { json!({ "kind": k }) };
+                    actions.push(Action::Run("effect.set".into(), json!({ "effect": fid, "seedMode": m })));
+                }
+            }
+        });
+        if mode == "everyN" {
+            let old = fx["seedMode"]["n"].as_i64().unwrap_or(4);
+            let mut n = old;
+            let r = ui.add(egui::DragValue::new(&mut n).range(1..=600).suffix(" frames"));
+            if by_user(&r) && n != old {
+                actions.push(Action::Merged("effect.set".into(), json!({ "effect": fid, "seedMode": { "kind": "everyN", "n": n } }), format!("seedn:{fid}")));
+            }
+            if r.drag_stopped() || r.lost_focus() {
+                actions.push(Action::EndMerge);
+            }
+        }
+    });
+}
+
 /// A change the user made (dragging, typing, clicking), not one the widget made showing a value.
 fn by_user(r: &egui::Response) -> bool {
     r.changed() && (r.dragged() || r.drag_stopped() || r.has_focus() || r.lost_focus() || r.clicked())
@@ -189,7 +237,7 @@ impl View {
                 if ui.add(egui::DragValue::new(&mut seed).range(0..=999_999)).changed() {
                     actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "seed": seed }), "comp.seed".into()));
                 }
-                if ui.button("Dice").on_hover_text("A new seed").clicked() {
+                if ui.button("New").on_hover_text("A new seed for the whole comp (clips with their own seed keep it)").clicked() {
                     let r = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 999_999) as i64;
                     actions.push(Action::Run("comp.set".into(), json!({ "comp": cid, "seed": r })));
                 }
@@ -229,6 +277,38 @@ impl View {
                 }
             });
         });
+        // The clip's seed: the comp's, or its own (a take), which only this clip's effects follow.
+        ui.horizontal(|ui| {
+            let comp_seed = s.comp["seed"].as_i64().unwrap_or(0);
+            let own = clip.get("seed").and_then(Value::as_i64);
+            ui.label("Seed").on_hover_text("This clip's own seed (its effects' randomness); the comp seed when it has none");
+            ui.monospace(format!("{}", own.unwrap_or(comp_seed)));
+            if ui.button("New").on_hover_text("A new seed for this clip only (kept in its takes)").clicked() {
+                actions.push(Action::Run("clip.take".into(), json!({ "clip": kid, "seed": random_seed() })));
+            }
+            match own {
+                Some(_) => {
+                    if ui.button("Use comp's").on_hover_text("Back to the comp seed (the takes stay)").clicked() {
+                        actions.push(Action::Run("clip.take".into(), json!({ "clip": kid, "clear": true })));
+                    }
+                }
+                None => {
+                    ui.label(RichText::new("(comp's)").small().color(T.dim));
+                }
+            }
+        });
+        let takes = clip["takes"].as_array().map_or(0, |t| t.len());
+        if takes > 1 {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{takes} takes")).small().color(T.dim));
+                if ui.small_button("< Prev").clicked() {
+                    actions.push(Action::Run("clip.take".into(), json!({ "clip": kid, "step": -1 })));
+                }
+                if ui.small_button("Next >").clicked() {
+                    actions.push(Action::Run("clip.take".into(), json!({ "clip": kid, "step": 1 })));
+                }
+            });
+        }
 
         ui.separator();
         theme::heading(ui, "Sources");
@@ -321,12 +401,13 @@ impl View {
                         if ui.small_button("Dup").on_hover_text("Duplicate").clicked() {
                             actions.push(Action::Run("effect.duplicate".into(), json!({ "effect": fid })));
                         }
-                        if ui.small_button("Dice").on_hover_text("Reseed: a new random look").clicked() {
+                        if ui.small_button("Reseed").on_hover_text("A new random look for this effect only").clicked() {
                             actions.push(Action::Run("effect.reseed".into(), json!({ "effect": fid })));
                         }
                     });
                 })
                 .body(|ui| {
+                    seed_mode(ui, fx, &fid, actions);
                     for d in &def.params {
                         let e = param_ui(ui, d, &fx["params"][d.key], sources);
                         push(actions, e, "param.set", json!({ "effect": fid, "key": d.key }), format!("param:{fid}:{}", d.key));

@@ -287,6 +287,55 @@ pub fn by_user(r: &egui::Response) -> bool {
     r.changed() && (r.dragged() || r.drag_stopped() || r.has_focus() || r.lost_focus() || r.clicked())
 }
 
+/// A slider's change as one undo step for the whole drag.
+fn merged(actions: &mut Vec<Action>, r: &egui::Response, changed: bool, name: &str, args: Value, key: String) {
+    if changed {
+        actions.push(Action::Merged(name.into(), args, key));
+    }
+    if r.drag_stopped() || r.lost_focus() {
+        actions.push(Action::EndMerge);
+    }
+}
+
+/// Speed (a log slider, ¼× to 16×, double-click: 1×), reverse and, for picture clips, what plays past the source's
+/// end: the Electron app's Time panel and the audio clip's speed and direction.
+fn time_controls(ui: &mut egui::Ui, clip: &Value, kid: &str, cmd: &str, picture: bool, actions: &mut Vec<Action>) {
+    let speed = clip["speed"].as_f64().unwrap_or(1.0).max(0.05);
+    let mut l = speed.log2();
+    let tip = if picture {
+        "Playback speed of the sources: below 1 slows (frames repeat, no blending), above 1 skips; the clip's length stays. Linked sound follows, tape-style. Double-click: 1×"
+    } else {
+        "Playback speed, tape-style: the pitch drops as it slows and rises as it speeds up. A linked picture clip follows. Double-click: 1×"
+    };
+    let r = ui.add(egui::Slider::new(&mut l, -2.0..=4.0).step_by(0.05).show_value(false).text(format!("Speed {speed:.2}×"))).on_hover_text(tip);
+    let v = ((2f64.powf(l)) * 100.0).round() / 100.0;
+    merged(actions, &r, r.changed() && v != speed, cmd, json!({ "clip": kid, "speed": v }), format!("speed:{kid}"));
+    if r.double_clicked() {
+        actions.push(Action::Run(cmd.into(), json!({ "clip": kid, "speed": 1.0 })));
+    }
+    let mut rev = clip["reverse"] == true;
+    if ui.checkbox(&mut rev, "Reverse").on_hover_text(if picture { "Play the sources backwards" } else { "Play the sound backwards (a linked picture clip follows)" }).changed() {
+        actions.push(Action::Run(cmd.into(), json!({ "clip": kid, "reverse": rev })));
+    }
+    if picture {
+        let end = clip["end"].as_str().unwrap_or("hold").to_string();
+        let names = [("hold", "hold the last frame"), ("loop", "loop"), ("ping-pong", "ping-pong")];
+        let shown = names.iter().find(|(k, _)| *k == end).map_or("hold the last frame", |x| x.1);
+        ui.horizontal(|ui| {
+            ui.label("At the end");
+            egui::ComboBox::from_id_salt(("end", kid)).selected_text(shown).show_ui(ui, |ui| {
+                for (k, n) in names {
+                    if ui.selectable_label(k == end, n).clicked() && k != end {
+                        actions.push(Action::Run(cmd.into(), json!({ "clip": kid, "end": k })));
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Past the end of a video or comp source: hold its last frame, start over, or turn around");
+        });
+    }
+}
+
 fn hex(s: &str) -> Option<[u8; 3]> {
     let h = s.strip_prefix('#')?;
     if h.len() != 6 {
@@ -329,11 +378,11 @@ impl View {
                 self.comp_tab = false;
             }
         }
-        let (clip, auto) = (s.selected_clip(), s.selected_auto());
+        let (clip, auto, audio) = (s.selected_clip(), s.selected_auto(), s.selected_audio());
         let track = s.track_selected().then(|| s.selected_track()).flatten();
-        let has_sel = clip.is_some() || auto.is_some() || track.is_some();
+        let has_sel = clip.is_some() || auto.is_some() || track.is_some() || audio.is_some();
         ui.horizontal(|ui| {
-            let label = if auto.is_some() { "Automation" } else if track.is_some() { "Track" } else { "Clip" };
+            let label = if auto.is_some() { "Automation" } else if track.is_some() { "Track" } else if audio.is_some() { "Audio" } else { "Clip" };
             if ui.add_enabled(has_sel, egui::Button::selectable(has_sel && !self.comp_tab, label)).on_hover_text("The selected clip's sources, base mix and effects").clicked() {
                 self.comp_tab = false;
             }
@@ -347,6 +396,10 @@ impl View {
             (Some((_, clip)), _) => self.clip(ui, s, clip, actions),
             (None, Some(auto)) => self.auto(ui, s, auto, actions),
             _ if track.is_some() => self.track(ui, s, track.unwrap(), actions),
+            _ if audio.is_some() => {
+                let (t, k) = audio.unwrap();
+                self.audio_clip(ui, s, k, t, actions)
+            }
             _ => self.comp(ui, s, actions),
         });
     }
@@ -643,6 +696,16 @@ impl View {
             });
         }
 
+        // Time: how the sources play (speed, reverse, past their end), for clips with a media or comp source.
+        if sources.iter().any(|x| x.get("below").is_none()) {
+            ui.separator();
+            ui.horizontal(|ui| {
+                theme::heading(ui, "Time");
+                ui.label(egui::RichText::new("how the sources play").small().color(T.dim));
+            });
+            time_controls(ui, clip, &kid, "clip.set", true, actions);
+        }
+
         ui.separator();
         theme::heading(ui, if mosh { "Base mix" } else { "Fit" });
         let base = &clip["base"];
@@ -665,6 +728,59 @@ impl View {
             ui.separator();
             self.track(ui, s, t, actions);
         }
+    }
+
+    /// The selected audio clip (gain, fades, speed and direction; a linked picture clip shares the speed and
+    /// direction) and its track (name, volume, mute, solo, remove).
+    fn audio_clip(&mut self, ui: &mut egui::Ui, s: &Snap, clip: &Value, track: &Value, actions: &mut Vec<Action>) {
+        let kid = clip["id"].as_str().unwrap_or("").to_string();
+        let name = clip["media"].as_str().and_then(|m| s.media(m)).and_then(|m| m["name"].as_str()).unwrap_or("missing");
+        ui.horizontal(|ui| {
+            theme::heading(ui, "Audio clip");
+            let linked = if clip.get("link").is_some_and(|l| !l.is_null()) { " · linked to its picture" } else { "" };
+            ui.label(egui::RichText::new(format!("{name}{linked}")).small().color(T.dim));
+        });
+        let mut gain = clip["gain"].as_f64().unwrap_or(1.0);
+        let r = ui.add(egui::Slider::new(&mut gain, 0.0..=2.0).step_by(0.01).text("Gain")).on_hover_text("The clip's own volume (linear; the track's is below). Double-click: 1");
+        merged(actions, &r, r.changed(), "audio.setClip", json!({ "clip": kid, "gain": gain }), format!("again:{kid}"));
+        if r.double_clicked() {
+            actions.push(Action::Run("audio.setClip".into(), json!({ "clip": kid, "gain": 1.0 })));
+        }
+        let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+        let len = clip["length"].as_f64().unwrap_or(1.0);
+        for (key, label, tip) in [("fadeIn", "Fade in (frames)", "Frames of fade from the clip's start (0: none)"), ("fadeOut", "Fade out (frames)", "Frames of fade before the clip's end (0: none)")] {
+            let mut v = clip[key].as_f64().unwrap_or(0.0);
+            let r = ui.add(egui::Slider::new(&mut v, 0.0..=len.max(1.0)).step_by(1.0).text(label)).on_hover_text(format!("{tip}; {:.2} s", v / fps));
+            merged(actions, &r, r.changed(), "audio.setClip", json!({ "clip": kid, key: v.round() }), format!("{key}:{kid}"));
+        }
+        time_controls(ui, clip, &kid, "audio.setClip", false, actions);
+
+        ui.separator();
+        let tid = track["id"].as_str().unwrap_or("").to_string();
+        theme::heading(ui, "Audio track");
+        let mut tname = track["name"].as_str().unwrap_or("").to_string();
+        let r = ui.add(egui::TextEdit::singleline(&mut tname).desired_width(160.0)).on_hover_text("The track's name");
+        if r.lost_focus() && tname != track["name"].as_str().unwrap_or("") {
+            actions.push(Action::Run("audio.setTrack".into(), json!({ "track": tid, "name": tname })));
+        }
+        let mut tg = track["gain"].as_f64().unwrap_or(1.0);
+        let r = ui.add(egui::Slider::new(&mut tg, 0.0..=2.0).step_by(0.01).text("Volume")).on_hover_text("The track's volume (linear). Double-click: 1");
+        merged(actions, &r, r.changed(), "audio.setTrack", json!({ "track": tid, "gain": tg }), format!("tgain:{tid}"));
+        if r.double_clicked() {
+            actions.push(Action::Run("audio.setTrack".into(), json!({ "track": tid, "gain": 1.0 })));
+        }
+        ui.horizontal(|ui| {
+            for (key, label) in [("mute", "Mute"), ("solo", "Solo")] {
+                let mut on = track[key] == true;
+                if ui.checkbox(&mut on, label).changed() {
+                    actions.push(Action::Run("audio.setTrack".into(), json!({ "track": tid, key: on })));
+                }
+            }
+            if ui.button("Remove track").on_hover_text("Remove this audio track and its clips (Ctrl+Z brings it back)").clicked() {
+                actions.push(Action::Run("audio.removeTrack".into(), json!({ "track": tid })));
+                actions.push(Action::Select(None));
+            }
+        });
     }
 
     /// A track's insert (the chain every clip on it passes through, after its own chain and before the blend), its

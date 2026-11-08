@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 105 YES, 31 PARTIAL, 88 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region (except dragging it), export of the loop.
+**Totals: 224 rows: 111 YES, 32 PARTIAL, 81 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region (except dragging it), export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) and audio track name, volume, mute, solo and removal.
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -69,9 +69,9 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Break apart (mosh clip → media clips on stacked tracks) | E:Rack.tsx:138, ClipMenu.tsx:69 | NO | API only |
 | Rack | Base mix params / Fit panel | E:Rack.tsx:457 | YES | N:rack.rs:646-658 |
 | Rack | Fit handles on the monitor (move/scale/rotate gizmo) | E:components/Gizmo.tsx | NO | |
-| Rack | Clip Time panel: speed, reverse, at-the-end (hold/loop/ping-pong) | E:Rack.tsx:242-259 | NO | Engine renders them (K:timeline); no UI. API only |
+| Rack | Clip Time panel: speed, reverse, at-the-end (hold/loop/ping-pong) | E:Rack.tsx:242-259 | YES | N:rack.rs time_controls (2026-11-09) |
 | Rack | Transition panel: kind, direction, length | E:Rack.tsx:279-302 | PARTIAL | Kind via timeline right-click (N:timeline.rs:718-725); no direction, no length, no band drag |
-| Rack | Audio clip panel: gain, speed, reverse | E:Rack.tsx:321-341 | NO | Selecting an audio clip shows the Comp tab (N:rack.rs:332, 345-351) |
+| Rack | Audio clip panel: gain, speed, reverse | E:Rack.tsx:321-341 | YES | N:rack.rs audio_clip (2026-11-09), with fades and its track |
 | Rack | Takes: New, Audition (variations for the clip), use comp seed, prev/next | E:Rack.tsx:355-364 | YES | N:rack.rs:565-597 |
 | Rack | Takes: pick a specific take, forget a take (right-click) | E:Rack.tsx:364 | NO | Prev/Next only |
 | Rack | Recipe apply to clip | E:App.tsx:150-170 | YES | N:rack.rs:556-560 |
@@ -175,20 +175,20 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
 | Audio | Any number of audio tracks, add | E:Timeline.tsx:723 | YES | N:timeline.rs:196 |
-| Audio | Audio track delete, rename | E:AudioTracks.tsx:189, 211 | NO | |
-| Audio | Audio track volume | E:AudioTracks.tsx:205-210 | NO | |
+| Audio | Audio track delete, rename | E:AudioTracks.tsx:189, 211 | YES | Rack, with an audio clip selected (2026-11-09) |
+| Audio | Audio track volume | E:AudioTracks.tsx:205-210 | YES | Rack, with an audio clip selected (2026-11-09); not on the track header |
 | Audio | Audio track mute / solo | E:AudioTracks.tsx:203-204 | YES | N:timeline.rs:374 |
 | Audio | Audio clip move / trim / split / delete | E:AudioTracks.tsx:121-127 | YES | N:timeline.rs:37-49 |
 | Audio | Audio clip slip (Alt-drag) | E:AudioTracks.tsx:108, 134 | NO | |
-| Audio | Audio clip gain line, fade-in/out handles | E:AudioTracks.tsx:128-171 | NO | Rendered if present in the file (K:media mix), not editable |
-| Audio | Audio clip speed / reverse (tape style), follows linked picture | E:Rack.tsx:321-341 | NO | Engine mixes them; no UI |
+| Audio | Audio clip gain line, fade-in/out handles | E:AudioTracks.tsx:128-171 | PARTIAL | Gain and fades as sliders in the rack (2026-11-09); no line or handles on the clip |
+| Audio | Audio clip speed / reverse (tape style), follows linked picture | E:Rack.tsx:321-341 | YES | Rack (2026-11-09) |
 | Audio | Waveforms | E:AudioTracks.tsx:144 | NO | |
 | Audio | Playback mixed in sync, audio clock leads, stall fallback | E:player.ts | YES | N:main.rs:552-562, K:session player |
 | Audio | Crossfades under picture transitions | CHANGELOG "Sound crosses transitions" | YES | K:media mix ports the Electron mixdown (NATIVE-PLAN N2); not separately verified |
 | Audio | Offline analysis (level, 8 bands, flux, onsets, tempo, key), cached | packages/media | YES | K:audio; `cli analyze` (C:main.rs:32) |
 | Audio | Tempo: BPM, offset, beats per bar fields | E:Timeline.tsx:623-657 | YES | N:tempo.rs in the timeline toolbar (2026-11-09) |
 | Audio | Tap tempo | E:Timeline.tsx:634-644 | YES | N:tempo.rs Tap (2026-11-09) |
-| Audio | Detect BPM (+offset) from an audio clip | E:AudioTracks.tsx:269, Timeline.tsx:645 | NO | Analysis exists (K:audio); no button |
+| Audio | Detect BPM (+offset) from an audio clip | E:AudioTracks.tsx:269, Timeline.tsx:645 | YES | Detect in the timeline toolbar (2026-11-09) |
 | Audio | Right-click audio: BPM & key with confidence, set project tempo | E:components/AudioMenu.tsx:41-60 | PARTIAL | Detect in the toolbar sets BPM and offset from the selected (or first) audio clip and shows the key (2026-11-09); no right-click menu with confidences |
 
 ## 8. Automation and modulation

@@ -375,6 +375,11 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: clip time and audio clips in the rack (2026-11-09)
+
+- A clip with a media or comp source has a **Time** section: speed (¼× to 16× on a log slider, double-click for 1×; linked sound follows, tape-style), reverse, and at the end: hold the last frame, loop or ping-pong.
+- Selecting an **audio clip** shows its panel: gain, fade in and out (frames), speed and reverse (a linked picture clip follows), and its track: name, volume, mute, solo, remove.
+
 ## Native: autosave and recovery (2026-11-09)
 
 - Every 30 s unsaved work is written as a snapshot (one per project, or "untitled"; in `%LOCALAPPDATA%\moshpit-native\autosave`). Saving, from the window or the control API, removes it, and a clean quit removes this session's. When the app crashed or was killed, the next launch asks "Recover unsaved work?", newest first: Recover brings the project back unsaved at the comp and frame it was on, Discard drops it. `app.recover {recover?}` answers from scripts; `MOSHPIT_AUTOSAVE_DIR` / `MOSHPIT_AUTOSAVE_SECONDS` move it and change the interval, and a session driven by a script doesn't autosave unless the folder is given. `apps/desktop/e2e/recover-native.mjs` kills the app mid-edit and recovers.

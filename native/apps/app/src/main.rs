@@ -114,6 +114,11 @@ impl Snap {
     pub fn media(&self, id: &str) -> Option<&Value> {
         self.project["media"].as_array()?.iter().find(|m| m["id"] == id)
     }
+    /// The selected audio clip, with its track.
+    pub fn selected_audio(&self) -> Option<(&Value, &Value)> {
+        let sel = self.selected.as_deref()?;
+        self.comp["audio"].as_array()?.iter().find_map(|t| t["clips"].as_array()?.iter().find(|k| k["id"] == sel).map(|k| (t, k)))
+    }
     /// The selected automation clip.
     pub fn selected_auto(&self) -> Option<&Value> {
         let sel = self.selected.as_deref()?;

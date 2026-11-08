@@ -1,5 +1,6 @@
 //! The mixer (Mixer.tsx): every picture track of the comp as a channel strip, left to right in stack order (top track
-//! first): name, insert count, blend, sends to the return tracks, opacity fader, mute and solo. It edits the same
+//! first): name, insert count, blend, sends to the return tracks, opacity fader, mute, solo and freeze. Clicking the name or the
+//! insert selects the track, and the rack edits its insert. It edits the same
 //! track settings the timeline headers do; the faders and sends automate from their right-click menu.
 
 use crate::rack::{automate_menu, by_user};
@@ -44,7 +45,10 @@ fn strip(ui: &mut egui::Ui, s: &Snap, t: &Value, returns: &[Value], actions: &mu
         ui.set_width(STRIP);
         let name = t["name"].as_str().unwrap_or("Track");
         let title = RichText::new(name).strong();
-        ui.label(if t["mute"] == true { title.color(T.dim) } else { title }).on_hover_text(if is_return { "A return track: shows what the other tracks send to it" } else { "A picture track" });
+        let picked = s.selected.as_deref() == Some(tid.as_str());
+        if ui.selectable_label(picked, if t["mute"] == true { title.color(T.dim) } else { title }).on_hover_text(if is_return { "A return track: shows what the other tracks send to it. Click to edit its insert in the rack" } else { "Click to select the track and edit its insert in the rack" }).clicked() {
+            actions.push(Action::Select(Some(tid.clone())));
+        }
         ui.horizontal(|ui| {
             for (k, l, tip) in [("mute", "M", "Mute"), ("solo", "S", "Solo")] {
                 let on = t[k] == true;
@@ -52,12 +56,14 @@ fn strip(ui: &mut egui::Ui, s: &Snap, t: &Value, returns: &[Value], actions: &mu
                     actions.push(Action::Run("track.set".into(), set(json!({ k: !on }))));
                 }
             }
-            if t.get("frozen").is_some_and(|f| !f.is_null()) {
-                ui.label(RichText::new("frozen").small().color(T.dim)).on_hover_text("Frozen in the Electron app: plays its rendered video");
+            if !is_return {
+                freeze_button(ui, s, t, actions);
             }
         });
         let fx = t["chain"].as_array().map_or(0, Vec::len);
-        ui.label(RichText::new(if fx > 0 { format!("insert: {fx} fx") } else { "no insert".into() }).small().color(T.dim));
+        if ui.add(egui::Label::new(RichText::new(if fx > 0 { format!("insert: {fx} fx") } else { "no insert".into() }).small().color(if fx > 0 { T.accent } else { T.dim })).sense(egui::Sense::click())).on_hover_text("Track insert: effects every clip on this track passes through. Click to edit it in the rack").clicked() {
+            actions.push(Action::Select(Some(tid.clone())));
+        }
         let blend = t["blend"].as_str().unwrap_or("normal").to_string();
         egui::ComboBox::from_id_salt(("blend", &tid)).selected_text(&blend).width(STRIP - 16.0).show_ui(ui, |ui| {
             for b in BLENDS {
@@ -86,6 +92,32 @@ fn strip(ui: &mut egui::Ui, s: &Snap, t: &Value, returns: &[Value], actions: &mu
         let resp = level(ui, op, true, "track.set", move |v| json!({ "track": tid2, "opacity": v }), format!("topac:{tid}"), actions).on_hover_text("Opacity. Right-click to automate it");
         automate_menu(&resp, s, json!({ "track": tid, "prop": "opacity" }), actions);
     });
+}
+
+/// The freeze toggle (F) of a picture track: click freezes, thaws or refreezes when stale; right-click flattens.
+pub fn freeze_button(ui: &mut egui::Ui, s: &Snap, t: &Value, actions: &mut Vec<Action>) -> egui::Response {
+    let tid = t["id"].as_str().unwrap_or("").to_string();
+    let frozen = t.get("frozen").is_some_and(|f| !f.is_null());
+    let stale = frozen && commands::freeze::freeze_stale(&s.project, &tid).unwrap_or(false);
+    let text = RichText::new("F");
+    let r = ui.selectable_label(frozen, if stale { text.color(T.warn) } else { text }).on_hover_text(freeze_tip(frozen, stale));
+    if r.clicked() {
+        actions.push(Action::Freeze(tid.clone()));
+    }
+    if r.secondary_clicked() {
+        actions.push(Action::Flatten(tid));
+    }
+    r
+}
+
+pub fn freeze_tip(frozen: bool, stale: bool) -> &'static str {
+    if stale {
+        "Frozen, but stale: something it depended on changed since (the comp, a generator, automation, or the tracks it mixes from below). Click to refreeze; right-click to flatten the old video as it is"
+    } else if frozen {
+        "Frozen: a rendered video of this track plays instead of its clips. Click to unfreeze. Right-click to flatten: the video becomes the track's one clip"
+    } else {
+        "Freeze: render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live"
+    }
 }
 
 /// The mixer: strips for the comp's picture tracks, then "+ Return".

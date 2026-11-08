@@ -349,6 +349,17 @@ impl View {
             let r = row_rect(row);
             let head = Rect::from_min_size(r.min, vec2(HEADER - 4.0, r.height()));
             painter.rect_filled(head, 2.0, T.raised);
+            // A picture track's header selects the track (the rack edits its insert); F freezes it.
+            let frozen = *lane == Lane::Picture && t.get("frozen").is_some_and(|f| !f.is_null());
+            if *lane == Lane::Picture && body.contains_rect(head) {
+                let hr = ui.interact(head, egui::Id::unique(("head", row)), Sense::click());
+                if hr.clicked() {
+                    actions.push(Action::Select(Some(t["id"].as_str().unwrap_or("").to_string())));
+                }
+                if s.selected.as_deref() == t["id"].as_str() {
+                    painter.rect_stroke(head, 2.0, Stroke::new(1.5, T.accent), egui::StrokeKind::Inside);
+                }
+            }
             painter.rect_filled(Rect::from_min_max(pos2(lane_r.left(), r.top()), pos2(lane_r.right(), r.bottom())), 0.0, T.panel);
             let name_color = match lane {
                 Lane::Picture => T.text,
@@ -381,6 +392,22 @@ impl View {
                     actions.push(Action::Run(cmd.into(), json!({ "track": tid, *key: !on })));
                 }
             }
+            if *lane == Lane::Picture && t["return"] != true {
+                let fr = Rect::from_min_size(pos2(head.right() - 18.0 * (toggles.len() + 1) as f32 - 2.0, head.top() + base_h.min(r.height()) / 2.0 - 8.0), vec2(16.0, 16.0));
+                if body.contains_rect(fr) {
+                    let tid = t["id"].as_str().unwrap_or("").to_string();
+                    let stale = frozen && commands::freeze::freeze_stale(&s.project, &tid).unwrap_or(false);
+                    let b = ui.interact(fr, egui::Id::unique(("frz", row)), Sense::click()).on_hover_text(crate::mixer::freeze_tip(frozen, stale));
+                    painter.rect_filled(fr, 2.0, if stale { T.warn } else if frozen { T.accent } else { T.bg });
+                    painter.text(fr.center(), egui::Align2::CENTER_CENTER, "F", egui::FontId::proportional(10.0), if frozen { Color32::BLACK } else { T.dim });
+                    if b.clicked() {
+                        actions.push(Action::Freeze(tid.clone()));
+                    }
+                    if b.secondary_clicked() {
+                        actions.push(Action::Flatten(tid));
+                    }
+                }
+            }
             if *lane == Lane::Auto {
                 let rm = Rect::from_min_size(pos2(head.right() - 18.0 * (toggles.len() + 1) as f32 - 2.0, head.top() + base_h.min(r.height()) / 2.0 - 8.0), vec2(16.0, 16.0));
                 if body.contains_rect(rm) && ui.interact(rm, egui::Id::unique(("rmlane", row)), Sense::click()).clicked() {
@@ -402,7 +429,8 @@ impl View {
                         _ if k["kind"] == "mosh" => T.mosh,
                         _ => T.clip,
                     };
-                    let fill = if k["disabled"] == true { fill.gamma_multiply(0.35) } else { fill };
+                    // Disabled clips, and the clips of a frozen track (its video plays instead), are dimmed.
+                    let fill = if k["disabled"] == true || frozen { fill.gamma_multiply(0.35) } else { fill };
                     painter.rect_filled(cr, 3.0, if dragging { fill.gamma_multiply(0.4) } else { fill });
                     if selected {
                         painter.rect_stroke(cr, 3.0, Stroke::new(1.5, T.selected), StrokeKind::Inside);

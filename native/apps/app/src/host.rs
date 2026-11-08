@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid. Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it. Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 7] = ["app.screenshot", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations"];
+const METHODS: [&str; 8] = ["app.screenshot", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -73,6 +73,17 @@ impl Inbox {
                         actions.push(Action::Perform(crate::perform::Do::Spout(o)));
                     }
                     let _ = r.reply.send(Ok(perform.state()));
+                }
+                "app.freeze" => {
+                    match r.params["track"].as_str() {
+                        Some(t) if r.params["flatten"] == true => actions.push(Action::Flatten(t.to_string())),
+                        Some(t) => actions.push(Action::Freeze(t.to_string())),
+                        None => {
+                            let _ = r.reply.send(Err("app.freeze needs a track.".into()));
+                            continue;
+                        }
+                    }
+                    let _ = r.reply.send(Ok(Value::Null));
                 }
                 "app.variations" => {
                     actions.push(Action::Variations);

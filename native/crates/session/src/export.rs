@@ -20,6 +20,8 @@ pub struct Job {
     pub audio: bool,
     pub encoder: Encoder,
     pub effort: Effort,
+    /// Render only this track's picture (a freeze).
+    pub only_track: Option<String>,
 }
 
 /// Render and write a job. `progress(done, total)` returns false to cancel. Returns the encoder used.
@@ -48,7 +50,7 @@ pub fn run(project: &model::Project, job: &Job, lib: Arc<Library>, progress: &mu
     };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let make = || Files::new(lib.clone());
-    let r = timeline::parallel::render_frames(&tl, &comp.id, &frames, job.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink);
+    let r = timeline::parallel::render_frames_of(&tl, &comp.id, job.only_track.as_deref(), &frames, job.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink);
     if let Err(e) = r {
         drop(ex);
         if job.format != Format::PngSeq {

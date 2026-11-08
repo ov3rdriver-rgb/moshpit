@@ -313,7 +313,7 @@ fn source_name(s: &Snap, src: &Value) -> String {
 impl View {
     /// Whether the rack shows the comp (its tab, or nothing selected).
     pub fn on_comp(&self, s: &Snap) -> bool {
-        self.comp_tab || (s.selected_clip().is_none() && s.selected_auto().is_none())
+        self.comp_tab || (s.selected_clip().is_none() && s.selected_auto().is_none() && !s.track_selected())
     }
 
     /// Show the Comp tab (its macros, triggers and final chain).
@@ -330,9 +330,10 @@ impl View {
             }
         }
         let (clip, auto) = (s.selected_clip(), s.selected_auto());
-        let has_sel = clip.is_some() || auto.is_some();
+        let track = s.track_selected().then(|| s.selected_track()).flatten();
+        let has_sel = clip.is_some() || auto.is_some() || track.is_some();
         ui.horizontal(|ui| {
-            let label = if auto.is_some() { "Automation" } else { "Clip" };
+            let label = if auto.is_some() { "Automation" } else if track.is_some() { "Track" } else { "Clip" };
             if ui.add_enabled(has_sel, egui::Button::selectable(has_sel && !self.comp_tab, label)).on_hover_text("The selected clip's sources, base mix and effects").clicked() {
                 self.comp_tab = false;
             }
@@ -345,6 +346,7 @@ impl View {
             _ if self.comp_tab => self.comp(ui, s, actions),
             (Some((_, clip)), _) => self.clip(ui, s, clip, actions),
             (None, Some(auto)) => self.auto(ui, s, auto, actions),
+            _ if track.is_some() => self.track(ui, s, track.unwrap(), actions),
             _ => self.comp(ui, s, actions),
         });
     }
@@ -659,6 +661,58 @@ impl View {
         theme::heading(ui, "Effects");
         let chain = clip["chain"].as_array().cloned().unwrap_or_default();
         self.chain(ui, s, &chain, &kid, sources.len(), actions);
+        if let Some(t) = s.selected_track() {
+            ui.separator();
+            self.track(ui, s, t, actions);
+        }
+    }
+
+    /// A track's insert (the chain every clip on it passes through, after its own chain and before the blend), its
+    /// sends to the return tracks, and freeze. Shown for the selected track, and under the selected clip's chain.
+    fn track(&mut self, ui: &mut egui::Ui, s: &Snap, t: &Value, actions: &mut Vec<Action>) {
+        let tid = t["id"].as_str().unwrap_or("").to_string();
+        let ret = t["return"] == true;
+        theme::heading(ui, &format!("Track insert: {}", t["name"].as_str().unwrap_or("")));
+        ui.label(RichText::new(if ret { "on what the sends bring in, before the blend" } else { "every clip on the track, before the blend" }).small().color(T.dim));
+        let frozen = t.get("frozen").is_some_and(|f| !f.is_null());
+        if frozen {
+            let stale = commands::freeze::freeze_stale(&s.project, &tid).unwrap_or(false);
+            ui.label(RichText::new(if stale { "Frozen, but stale: what it depended on changed. Refreeze to render it again." } else { "Frozen: its rendered video plays instead of its clips. Unfreeze to edit them." }).small().color(if stale { T.warn } else { T.dim }));
+        }
+        ui.horizontal(|ui| {
+            let stale = frozen && commands::freeze::freeze_stale(&s.project, &tid).unwrap_or(false);
+            let label = if !frozen { "Freeze" } else if stale { "Refreeze" } else { "Unfreeze" };
+            let tip = if !frozen { "Render this track to a video and play that instead of its clips, to save time while you work on the others. Mute, solo, blend and opacity stay live" } else if stale { "Render it again: something it depended on changed since" } else { "Play its clips again" };
+            if !ret && ui.button(label).on_hover_text(tip).clicked() {
+                actions.push(Action::Freeze(tid.clone()));
+            }
+            if frozen && ui.button("Flatten").on_hover_text("The rendered video becomes the track's one clip; its clips, transitions and insert go (Ctrl+Z brings them back)").clicked() {
+                actions.push(Action::Flatten(tid.clone()));
+            }
+        });
+        let chain = t["chain"].as_array().cloned().unwrap_or_default();
+        self.chain(ui, s, &chain, &format!("track:{tid}"), 1, actions);
+        let returns: Vec<&Value> = s.comp["tracks"].as_array().into_iter().flatten().filter(|r| r["return"] == true && r["id"] != t["id"]).collect();
+        if !returns.is_empty() {
+            ui.separator();
+            theme::heading(ui, "Sends");
+            for r in returns {
+                let rid = r["id"].as_str().unwrap_or("");
+                let mut level = t["sends"][rid].as_f64().unwrap_or(0.0);
+                let resp = ui.add(egui::Slider::new(&mut level, 0.0..=1.0).text(r["name"].as_str().unwrap_or("return"))).on_hover_text("How much of this track's picture (after its insert) the return shows. Double-click: 0. Right-click to automate it");
+                let target = json!({ "track": tid, "prop": "send", "to": rid });
+                automate_menu(&resp, s, target, actions);
+                let key = format!("send:{tid}:{rid}");
+                if resp.double_clicked() {
+                    actions.push(Action::Run("track.send".into(), json!({ "track": tid, "to": rid, "level": 0.0 })));
+                } else if resp.changed() {
+                    actions.push(Action::Merged("track.send".into(), json!({ "track": tid, "to": rid, "level": level }), key));
+                }
+                if resp.drag_stopped() {
+                    actions.push(Action::EndMerge);
+                }
+            }
+        }
     }
 
     /// A graph node's own settings for the node editor's side panel: a stack's chain, or a mix node's base mix

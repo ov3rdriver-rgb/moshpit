@@ -40,6 +40,24 @@ pub fn render_frames<P: Provider>(
     make: &(dyn Fn() -> P + Sync),
     sink: &mut dyn FnMut(usize, Frame) -> Result<(), String>,
 ) -> Result<(), String> {
+    render_frames_of(tl, comp, None, frames, long_side, threads, cache_bytes, sampler, make, sink)
+}
+
+/// `render_frames` of one track's picture (after its insert, before its blend) when `only_track` names one: what
+/// freeze renders.
+#[allow(clippy::too_many_arguments)]
+pub fn render_frames_of<P: Provider>(
+    tl: &Timeline,
+    comp: &str,
+    only_track: Option<&str>,
+    frames: &[f64],
+    long_side: Option<f64>,
+    threads: usize,
+    cache_bytes: usize,
+    sampler: Option<&(dyn FeatureSampler + Sync)>,
+    make: &(dyn Fn() -> P + Sync),
+    sink: &mut dyn FnMut(usize, Frame) -> Result<(), String>,
+) -> Result<(), String> {
     let threads = if carries_state(tl) { 1 } else { threads.max(1) };
     // Runs keep history in one session's cache; without temporal effects frames are dealt out one by one, so the
     // threads ask the decoders for neighbouring frames (a run each would make them seek back to keyframes).
@@ -63,7 +81,7 @@ pub fn render_frames<P: Provider>(
                 let solo = if threads > 1 { rayon::ThreadPoolBuilder::new().num_threads(1).build().ok() } else { None };
                 let work = || {
                 let provider = make();
-                let mut session = Session::new(tl, &provider).with_cache(cache_bytes / threads);
+                let mut session = Session::new(tl, &provider).with_cache(cache_bytes / threads).with_only_track(only_track.map(str::to_string));
                 if let Some(s) = sampler {
                     session = session.with_sampler(s);
                 }

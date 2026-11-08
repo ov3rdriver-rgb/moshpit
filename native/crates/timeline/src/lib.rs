@@ -218,6 +218,8 @@ pub struct Session<'a> {
     /// Effects with kernels, track blends and dissolves run here when set.
     pub gpu: Option<&'a dyn Gpu>,
     pub cache: Option<StageCache>,
+    /// Render only this track's picture (freeze), not the comp.
+    pub only_track: Option<String>,
     images: RefCell<HashMap<String, Option<Rc<Frame>>>>,
     /// Stills fitted to a frame size, by their key, the size and the fit.
     fits: RefCell<HashMap<String, Source>>,
@@ -233,7 +235,7 @@ enum Fetched {
 
 impl<'a> Session<'a> {
     pub fn new(tl: &'a Timeline, provider: &'a dyn Provider) -> Session<'a> {
-        Session { tl, provider, sampler: None, gpu: None, cache: None, images: RefCell::new(HashMap::new()), fits: RefCell::new(HashMap::new()) }
+        Session { tl, provider, sampler: None, gpu: None, cache: None, only_track: None, images: RefCell::new(HashMap::new()), fits: RefCell::new(HashMap::new()) }
     }
     /// Keep a stage cache of up to `max_bytes` across renders (frames played in order continue from it).
     pub fn with_cache(mut self, max_bytes: usize) -> Self {
@@ -248,10 +250,15 @@ impl<'a> Session<'a> {
         self.sampler = Some(s);
         self
     }
+    /// Renders return one track's picture (after its insert, before its blend), as freeze renders it.
+    pub fn with_only_track(mut self, track: Option<String>) -> Self {
+        self.only_track = track;
+        self
+    }
 
     /// A comp at a frame, at a long side (default: the comp's).
     pub fn render(&self, comp_id: &str, frame: f64, long_side: Option<f64>) -> Result<Frame, String> {
-        self.render_comp(comp_id, frame, long_side, 0, RenderOpts::default())
+        self.render_comp(comp_id, frame, long_side, 0, RenderOpts { only_track: self.only_track.clone(), ..RenderOpts::default() })
     }
 
     /// A comp's output size at a long side. "first image" takes the first source of the earliest clip.

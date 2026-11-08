@@ -64,6 +64,10 @@ pub enum Action {
     Variations,
     /// Show the node editor (true) or the monitor.
     Nodes(bool),
+    /// Freeze a picture track (render it to a video and play that), thaw it, or refreeze it when stale.
+    Freeze(String),
+    /// Flatten a frozen track: its video becomes its one clip.
+    Flatten(String),
     Status(String),
 }
 
@@ -95,6 +99,16 @@ impl Snap {
     pub fn selected_auto(&self) -> Option<&Value> {
         let sel = self.selected.as_deref()?;
         self.comp["automation"].as_array()?.iter().find_map(|t| t["clips"].as_array()?.iter().find(|k| k["id"] == sel))
+    }
+    /// The selected track (picture): the one selected, or the selected clip's.
+    pub fn selected_track(&self) -> Option<&Value> {
+        let sel = self.selected.as_deref()?;
+        let tracks = self.comp["tracks"].as_array()?;
+        tracks.iter().find(|t| t["id"] == sel).or_else(|| self.selected_clip().map(|(ti, _)| &tracks[ti]))
+    }
+    /// Whether the selection is a track itself (not a clip on it).
+    pub fn track_selected(&self) -> bool {
+        self.selected.as_deref().is_some_and(|sel| self.comp["tracks"].as_array().is_some_and(|ts| ts.iter().any(|t| t["id"] == sel)))
     }
     /// The selected clip (picture), with its track index.
     pub fn selected_clip(&self) -> Option<(usize, &Value)> {
@@ -161,6 +175,19 @@ pub struct App {
     variations: Option<variations::Variations>,
     nodes: nodes::View,
     stage_nodes: bool,
+    /// Freezes rendering in the export queue.
+    freezing: Vec<Freezing>,
+}
+
+/// A freeze on its way: the track, its render and the span it covers.
+struct Freezing {
+    comp: String,
+    track: String,
+    name: String,
+    out: String,
+    from: f64,
+    to: f64,
+    again: bool,
 }
 
 fn project_of(v: &Value) -> Result<model::Project, String> {
@@ -280,6 +307,17 @@ impl App {
                     self.timeline.mixer = on;
                     Ok(())
                 }
+                Action::Freeze(track) => {
+                    drop(d);
+                    self.freeze(&track, s)
+                }
+                Action::Flatten(track) => {
+                    let name = s.comp["tracks"].as_array().and_then(|ts| ts.iter().find(|t| t["id"] == track.as_str())).and_then(|t| t["name"].as_str()).unwrap_or("").to_string();
+                    d.run("track.flatten", &json!({ "track": track })).map(|clip| {
+                        d.selected = clip.as_str().map(str::to_string);
+                        self.status = format!("Flattened {name}: the rendered video is now its clip (Ctrl+Z brings the old clips back).");
+                    })
+                }
                 Action::Status(m) => {
                     self.status = m;
                     Ok(())
@@ -288,6 +326,95 @@ impl App {
             if let Err(e) = r {
                 self.status = e;
             }
+        }
+    }
+
+    /// Freeze (as the Electron app's freezeTrack): a frozen, matching track thaws; otherwise the track's clips
+    /// render alone over their span to ProRes 4444 in the export queue, and `poll_freezes` swaps the video in. A
+    /// stale freeze renders the clips again, not the old video.
+    fn freeze(&mut self, track: &str, s: &Snap) -> Result<(), String> {
+        let t = s.comp["tracks"].as_array().and_then(|ts| ts.iter().find(|t| t["id"] == track)).ok_or("That track is gone.")?.clone();
+        let name = t["name"].as_str().unwrap_or("track").to_string();
+        let frozen = t.get("frozen").is_some_and(|f| !f.is_null());
+        let stale = frozen && commands::freeze::freeze_stale(&s.project, track).unwrap_or(true);
+        if frozen && !stale {
+            self.ctl.doc().run("track.freeze", &json!({ "track": track }))?;
+            self.status = format!("Unfroze {name}: its clips play again.");
+            return Ok(());
+        }
+        if self.freezing.iter().any(|f| f.track == track) {
+            return Err(format!("{name} is already freezing."));
+        }
+        let clips: Vec<&Value> = t["clips"].as_array().into_iter().flatten().filter(|k| k["disabled"] != true).collect();
+        if clips.is_empty() {
+            return Err(format!("{name} has no clips to freeze."));
+        }
+        let frames = s.comp["frames"].as_f64().unwrap_or(1.0);
+        let from = clips.iter().map(|k| k["start"].as_f64().unwrap_or(0.0)).fold(f64::MAX, f64::min).max(0.0);
+        let to = clips.iter().map(|k| k["start"].as_f64().unwrap_or(0.0) + k["length"].as_f64().unwrap_or(0.0)).fold(0.0, f64::max).min(frames);
+        if to <= from {
+            return Err(format!("{name} has nothing inside the comp to freeze."));
+        }
+        let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("moshpit-native").join("resamples");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect();
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let out = dir.join(format!("freeze-{safe}-{from}-{to}-{stamp:x}.mov")).to_string_lossy().into_owned();
+        // A refreeze renders the clips: the job sees the track thawed.
+        let mut project = s.project.clone();
+        for c in project["comps"].as_array_mut().into_iter().flatten().filter(|c| c["id"] == s.comp["id"]) {
+            for tr in c["tracks"].as_array_mut().into_iter().flatten().filter(|tr| tr["id"] == track) {
+                if let Some(o) = tr.as_object_mut() {
+                    o.remove("frozen");
+                }
+            }
+        }
+        let comp = s.comp["id"].as_str().unwrap_or("").to_string();
+        let job = session::export::Job {
+            out: out.clone(),
+            format: media::export::Format::ProRes4444,
+            comp: comp.clone(),
+            from,
+            to,
+            size: s.comp["longSide"].as_f64(),
+            audio: false,
+            encoder: media::export::Encoder::Auto,
+            effort: media::export::Effort::Fast,
+            only_track: Some(track.to_string()),
+        };
+        self.exports.add(job, project_of(&project)?, self.lib.clone(), &self.ctx);
+        self.status = format!("{} {name}: {} frames…", if stale { "Refreezing" } else { "Freezing" }, to - from);
+        self.freezing.push(Freezing { comp, track: track.to_string(), name, out, from, to, again: stale });
+        Ok(())
+    }
+
+    /// Freezes whose render finished: the video goes in the bin and the track plays it (one undo step).
+    fn poll_freezes(&mut self) {
+        let mut i = 0;
+        while i < self.freezing.len() {
+            let Some(r) = self.exports.outcome(&self.freezing[i].out) else {
+                i += 1;
+                continue;
+            };
+            let f = self.freezing.remove(i);
+            let done = r.and_then(|_| {
+                let mut item = session::files::probe(&self.lib, &f.out)?;
+                item["name"] = json!(format!("{} (frozen)", f.name));
+                item["origin"] = json!("freeze");
+                let key = format!("freeze:{}", f.out);
+                let mut d = self.ctl.doc();
+                if d.comp()["id"] != f.comp.as_str() {
+                    return Err(format!("{} froze in another comp: open it to see it.", f.name));
+                }
+                let media = d.run_merged("media.add", &json!({ "item": item }), &key)?;
+                let r = d.run_merged("track.freeze", &json!({ "track": f.track, "media": media, "from": f.from, "to": f.to }), &key);
+                d.end_merge();
+                r.map(|_| ())
+            });
+            self.status = match done {
+                Ok(()) => format!("{} {}: its video plays instead of its clips (F on the header thaws it; right-click flattens).", if f.again { "Refroze" } else { "Froze" }, f.name),
+                Err(e) => format!("Freezing {} failed: {e}", f.name),
+            };
         }
     }
 
@@ -712,6 +839,7 @@ impl eframe::App for App {
                 self.variations = Some(v);
             }
         }
+        self.poll_freezes();
         if let Some(m) = self.perform.poll(&self.ctl) {
             self.status = m;
         }
@@ -839,6 +967,7 @@ fn main() -> eframe::Result {
                 variations: None,
                 nodes: nodes::View::default(),
                 stage_nodes: false,
+            freezing: vec![],
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

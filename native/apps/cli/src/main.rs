@@ -195,7 +195,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     }
     if gpu_ref.is_none() {
         // The app's export path (session::export): every core, in order, with progress.
-        let job = session::export::Job { out: a.out.clone(), format, comp: comp.id.clone(), from, to, size: a.size, audio: a.audio, encoder: a.encoder, effort: a.effort };
+        let job = session::export::Job { out: a.out.clone(), format, comp: comp.id.clone(), from, to, size: a.size, audio: a.audio, encoder: a.encoder, effort: a.effort, only_track: None };
         let n = (to - from) as usize;
         let encoder = session::export::run(&project, &job, lib.clone(), &mut |done, total| {
             if done % 25 == 0 || done == total {

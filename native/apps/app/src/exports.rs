@@ -72,6 +72,17 @@ impl Queue {
         self.jobs.push(Entry { job, state, cancel });
     }
 
+    /// How the job writing `out` ended: None while queued or running (or unknown), else Ok or the error.
+    pub fn outcome(&self, out: &str) -> Option<Result<(), String>> {
+        let e = self.jobs.iter().rev().find(|e| e.job.out == out)?;
+        match &e.state.lock().unwrap().status {
+            Status::Done(..) => Some(Ok(())),
+            Status::Failed(m) => Some(Err(m.clone())),
+            Status::Queued if e.cancel.load(Ordering::Relaxed) => Some(Err("Cancelled.".into())),
+            _ => None,
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.jobs.iter().any(|e| matches!(e.state.lock().unwrap().status, Status::Queued | Status::Running))
     }
@@ -272,6 +283,7 @@ impl Dialog {
                         audio: self.audio,
                         encoder: self.encoder,
                         effort: Effort::Fast,
+                        only_track: None,
                     });
                 }
                 if ui.button("Cancel").clicked() {

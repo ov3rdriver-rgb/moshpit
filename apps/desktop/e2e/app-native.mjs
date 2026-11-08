@@ -207,7 +207,53 @@ try {
     assert.ok(!after.spout && !after.senders.includes(live.spout.name), 'stopping takes the sender out of the list');
   }
   assert.ok((await rpc('state')).comp, 'the app still answers after the output window');
-  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png', 'variations.png', 'nodes.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
+  // Track insert and freeze: selecting the track shows its insert in the rack; an effect goes on it; F renders the
+  // track (export queue) and its video plays instead, the same picture; edits on it are refused; F again thaws;
+  // flatten makes the video its one clip; undo brings everything back.
+  {
+    const { PNG } = createRequire(join(repo, 'node_modules/.pnpm/pngjs@7.0.0/node_modules/pngjs/package.json'))('pngjs');
+    const pixels = async (name) => { const out = join(dir, name); await rpc('render', { frame: 30, out }); return PNG.sync.read(await readFile(out)); };
+    // Solo it: the fake camera on a track above changes with every render.
+    await rpc('run', { name: 'track.set', args: { track, solo: true } });
+    await rpc('app.select', { clip: track });
+    await rpc('run', { name: 'effect.add', args: { target: `track:${track}`, type: 'solarize' } });
+    await new Promise((r) => setTimeout(r, 800));
+    await rpc('app.screenshot', { out: join(dir, 'track.png') });
+    const live0 = await pixels('live0.png');
+    const frozenWait = async (ok, what) => {
+      for (let i = 0; i < 300; i++) {
+        const c = await comp0();
+        if (ok(c.tracks.find((t) => t.id === track))) return c;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    await rpc('app.freeze', { track });
+    const c1 = await frozenWait((t) => t.frozen?.media, 'the freeze');
+    const fz = c1.tracks.find((t) => t.id === track).frozen;
+    assert.deepEqual([fz.from, fz.to], [0, 60], 'the freeze covers the clip');
+    const fm = (await project()).media.find((m) => m.id === fz.media);
+    assert.ok(fm?.origin === 'freeze' && fm.video?.frames >= 60, `the frozen video is in the bin (${JSON.stringify(fm)})`);
+    const froze = await pixels('frozen.png');
+    assert.equal(`${froze.width}x${froze.height}`, `${live0.width}x${live0.height}`);
+    let diff = 0;
+    for (let i = 0; i < froze.data.length; i++) diff += Math.abs(froze.data[i] - live0.data[i]);
+    diff /= froze.data.length;
+    assert.ok(diff < 2, `the frozen picture matches the live one (mean difference ${diff.toFixed(2)})`);
+    await assert.rejects(rpc('run', { name: 'effect.set', args: { effect: fx, on: false } }), /frozen/, 'a frozen track refuses edits');
+    await rpc('app.freeze', { track });
+    await frozenWait((t) => !t.frozen, 'the thaw');
+    await rpc('app.freeze', { track });
+    await frozenWait((t) => t.frozen?.media, 'the second freeze');
+    await rpc('app.freeze', { track, flatten: true });
+    const c2 = await frozenWait((t) => !t.frozen, 'the flatten');
+    const flat = c2.tracks.find((t) => t.id === track);
+    assert.ok(flat.clips.length === 1 && flat.clips[0].sources[0].media && !flat.chain?.length, 'flatten leaves the video as the one clip');
+    for (let i = 0; i < 6; i++) await rpc('undo');
+    const back = (await comp0()).tracks.find((t) => t.id === track);
+    assert.ok(!back.frozen && !back.chain?.length && !back.solo && back.clips.some((k) => k.id === clip), 'undo brings the clips back');
+  }
+  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png', 'variations.png', 'nodes.png', 'track.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');
   await new Promise((r) => setTimeout(r, 1500));
   const playing = await rpc('state');

@@ -73,7 +73,10 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
                     }
                 }
             });
-            edit(out, false, false).on(r.response)
+            // No right-click menu: a context menu on a combo shares its popup id and shuts the dropdown (and choices
+            // don't automate).
+            let _ = r;
+            edit(out, false, false)
         }
         Kind::Bool { default } => {
             let mut b = v.as_bool().unwrap_or(*default);

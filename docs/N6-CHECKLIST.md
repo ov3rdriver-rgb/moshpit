@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 111 YES, 32 PARTIAL, 81 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region (except dragging it), export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) and audio track name, volume, mute, solo and removal.
+**Totals: 224 rows: 112 YES, 31 PARTIAL, 81 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) and audio track name, volume, mute, solo and removal.
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -119,7 +119,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Transport | Step frames ←/→ (Shift ×10) | E:App.tsx:396 | YES | N:main.rs:602-608 (no on-screen buttons) |
 | Transport | Bar/beat readout | E:Transport.tsx:28 | YES | N:main.rs transport ("bar 2.3"), 2026-11-09 |
 | Transport | J/K/L shuttle (reverse, 2×–8×) | E:App.tsx:413-415, player.ts | NO | |
-| Transport | Loop region: I / O, Clear loop, drag on ruler, loop plays and exports | E:App.tsx:399-400, Transport.tsx:32-34, Timeline.tsx:452 | PARTIAL | I / O, In / Out / Clear loop, ruler band, playback and sound loop it, Export defaults to it, app.loop (2026-11-09); no dragging its edges on the ruler yet |
+| Transport | Loop region: I / O, Clear loop, drag on ruler, loop plays and exports | E:App.tsx:399-400, Transport.tsx:32-34, Timeline.tsx:452 | YES | I / O, In / Out / Clear loop, the ruler band (drag its edges or move it, snapped), playback and sound loop it, Export defaults to it, app.loop (2026-11-09) |
 | Transport | Preview size selector (full/1080/720/540/360) | E:Transport.tsx:9, 36-39 | PARTIAL | Automatic from monitor size (N:monitor.rs:106-108); no user choice |
 | Transport | Render workers selector | E:Transport.tsx:40-47 | PARTIAL | Automatic thread count (N:main.rs:560); consciously droppable |
 | Transport | Dropped-frame counter / playing fps | E:Transport.tsx:49 | YES | fps shown (N:main.rs:737-739) |

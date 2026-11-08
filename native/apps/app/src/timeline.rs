@@ -101,6 +101,10 @@ enum DragKind {
     TrimStart,
     TrimEnd,
     Scrub,
+    /// The loop region on the ruler: its in, its out, or the whole band.
+    LoopIn,
+    LoopOut,
+    LoopMove,
     /// A curve point: its index in the pattern.
     Point(usize),
 }
@@ -140,6 +144,9 @@ pub struct View {
     pub snap: Snapping,
     /// The loop region (in, out exclusive), as the Electron app keeps it: in the session, not the project.
     pub loop_range: Option<(f64, f64)>,
+    /// The comp length and lane width the view was fitted to, while it stays fitted (no zoom since): a change
+    /// refits it.
+    fitted: Option<(f64, f32)>,
 }
 
 impl View {
@@ -311,8 +318,12 @@ impl View {
         let (resp, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
         let area = resp.rect;
         let lane_r = Rect::from_min_max(pos2(area.left() + HEADER, area.top()), area.max);
+        if self.fitted.is_some_and(|f| f != (frames, lane_r.width())) {
+            self.ppf = 0.0;
+        }
         if self.ppf <= 0.0 {
             self.ppf = (lane_r.width() / frames as f32).max(0.02);
+            self.fitted = Some((frames, lane_r.width()));
         }
         // Wheel: scroll; Ctrl+wheel: zoom around the pointer.
         if resp.hovered() {
@@ -320,6 +331,7 @@ impl View {
             if zoom != 1.0 {
                 let at = pos.map_or(s.frame, |p| self.scroll + ((p.x - lane_r.left()) / self.ppf) as f64);
                 self.ppf = (self.ppf * zoom).clamp(0.02, 60.0);
+                self.fitted = None;
                 self.scroll = at - pos.map_or(0.0, |p| ((p.x - lane_r.left()) / self.ppf) as f64);
             } else if wheel.y != 0.0 || wheel.x != 0.0 {
                 let shift = ui.input(|i| i.modifiers.shift);
@@ -664,8 +676,28 @@ impl View {
         // In the open curve editor (below its strip, away from its edges): a point, or empty curve space.
         let in_editor = |p: Pos2| editor.as_ref().filter(|(_, r, _)| r.contains(p) && edge_at(p).is_none());
         let point_at = |p: Pos2| in_editor(p).and_then(|(_, _, pts)| pts.iter().filter(|(_, q)| q.distance(p) <= POINT).min_by(|a, b| a.1.distance(p).total_cmp(&b.1.distance(p))).map(|(i, _)| *i));
+        // The loop band on the ruler: its edges (within 6 px) resize it, its middle (the band's height) moves it.
+        let loop_range = self.loop_range;
+        let loop_part = |p: Pos2| -> Option<DragKind> {
+            let (a, b) = loop_range?;
+            if p.y >= body.top() || p.x < lane_r.left() {
+                return None;
+            }
+            let (xa, xb) = (x_of(a), x_of(b));
+            if (p.x - xa).abs() <= 6.0 {
+                Some(DragKind::LoopIn)
+            } else if (p.x - xb).abs() <= 6.0 {
+                Some(DragKind::LoopOut)
+            } else if p.x > xa && p.x < xb && p.y <= area.top() + 8.0 {
+                Some(DragKind::LoopMove)
+            } else {
+                None
+            }
+        };
         if let Some(p) = resp.hover_pos() {
-            if point_at(p).is_some() {
+            if let Some(k) = loop_part(p) {
+                ui.ctx().set_cursor_icon(if k == DragKind::LoopMove { egui::CursorIcon::Grab } else { egui::CursorIcon::ResizeHorizontal });
+            } else if point_at(p).is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
             } else if in_editor(p).is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -705,6 +737,9 @@ impl View {
                     Some(Drag { kind: DragKind::Point(i), clip: k["id"].as_str().unwrap_or("").into(), lane: Lane::Auto, points: pts, ..blank(DragKind::Scrub, f) })
                 } else if in_editor(p).is_some() {
                     None
+                } else if let Some(kind) = loop_part(p) {
+                    let (a, b) = self.loop_range.unwrap_or((0.0, 1.0));
+                    Some(Drag { start: a, length: b - a, ..blank(kind, f) })
                 } else {
                     let grab = if on_lane { edge_at(p).or_else(|| hit_at(p).map(|h| (h, DragKind::Move))) } else { None };
                     match grab {
@@ -718,10 +753,18 @@ impl View {
             }
         }
         let mut point_edit = None;
+        let mut new_loop = None;
         if let Some(d) = &mut self.drag {
             if let Some(p) = resp.interact_pointer_pos() {
                 d.now = f_of(p.x);
+                let (a, b, df) = (d.start, d.start + d.length, d.now - d.grab);
                 match d.kind {
+                    DragKind::LoopIn => new_loop = Some((snap_to(a + df, "").clamp(0.0, b - 1.0), b)),
+                    DragKind::LoopOut => new_loop = Some((a, snap_to(b + df, "").clamp(a + 1.0, frames))),
+                    DragKind::LoopMove => {
+                        let na = snap_to(a + df, "").clamp(0.0, (frames - d.length).max(0.0));
+                        new_loop = Some((na, na + d.length));
+                    }
                     DragKind::Move => d.to_track = row_of(p.y, d.lane),
                     DragKind::Scrub => actions.push(Action::Seek(d.now.clamp(0.0, frames - 1.0))),
                     DragKind::Point(i) => {
@@ -739,6 +782,9 @@ impl View {
         }
         if let Some((clip, pts)) = point_edit {
             actions.push(Action::Merged("auto.setPoints".into(), json!({ "clip": clip, "points": pts }), format!("points:{clip}")));
+        }
+        if new_loop.is_some() {
+            self.loop_range = new_loop;
         }
         if resp.drag_stopped_by(egui::PointerButton::Primary) {
             if let Some(d) = self.drag.take() {

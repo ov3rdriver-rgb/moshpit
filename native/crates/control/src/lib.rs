@@ -38,6 +38,8 @@ pub struct Doc {
     pub rev: u64,
     /// The edit the last one can merge into (a slider drag is one undo step).
     merge: Option<String>,
+    /// The loop region the playhead runs round while playing (frames, out exclusive); the whole comp when None.
+    pub loop_range: Option<(f64, f64)>,
 }
 
 /// A new revision number.
@@ -49,19 +51,21 @@ fn next_rev() -> u64 {
 impl Doc {
     pub fn new(project: Value, path: Option<PathBuf>) -> Doc {
         let comp = s(&project, "mainComp").to_string();
-        Doc { saved: project.clone(), project, path, history: History::new(200), comp, frame: 0.0, playing: None, selected: None, rev: next_rev(), merge: None }
+        Doc { saved: project.clone(), project, path, history: History::new(200), comp, frame: 0.0, playing: None, selected: None, rev: next_rev(), merge: None, loop_range: None }
     }
 
     fn comp_value(&self) -> &Value {
         arr(&self.project, "comps").iter().find(|c| is(c, "id", &self.comp)).or_else(|| arr(&self.project, "comps").first()).unwrap_or(&Value::Null)
     }
 
-    /// The playhead: while playing it runs at the comp's rate, looping.
+    /// The playhead: while playing it runs at the comp's rate, round the loop region (or the whole comp).
     pub fn frame(&self) -> f64 {
         let Some(t) = self.playing else { return self.frame };
         let c = self.comp_value();
         let frames = f(c, "frames").max(1.0);
-        ((self.frame + t.elapsed().as_secs_f64() * f(c, "fps")).floor()) % frames
+        let v = (self.frame + t.elapsed().as_secs_f64() * f(c, "fps")).floor();
+        let (a, b) = self.loop_range.map_or((0.0, frames), |(a, b)| (a.clamp(0.0, frames - 1.0), b.clamp(1.0, frames)));
+        if b > a && v >= b && self.frame < b { a + (v - a) % (b - a) } else { v % frames }
     }
 
     fn seek(&mut self, frame: f64) {

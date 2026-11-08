@@ -21,8 +21,12 @@ pub struct Options {
     /// Long side to render at (preview size).
     pub long_side: Option<f64>,
     pub threads: usize,
-    /// Loop back to `from` at the end.
+    /// Loop back at the end: to `loop_from` (or `from`).
     pub looping: bool,
+    /// Where playback ends (exclusive; the comp's end when None or past it).
+    pub to: Option<usize>,
+    /// Where a loop starts over (`from` when None).
+    pub loop_from: Option<usize>,
     /// Play the sound silently (the device still drives the clock).
     pub muted: bool,
     /// Bytes of stage cache, shared out between the threads.
@@ -57,6 +61,8 @@ pub struct Player {
     shared: Arc<Shared>,
     fps: f64,
     from: usize,
+    /// Where the loop starts over.
+    wrap: usize,
     end: usize,
     looping: bool,
     shown: Option<usize>,
@@ -70,8 +76,10 @@ impl Player {
     /// Start playing `opts.comp` of `tl`, with `audio` (the comp's mixdown at 48 kHz stereo, from frame 0).
     pub fn start(tl: Arc<Timeline>, opts: Options, make: MakeProvider, sampler: Option<Arc<dyn FeatureSampler + Send + Sync>>, audio: Option<Arc<[Vec<f32>; 2]>>) -> Result<Player, String> {
         let comp = tl.comp(&opts.comp).ok_or_else(|| format!("No comp {}.", opts.comp))?;
-        let (fps, end) = (comp.fps, comp.frames.max(1.0) as usize);
+        let frames = comp.frames.max(1.0) as usize;
+        let (fps, end) = (comp.fps, opts.to.map_or(frames, |t| t.clamp(1, frames)));
         let from = opts.from.min(end - 1);
+        let wrap = opts.loop_from.map_or(from, |w| w.min(from));
         let shared = Arc::new(Shared { clock: std::sync::OnceLock::new(), ready: Mutex::new(BTreeMap::new()), next: AtomicUsize::new(from), stop: AtomicBool::new(false), rendered: AtomicUsize::new(0), error: Mutex::new(None) });
         let carries = carries_state(&tl);
         let threads = if carries { 1 } else { opts.threads.max(1) };
@@ -93,12 +101,12 @@ impl Player {
                     }
                     while !shared.stop.load(Ordering::Relaxed) {
                         let due = shared.clock.get().map_or(from, |c| (c.now() * fps).floor() as usize);
-                        let due = if looping && due >= end { from + (due - from) % (end - from).max(1) } else { due };
+                        let due = if looping && due >= end { wrap + (due - wrap) % (end - wrap).max(1) } else { due };
                         // Take the next run; frames whose time has passed are skipped.
                         let mut start = shared.next.load(Ordering::SeqCst);
                         loop {
                             let want = if start < due { due } else { start };
-                            let want = if want >= end && looping { from } else { want };
+                            let want = if want >= end && looping { wrap } else { want };
                             match shared.next.compare_exchange(start, want + run, Ordering::SeqCst, Ordering::SeqCst) {
                                 Ok(_) => {
                                     start = want;
@@ -146,16 +154,17 @@ impl Player {
         while !first.iter().all(|f| shared.ready.lock().unwrap().contains_key(f)) && shared.error.lock().unwrap().is_none() && t.elapsed().as_secs_f64() < 3.0 {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        let output = audio.and_then(|a| Output::start(a, (from as f64 / fps * 48000.0) as usize, opts.muted));
+        let samples = |f: usize| (f as f64 / fps * 48000.0) as usize;
+        let output = audio.and_then(|a| Output::start(a, samples(from), opts.muted, opts.looping.then(|| (samples(wrap), samples(end)))));
         let clock = Arc::new(Clock::new(from as f64 / fps, output));
         let _ = shared.clock.set(clock.clone());
-        Ok(Player { clock, shared, fps, from, end, looping: opts.looping, shown: None, last_due: from, stats: Stats::default(), threads: handles })
+        Ok(Player { clock, shared, fps, from, wrap, end, looping: opts.looping, shown: None, last_due: from, stats: Stats::default(), threads: handles })
     }
 
     /// The comp frame the clock is on.
     pub fn due(&self) -> usize {
         let d = (self.clock.now() * self.fps).floor() as usize;
-        if self.looping && d >= self.end { self.from + (d - self.from) % (self.end - self.from).max(1) } else { d.min(self.end) }
+        if self.looping && d >= self.end { self.wrap + (d - self.wrap) % (self.end - self.wrap).max(1) } else { d.min(self.end) }
     }
 
     pub fn finished(&self) -> bool {

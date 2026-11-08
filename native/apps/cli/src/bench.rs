@@ -267,7 +267,7 @@ pub fn run(gpu_too: bool) -> Result<()> {
         let l2 = lib.clone();
         let make: session::player::MakeProvider = std::sync::Arc::new(move || Box::new(Files(l2.clone())));
         let threads = std::env::var("BENCH_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
-        let opts = session::player::Options { comp: "main".into(), from: 0, long_side: Some(960.0), threads, looping: false, muted: true, cache_bytes: 2 << 30 };
+        let opts = session::player::Options { comp: "main".into(), from: 0, long_side: Some(960.0), threads, looping: false, muted: true, to: None, loop_from: None, cache_bytes: 2 << 30 };
         let mut player = session::player::Player::start(tl.clone(), opts, make, None, Some(sound)).map_err(|e| anyhow!(e))?;
         let t = Instant::now();
         let mut picks = vec![];

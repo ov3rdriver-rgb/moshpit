@@ -7,8 +7,54 @@
 
 use crate::theme::T;
 use crate::{Action, Snap};
+use commands::timing::{self, SnapMode};
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::{Value, json};
+
+/// What clip moves and trims snap to (the Electron app's snap setting; beats by default, N cycles).
+#[derive(Clone, Copy, PartialEq)]
+pub struct Snapping(pub SnapMode);
+
+impl Default for Snapping {
+    fn default() -> Self {
+        Snapping(SnapMode::Beats)
+    }
+}
+
+const SNAPS: [(SnapMode, &str); 4] = [(SnapMode::Off, "off"), (SnapMode::Frames, "frames"), (SnapMode::Beats, "beats"), (SnapMode::Bars, "bars")];
+
+impl Snapping {
+    pub fn name(self) -> &'static str {
+        SNAPS.iter().find(|(m, _)| *m == self.0).map_or("off", |x| x.1)
+    }
+    pub fn next(self) -> Snapping {
+        let i = SNAPS.iter().position(|(m, _)| *m == self.0).unwrap_or(0);
+        Snapping(SNAPS[(i + 1) % SNAPS.len()].0)
+    }
+}
+
+/// Where a moved or trimmed clip lands: snapped (`snap(frame, the clip's own id)`). A move snaps whichever edge
+/// lands nearer a target.
+fn placed(d: &Drag, snap: &dyn Fn(f64, &str) -> f64) -> (f64, f64) {
+    let delta = d.now - d.grab;
+    match d.kind {
+        DragKind::Move => {
+            let raw = (d.start + delta).max(0.0);
+            let a = snap(raw, &d.clip);
+            let b = snap(raw + d.length, &d.clip) - d.length;
+            ((if (a - raw).abs() <= (b - raw).abs() { a } else { b }).max(0.0), d.length)
+        }
+        DragKind::TrimStart => {
+            let ns = snap(d.start + delta, &d.clip).clamp(0.0, d.start + d.length - 1.0);
+            (ns, d.start + d.length - ns)
+        }
+        DragKind::TrimEnd => {
+            let ne = snap(d.start + d.length + delta, &d.clip).max(d.start + 1.0);
+            (d.start, ne - d.start)
+        }
+        _ => (d.start, d.length),
+    }
+}
 
 const HEADER: f32 = 150.0;
 const RULER: f32 = 22.0;
@@ -88,6 +134,26 @@ pub struct View {
     menu: Option<(String, Lane)>,
     /// The mixer shows in place of the lanes.
     pub mixer: bool,
+    /// Tap-tempo times, and whether a tempo detection is running.
+    pub taps: Vec<f64>,
+    pub detecting: bool,
+    pub snap: Snapping,
+    /// The loop region (in, out exclusive), as the Electron app keeps it: in the session, not the project.
+    pub loop_range: Option<(f64, f64)>,
+}
+
+impl View {
+    /// Set the loop's in or out at the playhead (player.ts setLoop): In keeps the out (at least a frame later), Out
+    /// keeps the in (at most at the playhead).
+    pub fn set_loop(&mut self, s: &Snap, edge: &str) {
+        let (a, b) = s.play_range();
+        let f = s.frame.round();
+        self.loop_range = match edge {
+            "in" => Some((f, b.max(f + 1.0))),
+            "out" => Some((a.min(f), f + 1.0)),
+            _ => None,
+        };
+    }
 }
 
 /// A clip as drawn: where, and what.
@@ -215,6 +281,20 @@ impl View {
                 actions.push(Action::Select(None));
             }
             ui.separator();
+            let mut snap = self.snap;
+            egui::ComboBox::from_id_salt("snap")
+                .selected_text(format!("snap {}", snap.name()))
+                .width(90.0)
+                .show_ui(ui, |ui| {
+                    for (m, name) in SNAPS {
+                        ui.selectable_value(&mut snap, Snapping(m), name);
+                    }
+                })
+                .response
+                .on_hover_text("What clip moves and trims snap to (N cycles): the beat or bar grid, and always markers, clip edges and the playhead nearby");
+            self.snap = snap;
+            crate::tempo::controls(ui, s, &mut self.taps, self.detecting, actions);
+            ui.separator();
             if ui.button("Fit").on_hover_text("Show the whole comp").clicked() {
                 self.ppf = 0.0;
                 self.scroll = 0.0;
@@ -326,6 +406,38 @@ impl View {
                 ruler_painter.text(pos2(x + 3.0, ruler.top() + 2.0), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(10.0), T.dim);
             }
             f += every;
+        }
+        // The loop region: a band along the top of the ruler, and the lanes outside it dimmed.
+        if let Some((a, b)) = self.loop_range {
+            let (xa, xb) = (x_of(a).max(lane_r.left()), x_of(b).min(lane_r.right()));
+            if xb > xa {
+                ruler_painter.rect_filled(Rect::from_min_max(pos2(xa, ruler.top()), pos2(xb, ruler.top() + 6.0)), 0.0, T.playhead.gamma_multiply(0.7));
+            }
+            for (l, r) in [(lane_r.left(), x_of(a)), (x_of(b), lane_r.right())] {
+                let (l, r) = (l.max(lane_r.left()), r.min(lane_r.right()));
+                if r > l {
+                    painter.rect_filled(Rect::from_min_max(pos2(l, body.top()), pos2(r, body.bottom())), 0.0, Color32::from_black_alpha(50));
+                }
+            }
+        }
+        // The beat grid: beats when they're at least 14 px apart, else bars; bar lines stronger, numbered.
+        let tempo = &s.project["tempo"];
+        let fpb = timing::frames_per_beat(tempo, fps);
+        let per_bar = tempo["beatsPerBar"].as_f64().unwrap_or(4.0).max(1.0);
+        let bar_px = (fpb * per_bar) as f32 * ppf;
+        let beats = fpb as f32 * ppf >= 14.0;
+        let view_to = (f_of(lane_r.right()) + 1.0).min(frames + 1.0);
+        let grid = if bar_px >= 6.0 { timing::grid_lines(tempo, fps, scroll.max(0.0), view_to, !beats) } else { vec![] };
+        let is_bar = |b: f64| (b / per_bar - (b / per_bar).round()).abs() < 1e-6;
+        for (gf, b) in &grid {
+            let x = x_of(*gf);
+            let bar = is_bar(*b);
+            let top = ruler.top() + if bar { 10.0 } else { 15.0 };
+            ruler_painter.line_segment([pos2(x, top), pos2(x, ruler.bottom())], Stroke::new(1.0, if bar { T.text.gamma_multiply(0.5) } else { T.dim.gamma_multiply(0.6) }));
+            let n = (b / per_bar).round() as i64;
+            if bar && bar_px >= 24.0 && (bar_px >= 60.0 || n % 4 == 0) {
+                ruler_painter.text(pos2(x + 2.0, ruler.bottom() - 1.0), egui::Align2::LEFT_BOTTOM, format!("{}", n + 1), egui::FontId::proportional(9.0), T.text.gamma_multiply(0.6));
+            }
         }
         for m in s.project["markers"].as_array().into_iter().flatten() {
             let mf = m["frame"].as_f64().unwrap_or(0.0);
@@ -487,18 +599,36 @@ impl View {
             }
         }
 
+        // The grid over the lanes, faintly.
+        for (gf, b) in &grid {
+            let x = x_of(*gf);
+            if x > lane_r.left() {
+                painter.line_segment([pos2(x, body.top()), pos2(x, body.bottom())], Stroke::new(1.0, Color32::from_white_alpha(if is_bar(*b) { 22 } else { 9 })));
+            }
+        }
+
+        // Snapping: the grid in beat or bar mode; markers, other clips' edges, the playhead, 0 and the end within 8 px.
+        let markers: Vec<f64> = s.project["markers"].as_array().into_iter().flatten().filter_map(|m| m["frame"].as_f64()).collect();
+        let edges: Vec<(String, f64)> = lists
+            .iter()
+            .filter(|(l, _)| *l != Lane::Auto)
+            .flat_map(|(_, ts)| ts.iter().flat_map(clips))
+            .flat_map(|k| {
+                let (st, len) = (k["start"].as_f64().unwrap_or(0.0), k["length"].as_f64().unwrap_or(0.0));
+                let id = k["id"].as_str().unwrap_or("").to_string();
+                [(id.clone(), st), (id, st + len)]
+            })
+            .collect();
+        let mode = self.snap.0;
+        let snap_to = |f: f64, ignore: &str| -> f64 {
+            let others: Vec<f64> = edges.iter().filter(|(id, _)| id != ignore).map(|e| e.1).collect();
+            timing::snap(f, &timing::Snap { mode, fps, frames, tempo, markers: &markers, playhead: s.frame, edges: &others, tolerance: 8.0 / ppf as f64 })
+        };
+
         // The ghost of a clip being moved or trimmed.
         if let Some(d) = &self.drag {
             if matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd) {
-                let delta = (d.now - d.grab).round();
-                let (st, len) = match d.kind {
-                    DragKind::Move => ((d.start + delta).max(0.0), d.length),
-                    DragKind::TrimStart => {
-                        let ns = (d.start + delta).clamp(0.0, d.start + d.length - 1.0);
-                        (ns, d.start + d.length - ns)
-                    }
-                    _ => (d.start, (d.length + delta).max(1.0)),
-                };
+                let (st, len) = placed(d, &snap_to);
                 let r = row_rect(row_index(d.lane, d.to_track));
                 let g = Rect::from_min_max(pos2(x_of(st), r.top() + 1.0), pos2(x_of(st + len), r.bottom() - 1.0));
                 painter.rect_stroke(g, 3.0, Stroke::new(2.0, T.accent), StrokeKind::Inside);
@@ -612,21 +742,21 @@ impl View {
         }
         if resp.drag_stopped_by(egui::PointerButton::Primary) {
             if let Some(d) = self.drag.take() {
-                let delta = (d.now - d.grab).round();
+                let (st, len) = placed(&d, &snap_to);
                 let lists_for = &lists.iter().find(|(l, _)| *l == d.lane).unwrap().1;
                 match d.kind {
-                    DragKind::Move if delta != 0.0 || d.to_track != d.track => {
-                        let mut args = json!({ "clip": d.clip, "start": (d.start + delta).max(0.0) });
+                    DragKind::Move if st != d.start || d.to_track != d.track => {
+                        let mut args = json!({ "clip": d.clip, "start": st });
                         if d.to_track != d.track {
                             args["track"] = lists_for[d.to_track]["id"].clone();
                         }
                         actions.push(Action::Run(d.lane.cmd("move"), args));
                     }
-                    DragKind::TrimStart if delta != 0.0 => {
-                        actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "start", "frame": (d.start + delta).clamp(0.0, d.start + d.length - 1.0) })));
+                    DragKind::TrimStart if st != d.start => {
+                        actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "start", "frame": st })));
                     }
-                    DragKind::TrimEnd if delta != 0.0 => {
-                        actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "end", "frame": (d.start + d.length + delta).max(d.start + 1.0) })));
+                    DragKind::TrimEnd if len != d.length => {
+                        actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "end", "frame": st + len })));
                     }
                     DragKind::Point(_) => actions.push(Action::EndMerge),
                     _ => {}

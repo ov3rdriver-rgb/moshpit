@@ -15,6 +15,7 @@ mod nodes;
 mod panels;
 mod perform;
 mod rack;
+mod tempo;
 mod theme;
 mod timeline;
 mod variations;
@@ -68,6 +69,10 @@ pub enum Action {
     Freeze(String),
     /// Flatten a frozen track: its video becomes its one clip.
     Flatten(String),
+    /// Detect the tempo from the selected (or first) audio clip.
+    DetectTempo,
+    /// Set (or clear) the loop region.
+    Loop(Option<(f64, f64)>),
     Status(String),
 }
 
@@ -89,6 +94,17 @@ pub struct Snap {
     pub learning: Option<Value>,
     /// The last control message.
     pub last_control: Option<String>,
+    /// The loop region (in, out: frames, out exclusive), if one is set: playback loops it and export renders it.
+    pub loop_range: Option<(f64, f64)>,
+}
+
+impl Snap {
+    /// What plays: the loop region if set, else the whole comp (player.ts playRange).
+    pub fn play_range(&self) -> (f64, f64) {
+        let n = self.comp["frames"].as_f64().unwrap_or(1.0).max(1.0);
+        let (a, b) = self.loop_range.filter(|(a, b)| b > a).unwrap_or((0.0, n));
+        (a.min(n - 1.0).max(0.0), b.min(n).max(1.0))
+    }
 }
 
 impl Snap {
@@ -143,6 +159,7 @@ struct Playing {
     player: Player,
     rev: u64,
     comp: String,
+    range: (f64, f64),
 }
 
 /// What to do once unsaved changes are dealt with.
@@ -177,6 +194,8 @@ pub struct App {
     stage_nodes: bool,
     /// Freezes rendering in the export queue.
     freezing: Vec<Freezing>,
+    /// A tempo detection on its way.
+    detect: Option<tempo::Detect>,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -211,6 +230,7 @@ impl App {
             live_status: self.inputs.as_ref().map_or_else(|| "live input off".into(), |i| i.status()),
             learning: self.live.learn.clone(),
             last_control: self.live.last.clone(),
+            loop_range: self.timeline.loop_range,
         }
     }
 
@@ -318,6 +338,15 @@ impl App {
                         self.status = format!("Flattened {name}: the rendered video is now its clip (Ctrl+Z brings the old clips back).");
                     })
                 }
+                Action::Loop(l) => {
+                    let n = s.comp["frames"].as_f64().unwrap_or(1.0);
+                    self.timeline.loop_range = l.map(|(a, b)| (a.min(n - 1.0), b.min(n)));
+                    Ok(())
+                }
+                Action::DetectTempo => tempo::detect(s, &self.lib, &self.ctx).map(|d| {
+                    self.detect = Some(d);
+                    self.status = "Detecting the tempo…".into();
+                }),
                 Action::Status(m) => {
                     self.status = m;
                     Ok(())
@@ -535,7 +564,8 @@ impl App {
     /// Keep the player in step with the document: start, restart after an edit, stop.
     fn drive_player(&mut self, s: &Snap) {
         let want = s.playing;
-        let stale = self.playing.as_ref().is_some_and(|p| p.rev != s.rev || p.comp != s.comp["id"]);
+        let range = s.play_range();
+        let stale = self.playing.as_ref().is_some_and(|p| p.rev != s.rev || p.comp != s.comp["id"] || p.range != range);
         if !want || stale {
             if let Some(p) = self.playing.take() {
                 p.player.stop();
@@ -558,9 +588,11 @@ impl App {
             let lib = self.lib.clone();
             let make: MakeProvider = Arc::new(move || Box::new(Files::new(lib.clone())));
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
-            let opts = Options { comp: cid.clone(), from: s.frame as usize, long_side: Some(self.monitor.preview_size()), threads, looping: true, muted: false, cache_bytes: 2 << 30 };
+            // Inside the loop region from the playhead, else from its start; it loops between its ends.
+            let from = if s.frame >= range.0 && s.frame < range.1 { s.frame } else { range.0 };
+            let opts = Options { comp: cid.clone(), from: from as usize, long_side: Some(self.monitor.preview_size()), threads, looping: true, muted: false, to: Some(range.1 as usize), loop_from: Some(range.0 as usize), cache_bytes: 2 << 30 };
             let player = Player::start(tl, opts, make, sampler, sound)?;
-            Ok(Playing { player, rev: s.rev, comp: cid })
+            Ok(Playing { player, rev: s.rev, comp: cid, range })
         };
         match start() {
             Ok(p) => self.playing = Some(p),
@@ -618,6 +650,19 @@ impl App {
                 } else {
                     actions.push(Action::Run("comp.set".into(), json!({ "comp": s.comp["id"], "seed": rack::random_seed() })));
                 }
+            }
+            if i.key_pressed(Key::N) && i.modifiers.is_none() && !(self.stage_nodes && self.nodes.hovered) {
+                self.timeline.snap = self.timeline.snap.next();
+                actions.push(Action::Status(format!("Snap: {}", self.timeline.snap.name())));
+            }
+            if i.key_pressed(Key::I) && i.modifiers.is_none() {
+                self.timeline.set_loop(s, "in");
+            }
+            if i.key_pressed(Key::O) && i.modifiers.is_none() {
+                self.timeline.set_loop(s, "out");
+            }
+            if i.key_pressed(Key::M) && i.modifiers.is_none() {
+                actions.push(Action::Run("marker.add".into(), json!({ "frame": s.frame.round() })));
             }
             if i.key_pressed(Key::Home) {
                 actions.push(Action::Seek(0.0));
@@ -734,6 +779,19 @@ impl App {
         }
         let secs = s.frame / fps;
         ui.monospace(format!("{:>5} / {}  {:02}:{:05.2}", s.frame as i64, frames as i64, (secs / 60.0).floor(), secs % 60.0));
+        ui.monospace(egui::RichText::new(format!("bar {}", commands::timing::bar_beat(&s.project["tempo"], fps, s.frame))).color(T.dim)).on_hover_text("Bar.beat at the playhead, from the comp's tempo");
+        if ui.small_button("In").on_hover_text("Loop start at the playhead (I)").clicked() {
+            self.timeline.set_loop(s, "in");
+        }
+        if ui.small_button("Out").on_hover_text("Loop end at the playhead (O)").clicked() {
+            self.timeline.set_loop(s, "out");
+        }
+        if let Some((a, b)) = s.loop_range {
+            ui.monospace(egui::RichText::new(format!("loop {a:.0}–{b:.0}")).color(T.playhead));
+            if ui.small_button("Clear loop").on_hover_text("Remove the loop region: play and export the whole comp").clicked() {
+                self.timeline.set_loop(s, "clear");
+            }
+        }
         if s.playing {
             ui.monospace(egui::RichText::new(format!("{:.1} fps", self.rate.2)).color(T.dim));
         }
@@ -779,6 +837,25 @@ impl eframe::App for App {
             actions.push(Action::Learn(None));
         }
         self.shortcuts(&ctx, &s, &mut actions);
+        // A tempo detection that finished sets the tempo (one undo step).
+        if let Some(r) = self.detect.as_ref().and_then(|d| d.poll()) {
+            self.detect = None;
+            match r {
+                Ok((args, msg)) => {
+                    actions.push(Action::Run("tempo.set".into(), args));
+                    actions.push(Action::Status(msg));
+                }
+                Err(e) => self.status = format!("Tempo detection failed: {e}"),
+            }
+        }
+        self.timeline.detecting = self.detect.is_some();
+        // The document's playhead runs round the same loop as the player between its frames.
+        {
+            let mut d = self.ctl.doc();
+            if d.loop_range != self.timeline.loop_range {
+                d.loop_range = self.timeline.loop_range;
+            }
+        }
         // Files dropped on the window go to the bin.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if !dropped.is_empty() {
@@ -968,6 +1045,7 @@ fn main() -> eframe::Result {
                 nodes: nodes::View::default(),
                 stage_nodes: false,
             freezing: vec![],
+            detect: None,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

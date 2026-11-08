@@ -24,8 +24,9 @@ pub struct Output {
 }
 
 impl Output {
-    /// Play `pcm` (48 kHz stereo) from frame `from`. None without an output device.
-    pub fn start(pcm: Arc<[Vec<f32>; 2]>, from: usize, muted: bool) -> Option<Output> {
+    /// Play `pcm` (48 kHz stereo) from frame `from`, going back to `a` on reaching `b` when `wrap` is `Some((a, b))`
+    /// (the time reported keeps counting on). None without an output device.
+    pub fn start(pcm: Arc<[Vec<f32>; 2]>, from: usize, muted: bool, wrap: Option<(usize, usize)>) -> Option<Output> {
         let host = cpal::default_host();
         let dev = host.default_output_device()?;
         let device = dev.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "output".into());
@@ -38,6 +39,8 @@ impl Output {
         let (p, l) = (played.clone(), last.clone());
         let step = 48000.0 / rate as f64;
         let mut pos = from as f64;
+        let mut elapsed = 0.0f64;
+        let wrap = wrap.filter(|(a, b)| b > a).map(|(a, b)| (a as f64, b as f64));
         let stream = dev
             .build_output_stream(
                 &cfg.into(),
@@ -49,8 +52,14 @@ impl Output {
                             *s = if c % 2 == 0 { lv } else { rv };
                         }
                         pos += step;
+                        elapsed += step;
+                        if let Some((a, b)) = wrap {
+                            if pos >= b {
+                                pos = a + (pos - b);
+                            }
+                        }
                     }
-                    p.store((pos - from as f64) as u64, Ordering::Relaxed);
+                    p.store(elapsed as u64, Ordering::Relaxed);
                     l.store(epoch.elapsed().as_micros() as u64, Ordering::Relaxed);
                 },
                 |_| {},

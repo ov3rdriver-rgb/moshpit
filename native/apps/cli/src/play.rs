@@ -48,7 +48,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let l2 = lib.clone();
     let make: MakeProvider = Arc::new(move || Box::new(Files { lib: l2.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) }));
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
-    let opts = Options { comp: c.id.clone(), from, long_side: size, threads, looping: !headless, muted, cache_bytes: 2 << 30 };
+    let opts = Options { comp: c.id.clone(), from, long_side: size, threads, looping: !headless, muted, to: None, loop_from: None, cache_bytes: 2 << 30 };
     let player = Player::start(tl.clone(), opts, make, sampler, sound).map_err(|e| anyhow!(e))?;
     let clock = match player.clock.device() {
         Some(d) => format!("audio clock ({d})"),

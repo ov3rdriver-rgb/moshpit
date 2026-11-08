@@ -186,8 +186,9 @@ impl Dialog {
         Dialog {
             out: dir.join(format!("{stem}.mp4")).to_string_lossy().into_owned(),
             format: Format::H264,
-            from: 0.0,
-            to: s.comp["frames"].as_f64().unwrap_or(1.0),
+            // The loop region when one is set, else the whole comp.
+            from: s.loop_range.map_or(0.0, |l| l.0),
+            to: s.loop_range.map_or(s.comp["frames"].as_f64().unwrap_or(1.0), |l| l.1),
             size: s.comp["longSide"].as_f64().unwrap_or(1024.0),
             audio: true,
             encoder: Encoder::Auto,

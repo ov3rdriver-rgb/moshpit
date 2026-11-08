@@ -1,7 +1,7 @@
 //! How fast the audio clock runs against wall time on this machine's default output device (muted).
 fn main() {
     let pcm = std::sync::Arc::new([vec![0f32; 48000 * 10], vec![0f32; 48000 * 10]]);
-    let out = audio::clock::Output::start(pcm, 0, true);
+    let out = audio::clock::Output::start(pcm, 0, true, None);
     let info = out.as_ref().map(|o| format!("{} at {} Hz", o.device, o.rate)).unwrap_or("no device".into());
     let clock = audio::clock::Clock::new(0.0, out);
     let t = std::time::Instant::now();

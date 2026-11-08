@@ -14,3 +14,5 @@ effectcraft-segment = { git = "https://github.com/storytold/effectcraft", rev = 
 serde_json = { workspace = true }
 matrixmultiply = "0.3"
 rayon = "1"
+wgpu = { workspace = true }
+pollster = { workspace = true }

@@ -26,6 +26,8 @@ pub use engine::vision::FaceMesh;
 pub struct Models {
     landmarker: FaceLandmarker,
     segmenter: tflite::Model,
+    /// The segmenter on the GPU, where there is one (about 12 ms a run on a laptop RTX 3060, against 100 on its CPU).
+    seg_gpu: Option<tflite::gpu::GpuModel>,
 }
 
 /// Where the models are: MOSHPIT_MODELS, else `models` next to the executable (a packaged app), else the Electron
@@ -51,7 +53,28 @@ impl Models {
         let read = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{f}: {e} (run pnpm models)"));
         let landmarker = FaceLandmarker::from_task(&read("face_landmarker.task")?)?;
         let segmenter = tflite::Model::read(&read("selfie_multiclass_256x256.tflite")?)?;
-        Ok(Models { landmarker, segmenter })
+        // The GPU unless MOSHPIT_VISION_GPU=off (or there's none: the CPU interpreter then).
+        let seg_gpu = if std::env::var("MOSHPIT_VISION_GPU").is_ok_and(|v| v == "off") { None } else { tflite::gpu::GpuModel::new(&segmenter).ok() };
+        Ok(Models { landmarker, segmenter, seg_gpu })
+    }
+
+    /// Where the segmenter runs: the GPU adapter's name, or "CPU".
+    pub fn segmenter_device(&self) -> String {
+        self.seg_gpu.as_ref().map_or_else(|| "CPU".into(), |g| g.adapter.clone())
+    }
+
+    /// The segmenter's class confidences (256×256×6) for its input, on the GPU when there is one.
+    fn run_segmenter(&self, x: &[f32]) -> Result<Vec<f32>, String> {
+        if let Some(g) = &self.seg_gpu {
+            if let Ok(mut out) = g.run(x) {
+                return Ok(out.swap_remove(0));
+            }
+        }
+        let mut out = self.segmenter.run(&[x])?;
+        if out.is_empty() {
+            return Err("segmenter: no output".into());
+        }
+        Ok(out.swap_remove(0))
     }
 
     /// Faces in a frame (up to four), as host/vision.ts: landmarks on the frame sampled to at most 640 px.
@@ -95,8 +118,7 @@ impl Models {
                 x[(y * N + xx) * 3..][..3].copy_from_slice(&[px[0] / 127.5 - 1.0, px[1] / 127.5 - 1.0, px[2] / 127.5 - 1.0]);
             }
         }
-        let out = self.segmenter.run(&[&x])?;
-        let conf = out.first().ok_or("segmenter: no output")?;
+        let conf = &self.run_segmenter(&x)?;
         // Confidences resized to the frame (bilinear), then the most likely class: each output row interpolates its
         // two source rows once, then each pixel its two columns; rows across the threads.
         let (w, h) = (f.width, f.height);

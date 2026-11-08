@@ -85,5 +85,31 @@ fn matches_mediapipe() {
         report.push(format!("{name}: segmentation agrees on {:.2}% of pixels; IoU{per}; {ts:?}", agree * 100.0));
         assert!(agree > 0.99, "{name}: segmentation agrees on {:.2}%", agree * 100.0);
     }
+    eprintln!("segmenter on {}", m.segmenter_device());
     eprintln!("{}", report.join("\n"));
+}
+
+/// The GPU segmenter (where there is a GPU) gives the CPU interpreter's classes.
+#[test]
+fn gpu_segmenter_matches_the_cpu() {
+    let Some(gpu) = models() else { return };
+    let dir = std::env::var_os("MOSHPIT_MODELS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../apps/desktop/resources/models"));
+    if gpu.segmenter_device() == "CPU" {
+        eprintln!("no GPU: skipped");
+        return;
+    }
+    // SAFETY: this test reads the variable only in Models::load, below, on this thread.
+    unsafe { std::env::set_var("MOSHPIT_VISION_GPU", "off") };
+    let cpu = Models::load(&dir).unwrap();
+    unsafe { std::env::remove_var("MOSHPIT_VISION_GPU") };
+    assert_eq!(cpu.segmenter_device(), "CPU");
+    let f = engine::io::decode_png(&std::fs::read(dir_oracle().join("portrait.png")).unwrap()).unwrap();
+    let (a, b) = (gpu.segment(&f).unwrap(), cpu.segment(&f).unwrap());
+    let same = a.iter().zip(&b).filter(|(x, y)| x == y).count() as f64 / a.len() as f64;
+    eprintln!("GPU ({}) and CPU classes agree on {:.4}% of pixels", gpu.segmenter_device(), same * 100.0);
+    assert!(same > 0.9999);
+}
+
+fn dir_oracle() -> PathBuf {
+    dir()
 }

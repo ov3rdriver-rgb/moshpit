@@ -4222,8 +4222,10 @@ dependencies = [
  "effectcraft-segment",
  "engine",
  "matrixmultiply",
+ "pollster 0.4.0",
  "rayon",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]

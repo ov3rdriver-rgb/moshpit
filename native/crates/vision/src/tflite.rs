@@ -17,6 +17,8 @@
 //! [`Model::run`] busy for minutes. The budgets leave wide headroom over the official
 //! MediaPipe face models.
 
+pub mod gpu;
+
 use effectcraft_segment::nn::{Conv, Depthwise, Linear};
 use rayon::prelude::*;
 

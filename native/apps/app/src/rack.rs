@@ -14,11 +14,15 @@ pub struct View {
     /// Cycle length in beats (None: the whole clip).
     cycle: Option<f64>,
     steps: i64,
+    /// The Comp tab is showing (with nothing selected it always does).
+    comp_tab: bool,
+    /// The selection last seen.
+    seen: Option<String>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4 }
+        View { add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None }
     }
 }
 
@@ -183,7 +187,7 @@ pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut 
                         ui.close();
                     }
                 }
-                if macros.len() < commands::MAX_MACROS && ui.button("Map to a new macro").on_hover_text("A new macro (comp settings > Macros), with this setting mapped over its whole range").clicked() {
+                if macros.len() < commands::MAX_MACROS && ui.button("Map to a new macro").on_hover_text("A new macro (on the Comp tab, under Macros), with this setting mapped over its whole range").clicked() {
                     actions.push(Action::MapNewMacro(target.clone()));
                     ui.close();
                 }
@@ -300,8 +304,33 @@ fn source_name(s: &Snap, src: &Value) -> String {
 }
 
 impl View {
+    /// Show the Comp tab (its macros, triggers and final chain).
+    pub fn show_comp(&mut self) {
+        self.comp_tab = true;
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
-        egui::ScrollArea::vertical().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| match (s.selected_clip(), s.selected_auto()) {
+        // A new selection brings its tab forward; the Comp tab stays reachable while something is selected.
+        if s.selected != self.seen {
+            self.seen = s.selected.clone();
+            if s.selected.is_some() {
+                self.comp_tab = false;
+            }
+        }
+        let (clip, auto) = (s.selected_clip(), s.selected_auto());
+        let has_sel = clip.is_some() || auto.is_some();
+        ui.horizontal(|ui| {
+            let label = if auto.is_some() { "Automation" } else { "Clip" };
+            if ui.add_enabled(has_sel, egui::Button::selectable(has_sel && !self.comp_tab, label)).on_hover_text("The selected clip's sources, base mix and effects").clicked() {
+                self.comp_tab = false;
+            }
+            if ui.selectable_label(!has_sel || self.comp_tab, "Comp").on_hover_text("The comp's settings, macros, triggers and final chain").clicked() {
+                self.comp_tab = true;
+            }
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| match (clip, auto) {
+            _ if self.comp_tab => self.comp(ui, s, actions),
             (Some((_, clip)), _) => self.clip(ui, s, clip, actions),
             (None, Some(auto)) => self.auto(ui, s, auto, actions),
             _ => self.comp(ui, s, actions),

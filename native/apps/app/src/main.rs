@@ -204,6 +204,10 @@ impl App {
                     let key = format!("macro:{}", s.rev);
                     let r = d.run_merged("macro.add", &json!({ "comp": s.comp["id"] }), &key).and_then(|m| d.run_merged("macro.map", &json!({ "macro": m, "target": target }), &key));
                     d.end_merge();
+                    if r.is_ok() {
+                        self.rack.show_comp();
+                        self.status = "Mapped to a new macro: it's on the rack's Comp tab, under Macros.".into();
+                    }
                     r.map(|_| ())
                 }
                 Action::Mixer(on) => {

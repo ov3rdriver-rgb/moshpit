@@ -11,6 +11,7 @@ use effectcraft_segment::face::Roi;
 use effectcraft_segment::mediapipe::FaceLandmarker;
 use engine::Frame;
 use std::path::{Path, PathBuf};
+use rayon::prelude::*;
 use std::sync::{Arc, Mutex, OnceLock};
 
 mod mesh;
@@ -96,26 +97,35 @@ impl Models {
         }
         let out = self.segmenter.run(&[&x])?;
         let conf = out.first().ok_or("segmenter: no output")?;
-        // Confidences resized to the frame (bilinear), then the most likely class.
+        // Confidences resized to the frame (bilinear), then the most likely class: each output row interpolates its
+        // two source rows once, then each pixel its two columns; rows across the threads.
         let (w, h) = (f.width, f.height);
+        let tap = |i: usize, n: usize| {
+            let p = ((i as f64 + 0.5) * N as f64 / n as f64 - 0.5).clamp(0.0, (N - 1) as f64);
+            let i0 = p.floor() as usize;
+            (i0, (i0 + 1).min(N - 1), (p - i0 as f64) as f32)
+        };
+        let cols: Vec<(usize, usize, f32)> = (0..w).map(|x| tap(x, w)).collect();
         let mut mask = vec![0u8; w * h];
-        for y in 0..h {
-            let fy = ((y as f64 + 0.5) * N as f64 / h as f64 - 0.5).clamp(0.0, (N - 1) as f64);
-            let (y0, y1, dy) = (fy.floor() as usize, (fy.floor() as usize + 1).min(N - 1), fy - fy.floor());
-            for xx in 0..w {
-                let fx = ((xx as f64 + 0.5) * N as f64 / w as f64 - 0.5).clamp(0.0, (N - 1) as f64);
-                let (x0, x1, dx) = (fx.floor() as usize, (fx.floor() as usize + 1).min(N - 1), fx - fx.floor());
-                let (mut best, mut bv) = (0u8, f64::NEG_INFINITY);
+        mask.par_chunks_mut(w.max(1)).enumerate().for_each(|(y, row)| {
+            let (y0, y1, dy) = tap(y, h);
+            let mut line = vec![0f32; N * 6];
+            for (i, v) in line.iter_mut().enumerate() {
+                *v = conf[y0 * N * 6 + i] * (1.0 - dy) + conf[y1 * N * 6 + i] * dy;
+            }
+            for (x, m) in row.iter_mut().enumerate() {
+                let (x0, x1, dx) = cols[x];
+                let (a, b) = (&line[x0 * 6..x0 * 6 + 6], &line[x1 * 6..x1 * 6 + 6]);
+                let (mut best, mut bv) = (0u8, f32::NEG_INFINITY);
                 for c in 0..6 {
-                    let at = |yy: usize, xq: usize| conf[(yy * N + xq) * 6 + c] as f64;
-                    let v = (at(y0, x0) * (1.0 - dx) + at(y0, x1) * dx) * (1.0 - dy) + (at(y1, x0) * (1.0 - dx) + at(y1, x1) * dx) * dy;
+                    let v = a[c] * (1.0 - dx) + b[c] * dx;
                     if v > bv {
                         (best, bv) = (c as u8, v);
                     }
                 }
-                mask[y * w + xx] = best;
+                *m = best;
             }
-        }
+        });
         Ok(mask)
     }
 }

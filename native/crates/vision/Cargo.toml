@@ -12,3 +12,5 @@ engine = { workspace = true }
 # EffectCraft (MIT OR Apache-2.0), pinned to one commit; updated on purpose only.
 effectcraft-segment = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 serde_json = { workspace = true }
+matrixmultiply = "0.3"
+rayon = "1"

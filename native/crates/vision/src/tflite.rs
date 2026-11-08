@@ -18,6 +18,7 @@
 //! MediaPipe face models.
 
 use effectcraft_segment::nn::{Conv, Depthwise, Linear};
+use rayon::prelude::*;
 
 
 type Result<T> = std::result::Result<T, String>;
@@ -224,6 +225,31 @@ enum Op {
     ResizeNearest(bool, bool),
     /// Weights [ic × (ky·kw + kx)·oc], bias, kernel, stride, padding before.
     TransposeConv { wt: Vec<f32>, b: Vec<f32>, k: [usize; 2], stride: [usize; 2], pad: [usize; 2], act: Act },
+}
+
+impl Op {
+    fn name(&self) -> &'static str {
+        match self {
+            Op::Pointwise(..) => "Pointwise",
+            Op::Conv(..) => "Conv",
+            Op::Depthwise(..) => "Depthwise",
+            Op::MaxPool { .. } => "MaxPool",
+            Op::Add(_) => "Add",
+            Op::Pad(_) => "Pad",
+            Op::Concat { .. } => "Concat",
+            Op::Reshape => "Reshape",
+            Op::Act(_) => "Act",
+            Op::Prelu(_) => "Prelu",
+            Op::Logistic => "Logistic",
+            Op::Mul(_) => "Mul",
+            Op::Transpose(_) => "Transpose",
+            Op::Softmax(_) => "Softmax",
+            Op::Sum(_) => "Sum",
+            Op::ResizeBilinear(..) => "ResizeBilinear",
+            Op::ResizeNearest(..) => "ResizeNearest",
+            Op::TransposeConv { .. } => "TransposeConv",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -680,6 +706,11 @@ impl Model {
         Some(c)
     }
 
+    /// Multiply-adds in one run (convolutions), for benchmarks.
+    pub fn macs(&self) -> u64 {
+        self.cost().map_or(0, |c| c.macs)
+    }
+
     /// The shape of input `k`.
     pub fn input_shape(&self, k: usize) -> Option<&[usize]> {
         self.inputs.get(k).and_then(|&i| self.shapes.get(i)).map(Vec::as_slice)
@@ -701,7 +732,10 @@ impl Model {
             }
             vals[id] = Some(x.to_vec());
         }
+        let prof = std::env::var_os("TFLITE_PROFILE").is_some();
+        let mut times: std::collections::BTreeMap<String, (f64, usize)> = Default::default();
         for (k, s) in self.steps.iter().enumerate() {
+            let t0 = std::time::Instant::now();
             let y = {
                 let get = |i: usize| -> Result<&[f32]> {
                     vals.get(i)
@@ -715,21 +749,14 @@ impl Model {
                 let (h, w) = (xs.get(1).copied().unwrap_or(1), xs.get(2).copied().unwrap_or(1));
                 let (oh, ow) = (ys.get(1).copied().unwrap_or(1), ys.get(2).copied().unwrap_or(1));
                 let y = match &s.op {
-                    Op::Pointwise(l, a) => {
-                        let mut y = l.forward(x, h * w);
-                        a.apply(&mut y);
-                        y
-                    }
-                    Op::Conv(c, pad, a) => {
-                        let mut y = c.forward_sized(x, h, w, oh, ow, *pad);
-                        a.apply(&mut y);
-                        y
-                    }
+                    Op::Pointwise(l, a) => dense(x, x.len() / l.inp.max(1), l.inp, &l.wt, l.out, &l.b, *a),
+                    Op::Conv(c, pad, a) => conv(c, x, [h, w], [oh, ow], *pad, *a),
                     Op::Depthwise(d, pad, a) => {
                         let mut y = d.forward_sized(x, h, w, oh, ow, *pad);
-                        a.apply(&mut y);
+                        act_par(*a, &mut y);
                         y
                     }
+
                     Op::MaxPool { k, stride, pad, act } => {
                         let mut y = max_pool(x, [h, w], *xs.last().unwrap_or(&1), [oh, ow], *k, *stride, *pad);
                         act.apply(&mut y);
@@ -737,7 +764,7 @@ impl Model {
                     }
                     Op::Add(a) => {
                         let b = get(s.inputs[1])?;
-                        let mut y = if b.len() == x.len() { x.iter().zip(b).map(|(p, q)| p + q).collect() } else { broadcast(x, xs, b, &self.shapes[s.inputs[1]], ys, |p, q| p + q)? };
+                        let mut y = if b.len() == x.len() { x.par_iter().zip(b.par_iter()).map(|(p, q)| p + q).collect() } else { broadcast(x, xs, b, &self.shapes[s.inputs[1]], ys, |p, q| p + q)? };
                         a.apply(&mut y);
                         y
                     }
@@ -761,7 +788,7 @@ impl Model {
                     Op::Logistic => x.iter().map(|v| 1.0 / (1.0 + (-v).exp())).collect(),
                     Op::Mul(a) => {
                         let b = get(s.inputs[1])?;
-                        let mut y = if b.len() == x.len() { x.iter().zip(b).map(|(p, q)| p * q).collect() } else { broadcast(x, xs, b, &self.shapes[s.inputs[1]], ys, |p, q| p * q)? };
+                        let mut y = if b.len() == x.len() { x.par_iter().zip(b.par_iter()).map(|(p, q)| p * q).collect() } else { broadcast(x, xs, b, &self.shapes[s.inputs[1]], ys, |p, q| p * q)? };
                         a.apply(&mut y);
                         y
                     }
@@ -789,8 +816,7 @@ impl Model {
                         let cin = *xs.last().unwrap_or(&1);
                         let oc = b.len();
                         let n = k[0] * k[1] * oc;
-                        let mut cols = vec![0.0f32; h * w * n];
-                        effectcraft_segment::nn::gemm(x, h * w, cin, wt, n, &mut cols);
+                        let cols = dense(x, h * w, cin, wt, n, &vec![0.0; n], Act::None);
                         let mut y = vec![0.0f32; oh * ow * oc];
                         for iy in 0..h {
                             for ix in 0..w {
@@ -819,12 +845,21 @@ impl Model {
                 }
                 y
             };
+            if prof {
+                let key = if std::env::var_os("TFLITE_PROFILE_SHAPES").is_some() { format!("{} {:?}->{:?}", s.op.name(), self.shapes[s.inputs[0]], self.shapes[s.output]) } else { s.op.name().to_string() };
+                let e = times.entry(key).or_default();
+                e.0 += t0.elapsed().as_secs_f64() * 1000.0;
+                e.1 += 1;
+            }
             vals[s.output] = Some(y);
             for &i in &s.inputs {
                 if self.last_use[i] == k {
                     vals[i] = None;
                 }
             }
+        }
+        if prof {
+            eprintln!("tflite ms (count): {times:?}");
         }
         self.outputs.iter().map(|&o| vals[o].take().or_else(|| self.consts[o].clone()).ok_or_else(|| "an output was not computed".to_string())).collect()
     }
@@ -866,6 +901,82 @@ fn max_pool(x: &[f32], [h, w]: [usize; 2], c: usize, [oh, ow]: [usize; 2], k: [u
     y
 }
 
+/// Rows per parallel block: about two blocks a thread (each block packs the weights once, so blocks stay large;
+/// EffectCraft's `nn::gemm` uses 64-row blocks, which repack them hundreds of times for a 1×1 layer).
+fn block_rows(m: usize) -> usize {
+    m.div_ceil(rayon::current_num_threads().max(1) * 2).max(64)
+}
+
+/// A fused dense layer over rows: `y[m×n] = act(a[m×k] · w[k×n] + bias)`, the bias, the multiply and the
+/// activation done together per block of rows, blocks across the threads.
+fn dense(a: &[f32], m: usize, k: usize, w: &[f32], n: usize, bias: &[f32], act: Act) -> Vec<f32> {
+    let mut y = vec![0f32; m * n];
+    if m == 0 || n == 0 || a.len() < m * k || w.len() < k * n || bias.len() < n {
+        return y;
+    }
+    let block = block_rows(m);
+    y.par_chunks_mut(block * n).enumerate().for_each(|(i, oc)| {
+        let rows = oc.len() / n;
+        for r in oc.chunks_mut(n) {
+            r.copy_from_slice(&bias[..n]);
+        }
+        let a = &a[i * block * k..][..rows * k];
+        // SAFETY: a is rows×k, w k×n and oc rows×n, row-major with the strides given.
+        unsafe { matrixmultiply::sgemm(rows, k, n, 1.0, a.as_ptr(), k as isize, 1, w.as_ptr(), n as isize, 1, 1.0, oc.as_mut_ptr(), n as isize, 1) };
+        act.apply(oc);
+    });
+    y
+}
+
+/// An activation over a whole tensor, in parallel.
+fn act_par(a: Act, y: &mut [f32]) {
+    if a != Act::None {
+        y.par_chunks_mut(1 << 16).for_each(|c| a.apply(c));
+    }
+}
+
+/// A k×k convolution (NHWC, weights `[(ky·ks + kx)·inp + ci] × out`) with its bias and activation: patches for a
+/// band of output rows, then one matrix multiply per band, bands across the threads.
+fn conv(c: &Conv, x: &[f32], [h, w]: [usize; 2], [oh, ow]: [usize; 2], pad: [usize; 2], act: Act) -> Vec<f32> {
+    let (ks, inp, out) = (c.ks, c.inp, c.out);
+    let kk = ks * ks * inp;
+    let mut y = vec![0f32; oh * ow * out];
+    if x.len() < h * w * inp || c.wt.len() < kk * out || c.b.len() < out {
+        return y;
+    }
+    let band = oh.div_ceil(rayon::current_num_threads().max(1) * 2).max(1);
+    y.par_chunks_mut(band * ow * out).enumerate().for_each(|(bi, yc)| {
+        let rows = yc.len() / (ow * out);
+        let mut patch = vec![0.0f32; rows * ow * kk];
+        for r in 0..rows {
+            let oy = bi * band + r;
+            for ox in 0..ow {
+                for ky in 0..ks {
+                    let iy = (oy * c.stride + ky) as isize - pad[0] as isize;
+                    if iy < 0 || iy >= h as isize {
+                        continue;
+                    }
+                    for kx in 0..ks {
+                        let ix = (ox * c.stride + kx) as isize - pad[1] as isize;
+                        if ix < 0 || ix >= w as isize {
+                            continue;
+                        }
+                        let src = (iy as usize * w + ix as usize) * inp;
+                        let dst = (r * ow + ox) * kk + (ky * ks + kx) * inp;
+                        patch[dst..dst + inp].copy_from_slice(&x[src..src + inp]);
+                    }
+                }
+            }
+        }
+        for px in yc.chunks_mut(out) {
+            px.copy_from_slice(&c.b[..out]);
+        }
+        // SAFETY: patch is (rows·ow)×kk, wt kk×out, yc (rows·ow)×out, all row-major.
+        unsafe { matrixmultiply::sgemm(rows * ow, kk, out, 1.0, patch.as_ptr(), kk as isize, 1, c.wt.as_ptr(), out as isize, 1, 1.0, yc.as_mut_ptr(), out as isize, 1) };
+        act.apply(yc);
+    });
+    y
+}
 /// Strides of a row-major shape.
 fn strides(shape: &[usize]) -> Vec<usize> {
     let mut s = vec![1usize; shape.len()];
@@ -876,7 +987,7 @@ fn strides(shape: &[usize]) -> Vec<usize> {
 }
 
 /// A binary op with numpy broadcasting (shapes right-aligned; size-1 dimensions repeat).
-fn broadcast(a: &[f32], sa: &[usize], b: &[f32], sb: &[usize], out: &[usize], f: impl Fn(f32, f32) -> f32) -> Result<Vec<f32>> {
+fn broadcast(a: &[f32], sa: &[usize], b: &[f32], sb: &[usize], out: &[usize], f: impl Fn(f32, f32) -> f32 + Sync) -> Result<Vec<f32>> {
     let r = out.len();
     let align = |s: &[usize]| -> Result<Vec<usize>> {
         if s.len() > r {
@@ -887,9 +998,34 @@ fn broadcast(a: &[f32], sa: &[usize], b: &[f32], sb: &[usize], out: &[usize], f:
         Ok(v)
     };
     let (sa, sb) = (align(sa)?, align(sb)?);
+    let n: usize = out.iter().product();
+    // Fast paths: one side is the whole output and the other repeats along the leading dimensions (a per-channel
+    // vector, a [1, h, w, c] map) or along the last one only ([1, h, w, 1]).
+    let suffix = |s: &[usize]| {
+        let first = s.iter().position(|&d| d != 1).unwrap_or(r);
+        s[first..] == out[first..]
+    };
+    let per_pixel = |s: &[usize]| r > 0 && s[r - 1] == 1 && s[..r - 1] == out[..r - 1];
+    if sa == out && b.len() == sb.iter().product::<usize>() {
+        if suffix(&sb) && !b.is_empty() {
+            return Ok(a.par_iter().enumerate().map(|(i, &p)| f(p, b[i % b.len()])).collect());
+        }
+        if per_pixel(&sb) {
+            let c = out[r - 1].max(1);
+            return Ok(a.par_iter().enumerate().map(|(i, &p)| f(p, b[i / c])).collect());
+        }
+    }
+    if sb == out && a.len() == sa.iter().product::<usize>() {
+        if suffix(&sa) && !a.is_empty() {
+            return Ok(b.par_iter().enumerate().map(|(i, &q)| f(a[i % a.len()], q)).collect());
+        }
+        if per_pixel(&sa) {
+            let c = out[r - 1].max(1);
+            return Ok(b.par_iter().enumerate().map(|(i, &q)| f(a[i / c], q)).collect());
+        }
+    }
     let (ta, tb) = (strides(&sa), strides(&sb));
     let to = strides(out);
-    let n: usize = out.iter().product();
     let mut y = Vec::with_capacity(n);
     for i in 0..n {
         let (mut ia, mut ib, mut rem) = (0, 0, i);

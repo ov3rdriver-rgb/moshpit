@@ -41,6 +41,9 @@ pub struct Monitor {
     long: f64,
     ms: f64,
     tick: u64,
+    /// Keep each new picture for 	ake_fresh (while Spout sends).
+    pub keep: bool,
+    fresh: Option<engine::Frame>,
 }
 
 impl Monitor {
@@ -61,7 +64,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0 }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None }
     }
 
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
@@ -87,6 +90,9 @@ impl Monitor {
             match d.result {
                 Ok(img) => {
                     self.upload(ctx, &img);
+                    if self.keep {
+                        self.fresh = Some(img);
+                    }
                     self.shown = Some(d.key);
                     self.error = None;
                     self.ms = d.ms;
@@ -114,8 +120,16 @@ impl Monitor {
     /// A frame from the player.
     pub fn show_frame(&mut self, ctx: &egui::Context, img: engine::Frame, rev: u64, frame: f64) {
         self.upload(ctx, &img);
+        if self.keep {
+            self.fresh = Some(img);
+        }
         self.shown = Some(Key { rev, comp: String::new(), frame, long: self.long, tick: self.tick });
         self.error = None;
+    }
+
+    /// The newest picture since the last call (only while keep is set).
+    pub fn take_fresh(&mut self) -> Option<engine::Frame> {
+        self.fresh.take()
     }
 
     /// The picture shown (for the output window).

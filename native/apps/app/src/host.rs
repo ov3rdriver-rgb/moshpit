@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?}` adds a camera to the bin or opens / closes the output window, `app.variations {}` opens the variations grid. Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid. Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -51,7 +51,7 @@ impl control::Host for Host {
 
 impl Inbox {
     /// Answer what the API asked since the last frame.
-    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>) {
+    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>, perform: &crate::perform::Perform) {
         while let Ok(r) = self.rx.try_recv() {
             match r.method.as_str() {
                 "app.select" => {
@@ -69,7 +69,10 @@ impl Inbox {
                     if let Some(o) = r.params.get("output").and_then(Value::as_bool) {
                         actions.push(Action::Perform(crate::perform::Do::Output(o)));
                     }
-                    let _ = r.reply.send(Ok(Value::Null));
+                    if let Some(o) = r.params.get("spout").and_then(Value::as_bool) {
+                        actions.push(Action::Perform(crate::perform::Do::Spout(o)));
+                    }
+                    let _ = r.reply.send(Ok(perform.state()));
                 }
                 "app.variations" => {
                     actions.push(Action::Variations);

@@ -1,6 +1,7 @@
 //! Performing (perform.ts): live cameras and capture cards as media, a live audio input analysed for the "live"
 //! track and its onset triggers, and the output window (the monitor's picture on another screen; Esc in it closes
-//! it, double-click toggles full screen). While the output is open, keys 1–6 load recipes onto the target clip.
+//! it, double-click toggles full screen) and Spout output (the monitor's pictures as a Spout sender, at the size they
+//! render at; platform::spout). While the output is open, keys 1–6 load recipes onto the target clip.
 
 use crate::{Action, Snap};
 use control::Control;
@@ -17,6 +18,7 @@ pub enum Do {
     Output(bool),
     Display(usize),
     Fullscreen(bool),
+    Spout(bool),
 }
 
 #[derive(Default)]
@@ -31,6 +33,8 @@ pub struct Perform {
     closed: Arc<Mutex<bool>>,
     /// A camera being opened (it can take seconds, or never answer): its name and the result.
     opening: Option<std::sync::mpsc::Receiver<(String, Result<(usize, usize), String>)>>,
+    /// The Spout sender, while sending.
+    pub spout: Option<platform::spout::Sender>,
 }
 
 /// Open a project's cameras again by name, in the background (a camera takes a moment).
@@ -115,6 +119,15 @@ impl Perform {
             if ui.checkbox(&mut fs, "Full screen").clicked() {
                 actions.push(Action::Perform(Do::Fullscreen(fs)));
             }
+            ui.separator();
+            let mut on = self.spout.is_some();
+            let tip = match &self.spout {
+                Some(s) => format!("Sending as \"{}\" to Spout receivers (Resolume, TouchDesigner, OBS…): {} frames", s.name(), s.stats().frames.load(std::sync::atomic::Ordering::Relaxed)),
+                None => "Send the picture to Spout receivers (Resolume, TouchDesigner, OBS with its Spout plugin…)".into(),
+            };
+            if ui.checkbox(&mut on, "Spout output").on_hover_text(tip).clicked() {
+                actions.push(Action::Perform(Do::Spout(on)));
+            }
         });
     }
 
@@ -172,6 +185,21 @@ impl Perform {
                 ctx.send_viewport_cmd_to(output_id(), egui::ViewportCommand::Fullscreen(on));
                 Ok(String::new())
             }
+            Do::Spout(false) => {
+                self.spout = None;
+                Ok("Stopped Spout output.".into())
+            }
+            Do::Spout(true) => {
+                if let Some(s) = &self.spout {
+                    return Ok(format!("Already sending to Spout as \"{}\".", s.name()));
+                }
+                let name = std::env::var("MOSHPIT_SPOUT_NAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| platform::spout::DEFAULT_NAME.into());
+                let s = platform::spout::Sender::start(&name)?;
+                let msg = format!("Sending to Spout as \"{}\": pick it in the receiver.", s.name());
+                self.spout = Some(s);
+                ctx.request_repaint();
+                Ok(msg)
+            }
         }
     }
 
@@ -192,6 +220,23 @@ impl Perform {
             }
             Err(e) => e,
         })
+    }
+
+    /// Send a new picture to Spout (while it runs).
+    pub fn send(&self, img: engine::Frame) {
+        if let Some(s) = &self.spout {
+            s.send(img.width, img.height, img.data);
+        }
+    }
+
+    /// The Live state for `app.live`: the output window and the Spout sender.
+    pub fn state(&self) -> Value {
+        let spout = self.spout.as_ref().map(|s| {
+            let st = s.stats();
+            let (w, h) = *st.size.lock().unwrap();
+            json!({ "name": s.name(), "frames": st.frames.load(std::sync::atomic::Ordering::Relaxed), "dropped": st.dropped.load(std::sync::atomic::Ordering::Relaxed), "width": w, "height": h, "error": st.error.lock().unwrap().clone() })
+        });
+        json!({ "output": self.output, "spout": spout, "senders": platform::spout::senders() })
     }
 
     /// Draw the output window (when open) with the monitor's texture.

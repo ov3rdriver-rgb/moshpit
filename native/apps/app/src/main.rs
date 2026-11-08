@@ -620,7 +620,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let s = self.snap();
         let mut actions = vec![];
-        self.host.serve(&ctx, &self.ctl, &mut actions);
+        self.host.serve(&ctx, &self.ctl, &mut actions, &self.perform);
         self.drive_player(&s);
         // While playing, the player's frames go to the monitor and set the playhead.
         if let Some(p) = &mut self.playing {
@@ -714,6 +714,11 @@ impl eframe::App for App {
         }
         if let Some(m) = self.perform.poll(&self.ctl) {
             self.status = m;
+        }
+        // Spout gets each new picture the monitor shows.
+        self.monitor.keep = self.perform.spout.is_some();
+        if let Some(img) = self.monitor.take_fresh() {
+            self.perform.send(img);
         }
         let bg = s.comp["background"].as_str().unwrap_or("").to_string();
         self.perform.output_window(&ctx, self.monitor.texture(), &bg);

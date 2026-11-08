@@ -189,6 +189,23 @@ try {
   await rpc('app.screenshot', { out: join(dir, 'perform.png') });
   await rpc('app.live', { output: false });
   await new Promise((r) => setTimeout(r, 300));
+  // Spout: the sender is listed, gets the monitor's pictures, and leaves the list when stopped (Windows only).
+  if (process.platform === 'win32') {
+    await rpc('app.live', { spout: true });
+    await rpc('seek', { frame: 12 });
+    let live;
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      live = await rpc('app.live', {});
+      if (live.spout?.frames > 0) break;
+    }
+    assert.ok(live.spout?.frames > 0 && live.spout.width > 0, `Spout sends frames (${JSON.stringify(live.spout)})`);
+    assert.ok(live.senders.includes(live.spout.name), `the sender is in Spout's list (${live.senders})`);
+    await rpc('app.live', { spout: false });
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await rpc('app.live', {});
+    assert.ok(!after.spout && !after.senders.includes(live.spout.name), 'stopping takes the sender out of the list');
+  }
   assert.ok((await rpc('state')).comp, 'the app still answers after the output window');
   if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png', 'variations.png', 'nodes.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');

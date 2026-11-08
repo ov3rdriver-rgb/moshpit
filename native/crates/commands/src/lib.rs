@@ -26,7 +26,7 @@ mod triggers;
 
 pub use controls::source_label;
 pub use audio::{audible_clips, locate_audio_clip, locate_audio_track};
-pub use automation::{draw_steps, locate_auto_clip, pattern_uses, prune_patterns};
+pub use automation::{AUDIO_FEATURES, PRESETS, draw_steps, locate_auto_clip, pattern_uses, pattern_value, prune_patterns};
 pub use doc::new_project;
 pub use groups::group_of;
 pub use macros::MAX_MACROS;

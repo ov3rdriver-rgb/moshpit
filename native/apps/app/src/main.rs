@@ -43,6 +43,8 @@ pub enum Action {
     Import(Vec<PathBuf>),
     /// Put a media item on the timeline at the playhead (on the selected track, or the top one).
     Place(String),
+    /// Automate a setting (its target) with a "curve" or from "audio": a lane and a clip, one undo step.
+    Automate(Value, String),
     Status(String),
 }
 
@@ -63,6 +65,11 @@ pub struct Snap {
 impl Snap {
     pub fn media(&self, id: &str) -> Option<&Value> {
         self.project["media"].as_array()?.iter().find(|m| m["id"] == id)
+    }
+    /// The selected automation clip.
+    pub fn selected_auto(&self) -> Option<&Value> {
+        let sel = self.selected.as_deref()?;
+        self.comp["automation"].as_array()?.iter().find_map(|t| t["clips"].as_array()?.iter().find(|k| k["id"] == sel))
     }
     /// The selected clip (picture), with its track index.
     pub fn selected_clip(&self) -> Option<(usize, &Value)> {
@@ -183,6 +190,10 @@ impl App {
                     drop(d);
                     self.place(&media, s)
                 }
+                Action::Automate(target, kind) => {
+                    drop(d);
+                    self.automate(target, &kind, s)
+                }
                 Action::Status(m) => {
                     self.status = m;
                     Ok(())
@@ -236,6 +247,34 @@ impl App {
                 let _ = d.run("clip.link", &json!({ "clip": clip, "audio": a }));
             }
         }
+        d.selected = clip.as_str().map(str::to_string);
+        Ok(())
+    }
+
+    /// Automate a setting: a new lane (named for it) with a clip over the setting's clip, else the whole comp.
+    fn automate(&mut self, target: Value, kind: &str, s: &Snap) -> Result<(), String> {
+        let comp = &s.comp;
+        if kind == "audio" && !comp["audio"].as_array().into_iter().flatten().any(|t| t["clips"].as_array().is_some_and(|c| !c.is_empty())) {
+            return Err("Audio automation follows an audio track: put a song on the timeline first.".into());
+        }
+        // The picture clip the setting lives in (its base mix, or an effect in its chain or graph).
+        let host = comp["tracks"].as_array().into_iter().flatten().flat_map(|t| t["clips"].as_array().into_iter().flatten()).find(|k| {
+            k["id"] == target["base"] || commands::doc::clip_chains(k).into_iter().flatten().any(|f| target.get("effect").is_some() && f["id"] == target["effect"])
+        });
+        let (start, length) = match host {
+            Some(k) => (k["start"].as_f64().unwrap_or(0.0), k["length"].as_f64().unwrap_or(1.0)),
+            None => (0.0, comp["frames"].as_f64().unwrap_or(1.0)),
+        };
+        let name = rack::target_label(s, &target);
+        let key = format!("automate:{}", s.rev);
+        let mut d = self.ctl.doc();
+        let track = d.run_merged("auto.addTrack", &json!({ "comp": comp["id"], "name": name }), &key)?;
+        let mut args = json!({ "track": track, "start": start, "length": length.max(1.0), "target": target, "kind": kind });
+        if kind == "curve" {
+            args["preset"] = json!("flat");
+        }
+        let clip = d.run_merged("auto.addClip", &args, &key)?;
+        d.end_merge();
         d.selected = clip.as_str().map(str::to_string);
         Ok(())
     }

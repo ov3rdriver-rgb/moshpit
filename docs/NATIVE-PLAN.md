@@ -237,8 +237,8 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 
 **How it's built and checked:** the document is `control`'s, and the app runs the control API, so `apps/desktop/e2e/app-native.mjs` drives the real window (edits, selection, window screenshots through `app.screenshot`, render, save and reopen, undo, playback, the MCP server) and checks the window never edits the project by itself. Panels are fixed and resizable (no egui_dock yet), and labels are plain text (egui's bundled fonts have no icon glyphs); both wait for the design.
 
-### N5: Desktop app, part 2: everything, large
-- [ ] Lanes and the curve editor, mixer, nodes, takes, variations, triggers, macros, controls.
+### N5: Desktop app, part 2: everything, large: **under way**
+- [ ] Lanes and the curve editor, mixer, nodes, takes, variations, triggers, macros, controls. Done so far: automation lanes (curve clips draw their curve, audio followers their feature; move, trim, split, delete, linked copies), the curve editor on the lane (add, drag and delete points; presets cycling in note divisions or bars; loop; make unique), follower settings, Automate from any slider's right-click; takes (a clip's own seed, New, Prev/Next) and each effect's seed mode.
 - [ ] Live: MIDI, OSC, camera, mic, output window, Spout.
 - [ ] Vision: face mesh, face glitch, AI cut-out, tracker.
 

@@ -353,6 +353,11 @@ The Rust rebuild renders whole comps over time and exports them (docs/NATIVE-PLA
 - **The command layer** (`crates/commands`): all 108 commands, the same names, arguments and messages, with undo. Checked against TypeScript command by command: `pnpm --filter @moshpit/project oracle` records the 661 commands the project tests and extra scenarios run, and the port gives the same project (key order included), result or error for every one.
 - **The control API** (`crates/control`, `cli serve [project | --new images…]`): the Electron app's WebSocket JSON-RPC methods (commands, run, state, effects, recipes, setParam, loadRecipe, trigger, render, seek, play, pause, undo, redo, open, save) with the same token and origin checks and `~/.moshpit/control.json`, so the MCP server (`packages/cli`) edits and renders natively without a change. `apps/desktop/e2e/control-native.mjs` runs control.mjs's checks against it.
 - **Exports meet the budget**: the default chain on a 1080p video renders at 1.2–1.4× real time (budget 2×; it was 2.7×). H.264 goes through the OS's hardware encoder when there is one (`--encoder auto|hardware|software`; software gives the same file on every machine), and five default-chain effects are faster with identical pixels.
+## Native N5, part 1: automation lanes (2026-11-08)
+
+- **Automation lanes** on the native timeline: curve clips show their curve, audio followers what they follow; move, trim, split, delete, linked and independent copies; mute and remove a lane. Rows scroll vertically when they don't fit (wheel; Shift+wheel scrolls in time; middle-drag pans both ways).
+- **The curve editor** opens on the selected curve clip's lane: click to add a point, drag to move one, right-click or double-click to delete one; drag the clip by its top strip. The rack offers presets cycling every 1/16 to 8 bars or once over the clip, loop, make unique.
+- **Automate** from any slider's right-click (with a curve, or from audio); the rack edits a follower's track, feature, amount, attack, release and invert.
 ## Native N4: the desktop app, part 1 (2026-11-08)
 
 The native app (`native/apps/app`, working name `app`) is usable:

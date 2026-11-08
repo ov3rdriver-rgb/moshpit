@@ -8,9 +8,18 @@ use eframe::egui::{self, RichText};
 use engine::params::{Kind, ParamDef};
 use serde_json::{Value, json};
 
-#[derive(Default)]
 pub struct View {
     add_effect: String,
+    preset: String,
+    /// Cycle length in beats (None: the whole clip).
+    cycle: Option<f64>,
+    steps: i64,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View { add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4 }
+    }
 }
 
 const FIT_KEYS: [&str; 5] = ["fit", "px", "py", "scale", "turn"];
@@ -21,10 +30,19 @@ struct Edit {
     value: Option<Value>,
     merge: bool,
     ended: bool,
+    /// The control, for its right-click menu.
+    resp: Option<egui::Response>,
 }
 
 fn edit(value: Option<Value>, merge: bool, ended: bool) -> Edit {
-    Edit { value, merge, ended }
+    Edit { value, merge, ended, resp: None }
+}
+
+impl Edit {
+    fn on(mut self, r: egui::Response) -> Edit {
+        self.resp = Some(r);
+        self
+    }
 }
 
 /// One param's control.
@@ -39,24 +57,24 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
             // Rounded to the step's decimals (0.7, not 0.7000000000000001), and only what the user did.
             let decimals = (-step.log10().floor()).max(0.0).min(9.0) as i32;
             let x = (x * 10f64.powi(decimals)).round() / 10f64.powi(decimals);
-            edit((by_user(&r) && x != old).then(|| engine::params::num_value(x)), true, ended)
+            edit((by_user(&r) && x != old).then(|| engine::params::num_value(x)), true, ended).on(r)
         }
         Kind::Enum { options, default } => {
             let cur = v.as_str().unwrap_or(default).to_string();
             let mut out = None;
-            egui::ComboBox::from_label(label).selected_text(&cur).show_ui(ui, |ui| {
+            let r = egui::ComboBox::from_label(label).selected_text(&cur).show_ui(ui, |ui| {
                 for o in options {
                     if ui.selectable_label(cur == *o, *o).clicked() && cur != *o {
                         out = Some(json!(o));
                     }
                 }
             });
-            edit(out, false, false)
+            edit(out, false, false).on(r.response)
         }
         Kind::Bool { default } => {
             let mut b = v.as_bool().unwrap_or(*default);
             let r = ui.checkbox(&mut b, label);
-            edit((r.clicked() && r.changed()).then(|| json!(b)), false, false)
+            edit((r.clicked() && r.changed()).then(|| json!(b)), false, false).on(r)
         }
         Kind::Color { default } => {
             let mut text = v.as_str().unwrap_or(default).to_string();
@@ -104,6 +122,75 @@ fn push(actions: &mut Vec<Action>, e: Edit, name: &str, mut args: Value, key: St
     if e.ended {
         actions.push(Action::EndMerge);
     }
+}
+
+/// A human name for what an automation clip drives, e.g. "RGB split > Red X" or "Track 2 > opacity".
+pub fn target_label(s: &Snap, t: &Value) -> String {
+    let comp = &s.comp;
+    let find = |key: &str, id: &Value| comp[key].as_array().and_then(|a| a.iter().find(|x| x["id"] == *id)).and_then(|x| x["name"].as_str()).map(str::to_string);
+    let param = t["param"].as_str().unwrap_or("");
+    if t.get("macro").is_some() {
+        return format!("Macro > {}", find("macros", &t["macro"]).unwrap_or("missing macro".into()));
+    }
+    if t.get("track").is_some() {
+        let name = find("tracks", &t["track"]).unwrap_or("missing track".into());
+        return if t["prop"] == "send" { format!("{name} > send to {}", find("tracks", &t["to"]).unwrap_or("a missing return".into())) } else { format!("{name} > opacity") };
+    }
+    if t.get("base").is_some() {
+        let l = engine::basemix::base_params().iter().find(|d| d.key == param).map_or(param, |d| d.label);
+        return format!("Base mix > {l}");
+    }
+    if let Some(m) = t.get("media").and_then(|m| s.media(m.as_str().unwrap_or(""))) {
+        let l = m["generator"]["type"].as_str().and_then(engine::generators::generator).and_then(|g| g.params.iter().find(|d| d.key == param)).map_or(param, |d| d.label);
+        return format!("{} > {l}", m["name"].as_str().unwrap_or("generator"));
+    }
+    let fx = commands::doc::comp_effects(comp).into_iter().find(|f| f["id"] == t["effect"]);
+    match fx.and_then(|f| engine::effects::effect(f["type"].as_str().unwrap_or(""))) {
+        Some(d) => format!("{} > {}", d.label, d.params.iter().find(|p| p.key == param).map_or(param, |p| p.label)),
+        None => format!("missing effect > {param}"),
+    }
+}
+
+/// Automation clips in the comp driving `t`.
+fn clips_for(s: &Snap, t: &Value) -> Vec<String> {
+    let same = |a: &Value| serde_json::to_string(a).ok() == serde_json::to_string(t).ok();
+    s.comp["automation"].as_array().into_iter().flatten().flat_map(|tr| tr["clips"].as_array().into_iter().flatten()).filter(|k| same(&k["target"])).filter_map(|k| k["id"].as_str().map(str::to_string)).collect()
+}
+
+/// A setting's right-click menu: automate it with a curve or from audio, or find its automation.
+fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut Vec<Action>) {
+    r.context_menu(|ui| {
+        if ui.button("Automate with a curve").on_hover_text("A curve automation clip for this setting, over its clip (or the whole comp)").clicked() {
+            actions.push(Action::Automate(target.clone(), "curve".into()));
+            ui.close();
+        }
+        if ui.button("Automate from audio").on_hover_text("An automation clip that follows an audio track: level, onsets or a frequency band").clicked() {
+            actions.push(Action::Automate(target.clone(), "audio".into()));
+            ui.close();
+        }
+        let existing = clips_for(s, &target);
+        if let Some(first) = existing.first() {
+            if ui.button(format!("Select its automation ({})", existing.len())).clicked() {
+                actions.push(Action::Select(Some(first.clone())));
+                ui.close();
+            }
+        }
+    });
+}
+
+/// Preset cycle lengths as in music software: note divisions (1/4 is one beat), bars, or the whole clip.
+fn cycles(per_bar: f64) -> Vec<(&'static str, Option<f64>)> {
+    vec![
+        ("1/16", Some(0.25)),
+        ("1/8", Some(0.5)),
+        ("1/4", Some(1.0)),
+        ("1/2", Some(2.0)),
+        ("1 bar", Some(per_bar)),
+        ("2 bars", Some(2.0 * per_bar)),
+        ("4 bars", Some(4.0 * per_bar)),
+        ("8 bars", Some(8.0 * per_bar)),
+        ("whole clip", None),
+    ]
 }
 
 /// A seed for "New": 0–999998, as the Electron app's randomSeed.
@@ -184,10 +271,127 @@ fn source_name(s: &Snap, src: &Value) -> String {
 
 impl View {
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
-        egui::ScrollArea::vertical().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| match s.selected_clip() {
-            Some((_, clip)) => self.clip(ui, s, clip, actions),
-            None => self.comp(ui, s, actions),
+        egui::ScrollArea::vertical().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| match (s.selected_clip(), s.selected_auto()) {
+            (Some((_, clip)), _) => self.clip(ui, s, clip, actions),
+            (None, Some(auto)) => self.auto(ui, s, auto, actions),
+            _ => self.comp(ui, s, actions),
         });
+    }
+
+    /// The selected automation clip: a curve's presets, loop and copies, or an audio follower's settings.
+    fn auto(&mut self, ui: &mut egui::Ui, s: &Snap, clip: &Value, actions: &mut Vec<Action>) {
+        let kid = clip["id"].as_str().unwrap_or("").to_string();
+        let curve = clip["kind"] == "curve";
+        ui.horizontal(|ui| {
+            theme::heading(ui, if curve { "Curve automation" } else { "Audio automation" });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("x").on_hover_text("Deselect (Esc)").clicked() {
+                    actions.push(Action::Select(None));
+                }
+            });
+        });
+        ui.label(format!("> {}", target_label(s, &clip["target"])));
+        ui.label(RichText::new(format!("frames {}–{}", clip["start"], clip["start"].as_f64().unwrap_or(0.0) + clip["length"].as_f64().unwrap_or(0.0))).small().color(T.dim));
+        ui.separator();
+        if curve {
+            ui.label(RichText::new("Edit the curve on its lane: click to add a point, drag points, right-click or double-click to delete one. Drag the clip by its top strip.").small().color(T.dim));
+            let per_bar = s.project["tempo"]["beatsPerBar"].as_f64().unwrap_or(4.0);
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("preset").selected_text(&self.preset).show_ui(ui, |ui| {
+                    for p in commands::PRESETS {
+                        ui.selectable_value(&mut self.preset, p.to_string(), p);
+                    }
+                });
+                let cyc = cycles(per_bar);
+                let label = cyc.iter().find(|(_, b)| *b == self.cycle).map_or("whole clip", |(l, _)| l);
+                egui::ComboBox::from_id_salt("cycle").selected_text(label).show_ui(ui, |ui| {
+                    for (l, b) in cyc {
+                        ui.selectable_value(&mut self.cycle, b, l);
+                    }
+                });
+                if self.preset == "random steps" {
+                    ui.add(egui::DragValue::new(&mut self.steps).range(1..=64).suffix(" steps"));
+                }
+                if ui.button("Apply").on_hover_text("Fill the curve with this shape, one cycle repeating across the clip").clicked() {
+                    let mut args = json!({ "clip": kid, "preset": self.preset, "steps": self.steps });
+                    if let Some(b) = self.cycle {
+                        args["beats"] = json!(b);
+                    }
+                    actions.push(Action::Run("auto.preset".into(), args));
+                }
+            });
+            ui.horizontal(|ui| {
+                let mut looped = clip["loop"] == true;
+                if ui.checkbox(&mut looped, "Loop").on_hover_text("Repeat the curve across the clip").clicked() {
+                    actions.push(Action::Run("auto.setClip".into(), json!({ "clip": kid, "loop": looped })));
+                }
+                let linked = clip["pattern"].as_str().map_or(0, |p| commands::pattern_uses(&s.project, p));
+                if linked > 1 && ui.button(format!("Make unique (linked x{linked})")).clicked() {
+                    actions.push(Action::Run("auto.makeUnique".into(), json!({ "clip": kid })));
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Linked copy").on_hover_text("A copy after this one that shares the curve").clicked() {
+                    actions.push(Action::Run("auto.duplicateClip".into(), json!({ "clip": kid })));
+                }
+                if ui.button("Copy").on_hover_text("An independent copy after this one").clicked() {
+                    actions.push(Action::Run("auto.duplicateClip".into(), json!({ "clip": kid, "linked": false })));
+                }
+            });
+        } else {
+            let a = &clip["audio"];
+            let set = |audio: Value| json!({ "clip": kid, "audio": audio });
+            egui::Grid::new("follower").num_columns(2).show(ui, |ui| {
+                ui.label("Follow");
+                let cur = a["track"].as_str().unwrap_or("").to_string();
+                let tracks = s.comp["audio"].as_array().cloned().unwrap_or_default();
+                let name = tracks.iter().find(|t| t["id"] == cur.as_str()).and_then(|t| t["name"].as_str()).unwrap_or("?").to_string();
+                egui::ComboBox::from_id_salt("follow").selected_text(name).show_ui(ui, |ui| {
+                    for t in &tracks {
+                        if ui.selectable_label(t["id"] == cur.as_str(), t["name"].as_str().unwrap_or("")).clicked() {
+                            actions.push(Action::Run("auto.setClip".into(), set(json!({ "track": t["id"] }))));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label("Listen to");
+                let feat = a["feature"].as_str().unwrap_or("level").to_string();
+                egui::ComboBox::from_id_salt("feature").selected_text(&feat).show_ui(ui, |ui| {
+                    for f in commands::AUDIO_FEATURES {
+                        if ui.selectable_label(feat == f, f).clicked() && feat != f {
+                            actions.push(Action::Run("auto.setClip".into(), set(json!({ "feature": f }))));
+                        }
+                    }
+                });
+                ui.end_row();
+                for (k, l, lo, hi, step) in [("amount", "Amount", -1.0, 1.0, 0.01), ("attack", "Attack ms", 0.0, 500.0, 1.0), ("release", "Release ms", 10.0, 2000.0, 10.0)] {
+                    ui.label(l);
+                    let old = a[k].as_f64().unwrap_or(0.0);
+                    let mut x = old;
+                    let r = ui.add(egui::Slider::new(&mut x, lo..=hi).step_by(step));
+                    let x = (x / step).round() * step;
+                    let x = (x * 100.0).round() / 100.0;
+                    if by_user(&r) && x != old {
+                        actions.push(Action::Merged("auto.setClip".into(), set(json!({ k: x })), format!("follow:{kid}:{k}")));
+                    }
+                    if r.drag_stopped() || r.lost_focus() {
+                        actions.push(Action::EndMerge);
+                    }
+                    ui.end_row();
+                }
+                ui.label("Invert");
+                let mut inv = a["invert"] == true;
+                if ui.checkbox(&mut inv, "loud pulls it down").clicked() {
+                    actions.push(Action::Run("auto.setClip".into(), set(json!({ "invert": inv }))));
+                }
+                ui.end_row();
+            });
+        }
+        ui.separator();
+        if ui.button("Delete this automation").clicked() {
+            actions.push(Action::Run("auto.removeClip".into(), json!({ "clip": kid })));
+            actions.push(Action::Select(None));
+        }
     }
 
     fn comp(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
@@ -247,7 +451,7 @@ impl View {
         ui.separator();
         theme::heading(ui, "Final chain (on the whole comp)");
         let chain = c["finalChain"].as_array().cloned().unwrap_or_default();
-        self.chain(ui, &chain, &format!("final:{}", cid.as_str().unwrap_or("")), 0, actions);
+        self.chain(ui, s, &chain, &format!("final:{}", cid.as_str().unwrap_or("")), 0, actions);
     }
 
     fn clip(&mut self, ui: &mut egui::Ui, s: &Snap, clip: &Value, actions: &mut Vec<Action>) {
@@ -364,16 +568,19 @@ impl View {
                 continue;
             }
             let e = param_ui(ui, d, &base[d.key], sources.len());
+            if let Some(r) = &e.resp {
+                automate_menu(r, s, json!({ "base": kid, "param": d.key }), actions);
+            }
             push(actions, e, "base.set", json!({ "clip": kid, "key": d.key }), format!("base:{kid}:{}", d.key));
         }
 
         ui.separator();
         theme::heading(ui, "Effects");
         let chain = clip["chain"].as_array().cloned().unwrap_or_default();
-        self.chain(ui, &chain, &kid, sources.len(), actions);
+        self.chain(ui, s, &chain, &kid, sources.len(), actions);
     }
 
-    fn chain(&mut self, ui: &mut egui::Ui, chain: &[Value], target: &str, sources: usize, actions: &mut Vec<Action>) {
+    fn chain(&mut self, ui: &mut egui::Ui, s: &Snap, chain: &[Value], target: &str, sources: usize, actions: &mut Vec<Action>) {
         for (i, fx) in chain.iter().enumerate() {
             let fid = fx["id"].as_str().unwrap_or("").to_string();
             let Some(def) = engine::effects::effect(fx["type"].as_str().unwrap_or("")) else {
@@ -410,6 +617,9 @@ impl View {
                     seed_mode(ui, fx, &fid, actions);
                     for d in &def.params {
                         let e = param_ui(ui, d, &fx["params"][d.key], sources);
+                        if let Some(r) = &e.resp {
+                            automate_menu(r, s, json!({ "effect": fid, "param": d.key }), actions);
+                        }
                         push(actions, e, "param.set", json!({ "effect": fid, "key": d.key }), format!("param:{fid}:{}", d.key));
                     }
                 });

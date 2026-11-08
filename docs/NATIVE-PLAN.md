@@ -264,7 +264,7 @@ The owner's direction after N5 (option 2, chosen 2026-11-08): AE-style motion gr
 | `cli.exe` | 29.3 MB → 46.6 MB with the compositor → 59.8 MB with expressions too (boa and its ICU data: 13.2 MB) |
 
 Open questions for the motion-graphics milestones (to be written with the owner):
-- Footage inside an `.ecproj` draws nothing yet: a `FootageSource` over our `media::Library` (FilmCraft) would fill it.
+- ~~Footage inside an `.ecproj` draws nothing yet.~~ Done (2026-11-09): footage layers (videos, stills, image sequences) read through our own decoders (`motion::Media`, implemented by `session::files::MotionMedia` over `media::Library`), picking frames as EffectCraft's media pool does (loops, holds, sequence gaps, Interpret Footage's alpha); relative paths are read from the project's folder, and missing or undecodable files are reported once as the timeline reports media. Not yet: audio of footage layers, layered PSD and PDF stills, OpenEXR channels, 3D models.
 - Authoring. EffectCraft's editor (`effectcraft-ui-egui`, 6.4 MB of source) runs on its own fork of egui 0.37, patched in at their workspace root; embedding it means taking that fork for our app too, or opening `.ecproj` files from EffectCraft itself and reloading on change (what the spike supports today: the cache reopens a changed file).
 - Comps the other way round: Moshpit clips as footage inside an EffectCraft comp.
 - Size: expressions are 13 MB of a 60 MB binary; keep them, or load them on demand.

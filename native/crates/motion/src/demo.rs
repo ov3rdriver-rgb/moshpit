@@ -88,6 +88,53 @@ fn find_group<'a>(g: &'a mut effectcraft_project::PropGroup, id: &str) -> &'a mu
     text.sub_mut(id).expect("text animators")
 }
 
+/// A footage item, as EffectCraft's import would describe the file.
+pub fn footage(kind: effectcraft_project::FootageKind, path: &str, size: (u32, u32), fps: f64, seconds: f64) -> effectcraft_project::Footage {
+    use effectcraft_project::{Footage, FootageKind};
+    let video = kind == FootageKind::Video;
+    Footage {
+        path: path.into(),
+        kind,
+        width: size.0,
+        height: size.1,
+        frame_rate: if video { FrameRate::from_f64(fps) } else { FrameRate::FPS_30 },
+        duration: if video { s(seconds) } else { Tick::ZERO },
+        has_video: true,
+        ..Default::default()
+    }
+}
+
+/// A 1280×720, 30 fps, 2 s comp of footage: `video` filling the frame, `still` (a path relative to the project is
+/// fine) on top at half size in the top-left quarter, and a title over both.
+pub fn footage_project(video: (&str, (u32, u32), f64, f64), still: (&str, (u32, u32))) -> Project {
+    use effectcraft_project::FootageKind;
+    let mut p = Project::default();
+    let comp = Comp::new(1280, 720, FrameRate::FPS_30, s(2.0));
+    let cid = p.add_item("Footage", Label::Sandstone, None, ItemKind::Comp(comp.clone().into()));
+    let vid = p.add_item("clip", Label::Aqua, None, ItemKind::Footage(footage(FootageKind::Video, video.0, video.1, video.2, video.3)));
+    let sid = p.add_item("still", Label::Aqua, None, ItemKind::Footage(footage(FootageKind::Still, still.0, still.1, 0.0, 0.0)));
+
+    let mut title = build::layer(&mut p, &comp, "Title", LayerSource::Text, (1280, 720), None);
+    let doc = TextDoc { text: "FOOTAGE".into(), size: 120.0, fill: [1.0, 1.0, 1.0, 1.0], justify: effectcraft_keyframe::Justify::Center, ..Default::default() };
+    title.props.prop_mut("text/sourceText").unwrap().value = Value::Text(Box::new(doc));
+    title.props.prop_mut("transform/position").unwrap().value = Value::Vec3([640.0, 640.0, 0.0]);
+
+    let mut st = build::layer(&mut p, &comp, "still", LayerSource::Footage { item: sid }, still.1, None);
+    // Fit the still to 640×360 with its centre at the centre of the top-left quarter.
+    let k = 100.0 * (640.0 / still.1.0 as f64).min(360.0 / still.1.1 as f64);
+    st.props.prop_mut("transform/scale").unwrap().value = Value::Vec3([k, k, 100.0]);
+    st.props.prop_mut("transform/position").unwrap().value = Value::Vec3([320.0, 180.0, 0.0]);
+
+    let mut vl = build::layer(&mut p, &comp, "clip", LayerSource::Footage { item: vid }, video.1, None);
+    let k = 100.0 * (1280.0 / video.1.0 as f64).max(720.0 / video.1.1 as f64);
+    vl.props.prop_mut("transform/scale").unwrap().value = Value::Vec3([k, k, 100.0]);
+    vl.props.prop_mut("transform/position").unwrap().value = Value::Vec3([640.0, 360.0, 0.0]);
+
+    let c = p.comp_mut(cid).unwrap();
+    c.layers.extend([title, st, vl]);
+    p
+}
+
 /// Write the demo project to `path`.
 pub fn write(path: &str) -> Result<(), String> {
     std::fs::write(path, project().to_json()).map_err(|e| format!("{path}: {e}"))

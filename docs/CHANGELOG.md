@@ -379,6 +379,7 @@ The native app (`native/apps/app`, working name `app`) is usable:
 
 - **EffectCraft compositions as media**: import an `.ecproj` (EffectCraft's project file) and it joins the bin as a silent video of its main composition, rendered by EffectCraft's compositor: text with animators, shape layers, repeaters, masks, precomps, AE expressions. On a track it takes glitch chains, inserts, automation, freeze and export like any clip (`crates/motion`; footage inside the project doesn't draw yet).
 - `apps/cli/tests/motion.rs` builds a title comp in code, glitches it on the timeline and exports it; about 19 ms a 720p frame and 40 ms at 1080p. The CLI grows from 29 to 60 MB, the app by about as much (NATIVE-PLAN E0 has the measurements and the open questions).
+- **Footage inside compositions** (2026-11-09): video, still and image-sequence layers in an `.ecproj` now draw, decoded by the same media library as the timeline (FilmCraft for video, our PNG/JPEG for stills), with frames picked as EffectCraft picks them (loops, holds) and paths relative to the project's folder. A missing file is reported once in the monitor's problems, and the rest of the comp still draws.
 
 ## Macros (2026-11-04)
 

@@ -112,3 +112,85 @@ fn an_effectcraft_comp_plays_as_a_clip_under_a_glitch() {
 
     println!("EffectCraft comp at 1280x720: first frame {cold:.1} ms, then {warm:.1} ms a frame ({hd:.1} ms at 1920x1080); glitched clip through the timeline {ms:.1} ms");
 }
+
+/// A pixel of a frame.
+fn px(f: &Frame, x: usize, y: usize) -> [u8; 4] {
+    let i = (y * f.width + x) * 4;
+    [f.data[i], f.data[i + 1], f.data[i + 2], f.data[i + 3]]
+}
+
+fn near(a: [u8; 4], b: [u8; 3], tol: i32) -> bool {
+    (0..3).all(|k| (a[k] as i32 - b[k] as i32).abs() <= tol)
+}
+
+/// The colour of frame `i` of the test video.
+fn shade(i: usize) -> [u8; 3] {
+    [(i * 4) as u8, (255 - i * 4) as u8, 128]
+}
+
+#[test]
+fn footage_inside_an_effectcraft_comp_draws_through_our_decoders() {
+    let dir = out_dir().join("footage");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A 2 s, 30 fps video whose every frame is one flat colour, and a red still beside the project.
+    let video = dir.join("clip.mp4");
+    let video = video.to_str().unwrap();
+    let mut ex = media::export::Exporter::create_full(media::export::Format::H264, video, 320, 240, 30.0, None, media::export::Effort::Fast, media::export::Encoder::Software).unwrap();
+    for i in 0..60 {
+        let c = shade(i);
+        let data = (0..320 * 240).flat_map(|_| [c[0], c[1], c[2], 255]).collect();
+        ex.write(&Frame::from_data(320, 240, data)).unwrap();
+    }
+    ex.finish().unwrap();
+    let still = Frame::from_data(200, 100, (0..200 * 100).flat_map(|_| [230u8, 20, 30, 255]).collect());
+    engine::io::save_png(dir.join("still.png").to_str().unwrap(), &still).unwrap();
+
+    // The still by a path relative to the project, the video by its full path.
+    let ec = dir.join("footage.ecproj");
+    let ec = ec.to_str().unwrap();
+    let p = motion::demo::footage_project((video, (320, 240), 30.0, 2.0), ("still.png", (200, 100)));
+    std::fs::write(ec, p.to_json()).unwrap();
+
+    let lib = Arc::new(media::Library::new());
+    let m = session::files::MotionMedia(&lib);
+    for (t, i) in [(0.5, 15), (1.5, 45)] {
+        let (f, problems) = motion::frame_with(ec, t, 1280, 720, &m).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        // The video fills the frame (away from the still and the title), showing the frame of that time.
+        let v = px(&f, 1000, 300);
+        assert!(near(v, shade(i), 6), "video at {t} s: {v:?}, frame {i} is {:?}", shade(i));
+        // The still covers the top-left quarter.
+        let s = px(&f, 320, 180);
+        assert!(near(s, [230, 20, 30], 3), "still: {s:?}");
+        engine::io::save_png(dir.join(format!("footage_{i}.png")).to_str().unwrap(), &f).unwrap();
+    }
+    // Without media (the plain `frame`) footage draws nothing: the video's area is empty.
+    let bare = motion::frame(ec, 0.5, 1280, 720).unwrap();
+    assert_eq!(px(&bare, 1000, 300)[3], 0);
+
+    // Missing footage is reported, once, and the rest still draws.
+    let gone = dir.join("missing.ecproj");
+    let gone = gone.to_str().unwrap();
+    std::fs::write(gone, motion::demo::footage_project((video, (320, 240), 30.0, 2.0), ("nowhere.png", (200, 100))).to_json()).unwrap();
+    let (f, problems) = motion::frame_with(gone, 0.5, 1280, 720, &m).unwrap();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("nowhere.png"), "{problems:?}");
+    assert!(near(px(&f, 1000, 300), shade(15), 6));
+
+    // On the timeline, through the session's files, as the app plays it.
+    let item = probe(&lib, ec).unwrap();
+    let mut p = commands::new_project(vec![]);
+    p["comps"][0]["tracks"][0]["clips"] = json!([]);
+    let track = p["comps"][0]["tracks"][0]["id"].as_str().unwrap().to_string();
+    let (q, _) = run(&p, "media.add", json!({ "item": item }));
+    let (mut q, _) = run(&q, "clip.addMedia", json!({ "track": track, "start": 0, "source": { "media": item["id"] } }));
+    let comp = q["comps"][0]["id"].as_str().unwrap().to_string();
+    (q["app"], q["version"]) = (json!("moshpit"), json!(model::format::PROJECT_VERSION));
+    let project = model::from_value(&q, &|s: &str| s.to_string(), &engine::Schemas).unwrap();
+    let tl = Timeline::of(&project).unwrap();
+    let files = Files::new(lib.clone());
+    let f = Session::new(&tl, &files).render(&comp, 45.0, Some(1280.0)).unwrap();
+    let errors = files.errors.into_inner();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(near(px(&f, 1000, 300), shade(45), 6), "{:?}", px(&f, 1000, 300));
+}

@@ -2826,6 +2826,7 @@ dependencies = [
  "effectcraft-expr",
  "effectcraft-keyframe",
  "effectcraft-project",
+ "effectcraft-raster",
  "effectcraft-render",
  "effectcraft-time",
  "engine",

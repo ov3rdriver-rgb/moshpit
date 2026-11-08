@@ -71,9 +71,35 @@ impl Provider for Files {
         let path = m.path.as_deref()?;
         #[cfg(feature = "motion")]
         if motion::is_motion(path) {
-            return motion::frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok();
+            let m = MotionMedia(&self.lib);
+            return match motion::frame_with(path, index as f64 / fps, w, h, &m) {
+                Ok((f, problems)) => {
+                    for e in problems {
+                        self.note(e);
+                    }
+                    Some(f)
+                }
+                Err(e) => {
+                    self.note(e);
+                    None
+                }
+            };
         }
         self.lib.video_frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
+    }
+}
+
+/// Footage layers inside a motion-graphics project read through the same decoders as the timeline.
+#[cfg(feature = "motion")]
+pub struct MotionMedia<'a>(pub &'a Library);
+
+#[cfg(feature = "motion")]
+impl motion::Media for MotionMedia<'_> {
+    fn video(&self, path: &str, seconds: f64, w: usize, h: usize) -> Result<Frame, String> {
+        self.0.video_frame(path, seconds, w, h)
+    }
+    fn image(&self, path: &str) -> Result<Frame, String> {
+        load_image(path)
     }
 }
 

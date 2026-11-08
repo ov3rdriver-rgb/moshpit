@@ -87,6 +87,23 @@ try {
   assert.equal((await rpc('state')).dirty, true);
   assert.equal(await rpc('undo'), true);
   assert.equal((await rpc('state')).comps[0].tracks[0].clips[0].chain.find((f) => f.id === fx).params.rx, 40);
+  // N5: a macro turning the RGB split, a trigger on the beat, a return track with a send, shown in the rack and mixer.
+  const mac = await rpc('run', { name: 'macro.add', args: { comp } });
+  await rpc('run', { name: 'macro.map', args: { macro: mac, target: { effect: fx, param: 'rx' }, lo: 0.2, hi: 0.8 } });
+  await rpc('run', { name: 'macro.set', args: { macro: mac, value: 0.5 } });
+  await rpc('run', { name: 'trigger.add', args: { comp, trigger: { effect: fx, action: 'gate', source: 'bar' } } });
+  const ret = await rpc('run', { name: 'track.addReturn', args: { comp } });
+  await rpc('run', { name: 'track.send', args: { track, to: ret, level: 0.4 } });
+  await rpc('app.select', { clip: null });
+  const before = (await rpc('state')).comps;
+  await new Promise((r) => setTimeout(r, 800));
+  await rpc('app.screenshot', { out: join(dir, 'macros.png') });
+  await rpc('app.view', { mixer: true });
+  await new Promise((r) => setTimeout(r, 800));
+  await rpc('app.screenshot', { out: join(dir, 'mixer.png') });
+  await rpc('app.view', { mixer: false });
+  assert.deepEqual((await rpc('state')).comps, before, 'showing the macros, triggers and mixer changed the project');
+  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');
   await new Promise((r) => setTimeout(r, 1500));
   const playing = await rpc('state');

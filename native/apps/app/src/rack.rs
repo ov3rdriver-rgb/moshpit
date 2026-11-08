@@ -3,7 +3,7 @@
 //! undo step).
 
 use crate::theme::{self, T};
-use crate::{Action, Snap};
+use crate::{Action, Snap, panels};
 use eframe::egui::{self, RichText};
 use engine::params::{Kind, ParamDef};
 use serde_json::{Value, json};
@@ -153,13 +153,43 @@ pub fn target_label(s: &Snap, t: &Value) -> String {
 
 /// Automation clips in the comp driving `t`.
 fn clips_for(s: &Snap, t: &Value) -> Vec<String> {
-    let same = |a: &Value| serde_json::to_string(a).ok() == serde_json::to_string(t).ok();
-    s.comp["automation"].as_array().into_iter().flatten().flat_map(|tr| tr["clips"].as_array().into_iter().flatten()).filter(|k| same(&k["target"])).filter_map(|k| k["id"].as_str().map(str::to_string)).collect()
+    s.comp["automation"].as_array().into_iter().flatten().flat_map(|tr| tr["clips"].as_array().into_iter().flatten()).filter(|k| same_target(&k["target"], t)).filter_map(|k| k["id"].as_str().map(str::to_string)).collect()
 }
 
-/// A setting's right-click menu: automate it with a curve or from audio, or find its automation.
-fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut Vec<Action>) {
+/// Same target (key order and all, as the command layer compares them).
+pub fn same_target(a: &Value, b: &Value) -> bool {
+    serde_json::to_string(a).ok() == serde_json::to_string(b).ok()
+}
+
+/// The macro a setting is mapped to.
+pub fn macro_of<'a>(s: &'a Snap, t: &Value) -> Option<&'a Value> {
+    s.comp["macros"].as_array()?.iter().find(|m| m["maps"].as_array().is_some_and(|ms| ms.iter().any(|x| same_target(&x["target"], t))))
+}
+
+/// A setting's right-click menu: automate it with a curve or from audio, map it to a macro, or find its automation.
+pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut Vec<Action>) {
     r.context_menu(|ui| {
+        if target.get("macro").is_none() {
+            let macros = s.comp["macros"].as_array().cloned().unwrap_or_default();
+            if let Some(m) = macro_of(s, &target) {
+                if ui.button(format!("Unmap from macro \"{}\"", m["name"].as_str().unwrap_or(""))).on_hover_text("Take this setting off its macro (it stays where the macro left it)").clicked() {
+                    actions.push(Action::Run("macro.unmap".into(), json!({ "macro": m["id"], "target": target })));
+                    ui.close();
+                }
+            } else {
+                for m in &macros {
+                    if ui.button(format!("Map to macro \"{}\"", m["name"].as_str().unwrap_or(""))).on_hover_text("Turn this setting with the macro over its whole range; edit the range under Macros").clicked() {
+                        actions.push(Action::Run("macro.map".into(), json!({ "macro": m["id"], "target": target })));
+                        ui.close();
+                    }
+                }
+                if macros.len() < commands::MAX_MACROS && ui.button("Map to a new macro").on_hover_text("A new macro (comp settings > Macros), with this setting mapped over its whole range").clicked() {
+                    actions.push(Action::MapNewMacro(target.clone()));
+                    ui.close();
+                }
+            }
+            ui.separator();
+        }
         if ui.button("Automate with a curve").on_hover_text("A curve automation clip for this setting, over its clip (or the whole comp)").clicked() {
             actions.push(Action::Automate(target.clone(), "curve".into()));
             ui.close();
@@ -242,7 +272,7 @@ fn seed_mode(ui: &mut egui::Ui, fx: &Value, fid: &str, actions: &mut Vec<Action>
 }
 
 /// A change the user made (dragging, typing, clicking), not one the widget made showing a value.
-fn by_user(r: &egui::Response) -> bool {
+pub fn by_user(r: &egui::Response) -> bool {
     r.changed() && (r.dragged() || r.drag_stopped() || r.has_focus() || r.lost_focus() || r.clicked())
 }
 
@@ -448,6 +478,11 @@ impl View {
             });
             ui.end_row();
         });
+        ui.separator();
+        let n = c["macros"].as_array().map_or(0, Vec::len);
+        egui::CollapsingHeader::new(format!("Macros ({n})")).id_salt("macros").default_open(true).show(ui, |ui| panels::macros(ui, s, actions));
+        let n = c["triggers"].as_array().map_or(0, Vec::len);
+        egui::CollapsingHeader::new(format!("Triggers ({n})")).id_salt("triggers").default_open(true).show(ui, |ui| panels::triggers(ui, s, actions));
         ui.separator();
         theme::heading(ui, "Final chain (on the whole comp)");
         let chain = c["finalChain"].as_array().cloned().unwrap_or_default();

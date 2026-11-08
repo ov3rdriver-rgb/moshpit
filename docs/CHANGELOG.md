@@ -358,6 +358,7 @@ The Rust rebuild renders whole comps over time and exports them (docs/NATIVE-PLA
 - **Automation lanes** on the native timeline: curve clips show their curve, audio followers what they follow; move, trim, split, delete, linked and independent copies; mute and remove a lane. Rows scroll vertically when they don't fit (wheel; Shift+wheel scrolls in time; middle-drag pans both ways).
 - **The curve editor** opens on the selected curve clip's lane: click to add a point, drag to move one, right-click or double-click to delete one; drag the clip by its top strip. The rack offers presets cycling every 1/16 to 8 bars or once over the clip, loop, make unique.
 - **Automate** from any slider's right-click (with a curve, or from audio); the rack edits a follower's track, feature, amount, attack, release and invert.
+- **Macros, triggers and the mixer** (part 2): with nothing selected the rack shows the comp's macros (name, value, each mapped setting's range; right-click a macro to automate it) and triggers (source, action, target, every, chance, hold, recipes). Any slider's right-click maps it to a macro, a new one or unmaps it. The timeline's Mixer button shows the tracks as strips: blend, sends to return tracks, opacity fader, mute, solo, + Return; faders and sends automate from their right-click. `app.view {mixer}` switches it from the control API.
 ## Native N4: the desktop app, part 1 (2026-11-08)
 
 The native app (`native/apps/app`, working name `app`) is usable:

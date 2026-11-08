@@ -86,6 +86,8 @@ pub struct View {
     seen: Option<String>,
     drag: Option<Drag>,
     menu: Option<(String, Lane)>,
+    /// The mixer shows in place of the lanes.
+    pub mixer: bool,
 }
 
 /// A clip as drawn: where, and what.
@@ -182,7 +184,12 @@ impl View {
         let sel_lane = s.selected.as_deref().map(|x| lane_of(s, x));
 
         // Toolbar.
+        let mut mixer = self.mixer;
         ui.horizontal(|ui| {
+            if ui.selectable_label(mixer, "Mixer").on_hover_text("Show the tracks as mixer strips (blend, sends, opacity, mute, solo) in place of the lanes").clicked() {
+                mixer = !mixer;
+            }
+            ui.separator();
             if ui.button("+ Track").clicked() {
                 actions.push(Action::Run("track.add".into(), json!({ "comp": cid })));
             }
@@ -214,6 +221,11 @@ impl View {
             }
             ui.label(egui::RichText::new("wheel or middle-drag: scroll · Ctrl+wheel: zoom · drag a clip edge: trim").small().color(T.dim));
         });
+        self.mixer = mixer;
+        if mixer {
+            crate::mixer::show(ui, s, actions);
+            return;
+        }
 
         let avail = ui.available_rect_before_wrap();
         let (resp, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());

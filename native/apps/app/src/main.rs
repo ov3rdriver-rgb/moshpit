@@ -9,7 +9,9 @@
 mod bin;
 mod exports;
 mod host;
+mod mixer;
 mod monitor;
+mod panels;
 mod rack;
 mod theme;
 mod timeline;
@@ -45,6 +47,10 @@ pub enum Action {
     Place(String),
     /// Automate a setting (its target) with a "curve" or from "audio": a lane and a clip, one undo step.
     Automate(Value, String),
+    /// A new macro with this setting mapped to it, one undo step.
+    MapNewMacro(Value),
+    /// Show the mixer (true) or the lanes.
+    Mixer(bool),
     Status(String),
 }
 
@@ -193,6 +199,16 @@ impl App {
                 Action::Automate(target, kind) => {
                     drop(d);
                     self.automate(target, &kind, s)
+                }
+                Action::MapNewMacro(target) => {
+                    let key = format!("macro:{}", s.rev);
+                    let r = d.run_merged("macro.add", &json!({ "comp": s.comp["id"] }), &key).and_then(|m| d.run_merged("macro.map", &json!({ "macro": m, "target": target }), &key));
+                    d.end_merge();
+                    r.map(|_| ())
+                }
+                Action::Mixer(on) => {
+                    self.timeline.mixer = on;
+                    Ok(())
                 }
                 Action::Status(m) => {
                     self.status = m;

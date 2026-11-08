@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears). Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer}` shows the mixer or the lanes. Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 2] = ["app.screenshot", "app.select"];
+const METHODS: [&str; 3] = ["app.screenshot", "app.select", "app.view"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -51,11 +51,17 @@ impl control::Host for Host {
 
 impl Inbox {
     /// Answer what the API asked since the last frame.
-    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, _actions: &mut Vec<Action>) {
+    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>) {
         while let Ok(r) = self.rx.try_recv() {
             match r.method.as_str() {
                 "app.select" => {
                     ctl.doc().selected = r.params.get("clip").and_then(Value::as_str).map(str::to_string);
+                    let _ = r.reply.send(Ok(Value::Null));
+                }
+                "app.view" => {
+                    if let Some(m) = r.params.get("mixer").and_then(Value::as_bool) {
+                        actions.push(Action::Mixer(m));
+                    }
                     let _ = r.reply.send(Ok(Value::Null));
                 }
                 "app.screenshot" => match r.params.get("out").and_then(Value::as_str) {

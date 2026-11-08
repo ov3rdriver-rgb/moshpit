@@ -161,13 +161,19 @@ try {
   await rpc('run', { name: 'trigger.add', args: { comp, trigger: { effect: fx, action: 'toggle', source: 'onset', track: 'live' } } });
   await rpc('app.control', { event: { kind: 'live onset' } });
   await until('the live onset to toggle the effect back on', (c) => c.tracks.find((t) => t.id === track)?.clips[0].chain.find((f) => f.id === fx).on === true);
+  // Variations: the grid of six seeds renders (shown in a screenshot).
+  await rpc('app.select', { clip });
+  await rpc('app.variations');
+  await new Promise((r) => setTimeout(r, 2500));
+  await rpc('app.screenshot', { out: join(dir, 'variations.png') });
+  await rpc('app.select', { clip: null });
   await rpc('app.live', { output: true });
   await new Promise((r) => setTimeout(r, 1000));
   await rpc('app.screenshot', { out: join(dir, 'perform.png') });
   await rpc('app.live', { output: false });
   await new Promise((r) => setTimeout(r, 300));
   assert.ok((await rpc('state')).comp, 'the app still answers after the output window');
-  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
+  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png', 'variations.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');
   await new Promise((r) => setTimeout(r, 1500));
   const playing = await rpc('state');

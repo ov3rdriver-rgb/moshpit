@@ -235,7 +235,7 @@ fn cycles(per_bar: f64) -> Vec<(&'static str, Option<f64>)> {
 }
 
 /// A seed for "New": 0–999998, as the Electron app's randomSeed.
-fn random_seed() -> i64 {
+pub fn random_seed() -> i64 {
     let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     let mut x = n ^ 0x9e3779b97f4a7c15;
     x ^= x >> 33;
@@ -562,6 +562,9 @@ impl View {
             ui.monospace(format!("{}", own.unwrap_or(comp_seed)));
             if ui.button("New").on_hover_text("A new seed for this clip only (kept in its takes)").clicked() {
                 actions.push(Action::Run("clip.take".into(), json!({ "clip": kid, "seed": random_seed() })));
+            }
+            if ui.button("Audition…").on_hover_text("Six seeds for this clip side by side; click one to keep it (V)").clicked() {
+                actions.push(Action::Variations);
             }
             match own {
                 Some(_) => {

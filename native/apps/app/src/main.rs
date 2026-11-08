@@ -16,6 +16,7 @@ mod perform;
 mod rack;
 mod theme;
 mod timeline;
+mod variations;
 
 // Frames are large and render threads allocate them at once: Windows' default heap serialises that.
 #[global_allocator]
@@ -58,6 +59,8 @@ pub enum Action {
     Control(live::Event),
     /// A Live menu choice.
     Perform(perform::Do),
+    /// Open the variations grid.
+    Variations,
     Status(String),
 }
 
@@ -152,6 +155,7 @@ pub struct App {
     inputs: Option<live::Inputs>,
     perform: perform::Perform,
     ctx: egui::Context,
+    variations: Option<variations::Variations>,
 }
 
 fn project_of(v: &Value) -> Result<model::Project, String> {
@@ -257,6 +261,11 @@ impl App {
                             self.status = m;
                         }
                     })
+                }
+                Action::Variations => {
+                    drop(d);
+                    self.variations = Some(variations::Variations::new(s, &self.ctl, &self.ctx));
+                    Ok(())
                 }
                 Action::Mixer(on) => {
                     self.timeline.mixer = on;
@@ -461,6 +470,19 @@ impl App {
             if i.key_pressed(Key::ArrowRight) {
                 actions.push(Action::Seek((s.frame + step).min(last)));
             }
+            if i.key_pressed(Key::V) && i.modifiers.is_none() {
+                actions.push(Action::Variations);
+            }
+            if i.key_pressed(Key::R) && !i.modifiers.command {
+                if i.modifiers.shift {
+                    match variations::target_clip(s) {
+                        Some(k) => actions.push(Action::Run("clip.take".into(), json!({ "clip": k, "step": 1 }))),
+                        None => actions.push(Action::Run("comp.set".into(), json!({ "comp": s.comp["id"], "seed": rack::random_seed() }))),
+                    }
+                } else {
+                    actions.push(Action::Run("comp.set".into(), json!({ "comp": s.comp["id"], "seed": rack::random_seed() })));
+                }
+            }
             if i.key_pressed(Key::Home) {
                 actions.push(Action::Seek(0.0));
             }
@@ -540,6 +562,18 @@ impl App {
                 }
                 if ui.add_enabled(s.can_redo, egui::Button::new("Redo  Ctrl+Shift+Z")).clicked() {
                     actions.push(Action::Redo);
+                }
+                ui.separator();
+                if ui.button("Variations…  V").on_hover_text("Six seeds of this frame side by side: keep one as a take of the clip (or the comp's seed)").clicked() {
+                    actions.push(Action::Variations);
+                }
+                if ui.button("Reseed  R").on_hover_text("A new seed for the comp").clicked() {
+                    actions.push(Action::Run("comp.set".into(), json!({ "comp": s.comp["id"], "seed": rack::random_seed() })));
+                }
+                if ui.button("Next take  Shift+R").on_hover_text("Step the clip to its next take (its kept seeds)").clicked() {
+                    if let Some(k) = variations::target_clip(s) {
+                        actions.push(Action::Run("clip.take".into(), json!({ "clip": k, "step": 1 })));
+                    }
                 }
             });
             self.perform.menu(ui, actions);
@@ -643,6 +677,11 @@ impl eframe::App for App {
             self.monitor.show(ui, &s);
         });
 
+        if let Some(mut v) = self.variations.take() {
+            if v.show(&ctx, &s, &self.ctl, &mut actions) {
+                self.variations = Some(v);
+            }
+        }
         if let Some(m) = self.perform.poll(&self.ctl) {
             self.status = m;
         }
@@ -756,6 +795,7 @@ fn main() -> eframe::Result {
                 live: live::Live::default(),
                 perform: perform::Perform::default(),
                 ctx: cc.egui_ctx.clone(),
+                variations: None,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

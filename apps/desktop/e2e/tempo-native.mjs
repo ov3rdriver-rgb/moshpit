@@ -61,7 +61,7 @@ try {
   await rpc('pause');
   const played = seen.filter((f) => f !== 10);
   assert.ok(played.length > 20, `playback moved: ${seen.slice(0, 20)}`);
-  assert.ok(played.every((f) => f >= 60 && f < 120), `every frame inside the loop: ${[...new Set(played)].filter((f) => f < 60 || f >= 120)}`);
+  assert.ok(played.every((f) => f >= 60 && f < 120), `every frame inside the loop: ${[...new Set(played)].filter((f) => f < 60 || f >= 120)} (seen ${seen.slice(0, 40)})`);
   // 60 frames at 30 fps is 2 s: in 4.5 s it came round at least once (the frame went back).
   assert.ok(played.some((f, i) => i > 0 && f < played[i - 1]), 'the loop came round');
 

@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it). Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 10] = ["app.screenshot", "app.import", "app.loop", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 11] = ["app.screenshot", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -51,7 +51,7 @@ impl control::Host for Host {
 
 impl Inbox {
     /// Answer what the API asked since the last frame.
-    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>, perform: &crate::perform::Perform) {
+    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>, perform: &crate::perform::Perform, recover: &[Value]) {
         while let Ok(r) = self.rx.try_recv() {
             match r.method.as_str() {
                 "app.select" => {
@@ -108,6 +108,12 @@ impl Inbox {
                         _ => Err("app.loop takes in and out (frames, out after in), or nothing to clear it.".into()),
                     };
                     let _ = r.reply.send(res);
+                }
+                "app.recover" => {
+                    if let Some(b) = r.params.get("recover").and_then(Value::as_bool) {
+                        actions.push(Action::Recover(b));
+                    }
+                    let _ = r.reply.send(Ok(json!(recover)));
                 }
                 "app.variations" => {
                     actions.push(Action::Variations);

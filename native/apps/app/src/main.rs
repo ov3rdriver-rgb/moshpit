@@ -6,6 +6,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod autosave;
 mod bin;
 mod exports;
 mod host;
@@ -73,6 +74,8 @@ pub enum Action {
     DetectTempo,
     /// Set (or clear) the loop region.
     Loop(Option<(f64, f64)>),
+    /// Answer the recovery offer: bring the newest snapshot back (true) or drop it (false).
+    Recover(bool),
     Status(String),
 }
 
@@ -196,6 +199,9 @@ pub struct App {
     freezing: Vec<Freezing>,
     /// A tempo detection on its way.
     detect: Option<tempo::Detect>,
+    autosave: autosave::Autosave,
+    /// Snapshots left by sessions that didn't save, newest first, still to answer.
+    recover: Vec<autosave::Snapshot>,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -341,6 +347,11 @@ impl App {
                 Action::Loop(l) => {
                     let n = s.comp["frames"].as_f64().unwrap_or(1.0);
                     self.timeline.loop_range = l.map(|(a, b)| (a.min(n - 1.0), b.min(n)));
+                    Ok(())
+                }
+                Action::Recover(take) => {
+                    drop(d);
+                    self.answer_recovery(take);
                     Ok(())
                 }
                 Action::DetectTempo => tempo::detect(s, &self.lib, &self.ctx).map(|d| {
@@ -535,8 +546,26 @@ impl App {
         }
     }
 
+    /// Recover the newest snapshot left behind (then drop the rest), or drop it and offer the next.
+    fn answer_recovery(&mut self, take: bool) {
+        if self.recover.is_empty() {
+            return;
+        }
+        let s = self.recover.remove(0);
+        if take {
+            self.stop_playing();
+            perform::relink(&s.project);
+            *self.ctl.doc() = Doc::recovered(s.project.clone(), s.path.clone(), &s.comp, s.frame);
+            self.status = format!("Recovered unsaved work on {} from {}: save it to keep it.", s.name(), s.when());
+            let rest: Vec<PathBuf> = self.recover.drain(..).map(|x| x.file).collect();
+            autosave::remove(&rest);
+        }
+        autosave::remove(&[s.file]);
+    }
+
     fn save(&mut self, save_as: bool) -> bool {
-        let mut path = self.ctl.doc().path.clone();
+        let was = self.ctl.doc().path.clone();
+        let mut path = was.clone();
         if path.is_none() || save_as {
             path = rfd::FileDialog::new().add_filter("Moshpit project", &["mosh"]).set_file_name("Untitled.mosh").save_file();
             if path.is_none() {
@@ -545,6 +574,7 @@ impl App {
         }
         match self.ctl.doc().save(path) {
             Ok(p) => {
+                self.autosave.saved(Some(&p), was.as_deref());
                 self.status = format!("Saved {}.", p.display());
                 true
             }
@@ -805,7 +835,8 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let s = self.snap();
         let mut actions = vec![];
-        self.host.serve(&ctx, &self.ctl, &mut actions, &self.perform);
+        let pending: Vec<serde_json::Value> = self.recover.iter().map(|r| json!({ "name": r.name(), "path": r.path, "time": r.time })).collect();
+        self.host.serve(&ctx, &self.ctl, &mut actions, &self.perform, &pending);
         self.drive_player(&s);
         // While playing, the player's frames go to the monitor and set the playhead.
         if let Some(p) = &mut self.playing {
@@ -849,13 +880,6 @@ impl eframe::App for App {
             }
         }
         self.timeline.detecting = self.detect.is_some();
-        // The document's playhead runs round the same loop as the player between its frames.
-        {
-            let mut d = self.ctl.doc();
-            if d.loop_range != self.timeline.loop_range {
-                d.loop_range = self.timeline.loop_range;
-            }
-        }
         // Files dropped on the window go to the bin.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if !dropped.is_empty() {
@@ -962,7 +986,43 @@ impl eframe::App for App {
             }
         }
 
+        // The offer to recover unsaved work left by a session that crashed or was killed.
+        if let Some(r) = self.recover.first() {
+            let mut answer = None;
+            egui::Window::new("Recover unsaved work").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
+                ui.label(format!("The app closed with unsaved changes to {} ({}). Recover them?", r.name(), r.when()));
+                if self.recover.len() > 1 {
+                    ui.label(egui::RichText::new(format!("{} more after this one.", self.recover.len() - 1)).color(T.dim));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Recover").clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button("Discard").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            if let Some(a) = answer {
+                actions.push(Action::Recover(a));
+            }
+        }
+
         self.apply(actions, &s);
+        // The document's playhead runs round the same loop as the player between its frames (synced after this
+        // frame's actions, so a loop set by the API holds before the next play).
+        {
+            let mut d = self.ctl.doc();
+            if d.loop_range != self.timeline.loop_range {
+                d.loop_range = self.timeline.loop_range;
+            }
+        }
+        // Every 30 s: a snapshot of unsaved work.
+        self.autosave.follow(&self.ctl.doc());
+        let saved = self.autosave.tick(&self.ctl.doc());
+        if let Err(e) = saved {
+            self.status = e;
+        }
         // Closing the window asks about unsaved changes first.
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             if self.snap().dirty {
@@ -982,6 +1042,8 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        // A clean quit (unsaved changes were saved or let go): this session's snapshots go.
+        self.autosave.quit();
         self.stop_playing();
         self.exports.cancel_all();
     }
@@ -998,6 +1060,7 @@ fn main() -> eframe::Result {
         None => (Doc::new(commands::new_project(vec![]), None), "Drop images, videos or songs on the window, or File > Import media.".into()),
     };
     perform::relink(&doc.project);
+    let recover = autosave::list();
     // Face mesh, face boxes and the AI cut-out (a few hundred ms to load, so not on the way to the window).
     std::thread::spawn(|| {
         if let Err(e) = vision::install() {
@@ -1044,8 +1107,10 @@ fn main() -> eframe::Result {
                 variations: None,
                 nodes: nodes::View::default(),
                 stage_nodes: false,
-            freezing: vec![],
-            detect: None,
+                freezing: vec![],
+                detect: None,
+                autosave: autosave::Autosave::default(),
+                recover,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

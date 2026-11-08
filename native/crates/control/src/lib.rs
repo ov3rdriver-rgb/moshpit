@@ -40,6 +40,8 @@ pub struct Doc {
     merge: Option<String>,
     /// The loop region the playhead runs round while playing (frames, out exclusive); the whole comp when None.
     pub loop_range: Option<(f64, f64)>,
+    /// How many times it has been saved (autosave notices saves between two frames).
+    pub saves: u64,
 }
 
 /// A new revision number.
@@ -51,7 +53,18 @@ fn next_rev() -> u64 {
 impl Doc {
     pub fn new(project: Value, path: Option<PathBuf>) -> Doc {
         let comp = s(&project, "mainComp").to_string();
-        Doc { saved: project.clone(), project, path, history: History::new(200), comp, frame: 0.0, playing: None, selected: None, rev: next_rev(), merge: None, loop_range: None }
+        Doc { saved: project.clone(), project, path, history: History::new(200), comp, frame: 0.0, playing: None, selected: None, rev: next_rev(), merge: None, loop_range: None, saves: 0 }
+    }
+
+    /// Unsaved work brought back (an autosave): the project as it was, at `path`, not yet saved.
+    pub fn recovered(project: Value, path: Option<PathBuf>, comp: &str, frame: f64) -> Doc {
+        let mut d = Doc::new(project, path);
+        d.saved = Value::Null;
+        if arr(&d.project, "comps").iter().any(|c| is(c, "id", comp)) {
+            d.comp = comp.to_string();
+        }
+        d.frame = frame.max(0.0);
+        d
     }
 
     fn comp_value(&self) -> &Value {
@@ -141,6 +154,12 @@ impl Doc {
     pub fn set_playing(&mut self, on: bool) {
         if on && self.playing.is_none() {
             self.frame = self.frame();
+            // Outside the loop region, playback starts at its in (as the app's player does).
+            if let Some((a, b)) = self.loop_range.filter(|(a, b)| b > a) {
+                if self.frame < a || self.frame >= b {
+                    self.frame = a;
+                }
+            }
             self.playing = Some(Instant::now());
         } else if !on {
             self.frame = self.frame();
@@ -164,6 +183,7 @@ impl Doc {
         let path = self.path.clone().ok_or("The project has no file yet: pass path.")?;
         save_project(&self.project, &path)?;
         self.saved = self.project.clone();
+        self.saves += 1;
         Ok(path)
     }
 

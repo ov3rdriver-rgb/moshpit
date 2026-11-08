@@ -19,7 +19,8 @@ fn out_dir() -> PathBuf {
 }
 
 fn run(args: &[&str]) -> (bool, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_cli")).args(args).output().unwrap();
+    // The references are the TypeScript engine without vision models.
+    let o = Command::new(env!("CARGO_BIN_EXE_cli")).env("MOSHPIT_VISION", "off").args(args).output().unwrap();
     (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
 }
 

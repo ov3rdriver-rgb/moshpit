@@ -11,14 +11,48 @@ fn cutout(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let (w, h) = (img.width, img.height);
     let thr = p.num("thr");
     let key = p.str("key");
-    if AI_KEYS.contains(&key) {
-        // The AI keys need a segmentation model (vision, N5).
-        c.note("the AI keys need the app (no segmentation model here)");
-        return img;
-    }
     let d = &img.data;
     let mut m = vec![0u8; w * h];
-    if key == "background colour" {
+    if AI_KEYS.contains(&key) {
+        let Some(v) = crate::vision::get() else {
+            c.note("the AI keys need the app (no segmentation model here)");
+            return img;
+        };
+        // Keep the chosen classes ('person': anything but background); average the matte over the last smooth
+        // frames so it doesn't flicker.
+        let class: Option<u8> = match key {
+            "face (AI)" => Some(3),
+            "hair (AI)" => Some(1),
+            "clothes (AI)" => Some(4),
+            _ => None,
+        };
+        let mut frames = vec![img.clone()];
+        let mut n = 1;
+        while n as f64 <= p.num("smooth") && c.history.is_some() {
+            if let Some(f) = c.history(n) {
+                frames.push(f);
+            }
+            n += 1;
+        }
+        let mut votes = vec![0u8; w * h];
+        for f in &frames {
+            let seg = match v.segment(f) {
+                Ok(s) => s,
+                Err(e) => {
+                    c.note(format!("segmentation unavailable: {e}"));
+                    return img;
+                }
+            };
+            for (vt, s) in votes.iter_mut().zip(&seg) {
+                if class.map_or(*s != 0, |k| *s == k) {
+                    *vt += 1;
+                }
+            }
+        }
+        for (mm, vt) in m.iter_mut().zip(&votes) {
+            *mm = (*vt as usize * 2 >= frames.len()) as u8;
+        }
+    } else if key == "background colour" {
         let (mut r, mut g, mut b, mut n) = (0.0, 0.0, 0.0, 0.0);
         let sp = js_round(w.min(h) as f64 / 60.0).max(1.0) as usize;
         let mut add = |x: usize, y: usize| {
@@ -107,10 +141,16 @@ fn cutout(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
             y0 += b;
         }
     }
+    let mut kept = 0usize;
     for (j, v) in m.iter().enumerate() {
         if *v == 0 {
             img.data[j * 4 + 3] = 0;
+        } else {
+            kept += 1;
         }
+    }
+    if AI_KEYS.contains(&key) {
+        c.note(format!("kept {}% · {}", js_round(kept as f64 / m.len() as f64 * 100.0), key.replace(" (AI)", "")));
     }
     img
 }

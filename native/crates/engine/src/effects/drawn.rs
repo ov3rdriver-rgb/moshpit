@@ -187,17 +187,29 @@ struct R {
 
 fn face(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let (w, h) = (img.width, img.height);
-    // No vision model yet (N5): 'auto' and 'face mesh' use the skin-tone finder, as the TypeScript engine does
-    // without one.
-    let boxes = detect_faces(&img);
-    c.note(format!(
-        "{} · skin-tone finder{}",
-        plural(boxes.len(), "face"),
-        if p.is("method", "face mesh") { " (no face mesh here)" } else { "" }
-    ));
+    // The host's face mesh where it has one ('face mesh' also limits the glitch to the face outline); 'auto' only
+    // needs boxes, from the detector when there is one. No model (or one that fails): the skin-tone finder.
+    let v = crate::vision::get();
+    let method = p.str("method");
+    let meshes = if method == "face mesh" { v.as_ref().and_then(|v| v.faces(&img).ok()) } else { None };
+    // The detector's answer: None when the host has no detector, Some(Err) when it failed.
+    let detected = if meshes.is_none() && method == "auto" { v.as_ref().and_then(|v| v.face_boxes(&img)) } else { None };
+    let no_detector = detected.is_none();
+    let found = detected.and_then(Result::ok);
+    let fallback = if meshes.is_none() && found.is_none() && method == "auto" && no_detector { v.as_ref().and_then(|v| v.faces(&img).ok()) } else { None };
+    let to_box = |b: [f64; 4]| Box4 { x: b[0], y: b[1], w: b[2], h: b[3] };
+    let (how, boxes) = match (&meshes, &found, &fallback) {
+        (Some(m), _, _) => ("face mesh", m.iter().map(|m| to_box(m.bbox)).collect()),
+        (None, Some(f), _) => ("face detector", f.iter().map(|b| to_box(*b)).collect()),
+        (None, None, Some(m)) => ("face mesh", m.iter().map(|m| to_box(m.bbox)).collect()),
+        _ => ("skin-tone finder", detect_faces(&img)),
+    };
+    let boxes: Vec<Box4> = boxes;
+    c.note(format!("{} · {how}{}", plural(boxes.len(), "face"), if method == "face mesh" && meshes.is_none() { " (no face mesh here)" } else { "" }));
     if boxes.is_empty() {
         return img;
     }
+    let before = meshes.as_ref().map(|_| img.data.clone());
     let strength = js_round(p.num("size") * c.k).max(2.0) as usize;
     let pad = p.num("pad");
     let bs: Vec<R> = boxes
@@ -324,7 +336,80 @@ fn face(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
         }
         img = cv.to_frame();
     }
+    if let (Some(before), Some(m)) = (before, &meshes) {
+        img = keep_outlines(img, &before, m);
+    }
     img
+}
+
+/// Put back the original pixels outside the faces' outlines (the 'face mesh' region shape).
+fn keep_outlines(mut img: Frame, before: &[u8], meshes: &[crate::vision::FaceMesh]) -> Frame {
+    let mut cv = Canvas::new(img.width, img.height);
+    {
+        let mut x = cv.ctx();
+        x.set_fill("#fff");
+        for m in meshes {
+            x.begin_path();
+            for (i, p) in m.outline.iter().enumerate() {
+                if i == 0 {
+                    x.move_to(p[0], p[1]);
+                } else {
+                    x.line_to(p[0], p[1]);
+                }
+            }
+            x.fill();
+        }
+    }
+    let mask = cv.to_frame().data;
+    for i in (0..img.data.len()).step_by(4) {
+        if mask[i + 3] < 128 {
+            img.data[i..i + 4].copy_from_slice(&before[i..i + 4]);
+        }
+    }
+    img
+}
+
+/// The tracker's 'face mesh' mode: the host's mesh, its edges and a label per face.
+#[allow(clippy::too_many_arguments)]
+fn draw_face_mesh(img: Frame, col: &str, lw: f64, fs: f64, labels: bool, c: &mut Ctx) -> Frame {
+    let Some(v) = crate::vision::get() else {
+        c.note("face mesh needs the app (no vision model here)");
+        return img;
+    };
+    let meshes = match v.faces(&img) {
+        Ok(m) => m,
+        Err(e) => {
+            c.note(format!("face model unavailable: {e}"));
+            return img;
+        }
+    };
+    c.note(format!("{} · face mesh", plural(meshes.len(), "face")));
+    let edges = v.mesh_edges();
+    let mut cv = Canvas::from_frame(&img);
+    {
+        let mut x = cv.ctx();
+        x.set_stroke(col);
+        x.set_fill(col);
+        x.set_line_width(lw);
+        x.set_font(&format!("500 {}px \"IBM Plex Mono\", ui-monospace, monospace", model::jsnum::to_js_string(fs)));
+        x.set_baseline(Baseline::Top);
+        for (n, m) in meshes.iter().enumerate() {
+            x.begin_path();
+            for e in edges {
+                let (Some(a), Some(b)) = (m.points.get(e[0]), m.points.get(e[1])) else { continue };
+                x.move_to(a[0], a[1]);
+                x.line_to(b[0], b[1]);
+            }
+            x.stroke();
+            for p in &m.points {
+                x.fill_rect(p[0] - lw, p[1] - lw, lw * 2.0, lw * 2.0);
+            }
+            if labels {
+                x.fill_text(&format!("FACE {n:02}"), m.bbox[0], m.bbox[1] - fs - 2.0);
+            }
+        }
+    }
+    cv.to_frame()
 }
 
 // ---------- tracking overlay ----------
@@ -604,8 +689,7 @@ fn tracker(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let lw = (p.num("width") * k).max(0.5);
     let fs = js_round(12.0 * k).max(9.0);
     if p.is("mode", "face mesh") {
-        c.note("face mesh needs the app (no vision model here)");
-        return img;
+        return draw_face_mesh(img, col, lw, fs, p.bool("labels"), c);
     }
     let mut boxes: Option<Vec<Box4>> = None;
     if p.is("region", "faces only") {

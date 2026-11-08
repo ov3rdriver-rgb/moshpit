@@ -71,9 +71,15 @@ fn find_blob(img: &Frame, kind: &str, hex: &str, tol: f64) -> Option<Pt> {
     Some(Pt { x: (sx / n + 0.5) * sf, y: (sy / n + 0.5) * sf, w: (x1 - x0 + 1) as f64 * sf, h: (y1 - y0 + 1) as f64 * sf })
 }
 
-/// The face nearest the anchor (the skin-tone finder until vision lands, N5).
+/// The face nearest the anchor: the host's detector, its landmarker, or the classic skin-tone finder.
 fn find_face(img: &Frame, ax: f64, ay: f64) -> Option<Pt> {
-    let mut c: Vec<Pt> = detect_faces(img).iter().map(|b| Pt { x: b.x + b.w / 2.0, y: b.y + b.h / 2.0, w: b.w, h: b.h }).collect();
+    let v = crate::vision::get();
+    let mut boxes: Option<Vec<[f64; 4]>> = v.as_ref().and_then(|v| v.face_boxes(img)).and_then(Result::ok);
+    if boxes.is_none() {
+        boxes = v.as_ref().and_then(|v| v.faces(img).ok()).map(|m| m.iter().map(|m| m.bbox).collect());
+    }
+    let boxes = boxes.unwrap_or_else(|| detect_faces(img).iter().map(|b| [b.x, b.y, b.w, b.h]).collect());
+    let mut c: Vec<Pt> = boxes.iter().map(|b| Pt { x: b[0] + b[2] / 2.0, y: b[1] + b[3] / 2.0, w: b[2], h: b[3] }).collect();
     c.sort_by(|a, b| {
         let d = hypot(a.x - ax, a.y - ay) - hypot(b.x - ax, b.y - ay);
         d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)

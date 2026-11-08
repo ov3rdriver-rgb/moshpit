@@ -788,6 +788,12 @@ fn main() -> eframe::Result {
         None => (Doc::new(commands::new_project(vec![]), None), "Drop images, videos or songs on the window, or File > Import media.".into()),
     };
     perform::relink(&doc.project);
+    // Face mesh, face boxes and the AI cut-out (a few hundred ms to load, so not on the way to the window).
+    std::thread::spawn(|| {
+        if let Err(e) = vision::install() {
+            eprintln!("vision: {e}");
+        }
+    });
     let (host, inbox) = host::pair();
     let ctl = Arc::new(Control::new(doc, Box::new(Native { lib: lib.clone() })).with_host(Box::new(host)));
     let server = match Server::start(ctl.clone()) {

@@ -15,6 +15,14 @@ try {
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     New-Item -ItemType Directory -Force $stage | Out-Null
     Copy-Item target\release\app.exe, target\release\cli.exe $stage
+    # The vision models (MediaPipe, Apache-2.0; pnpm models fetches them, checksum-pinned), next to the executables.
+    $models = Join-Path (Split-Path -Parent $native) 'apps\desktop\resources\models'
+    if (Test-Path (Join-Path $models 'face_landmarker.task')) {
+        New-Item -ItemType Directory -Force (Join-Path $stage 'models') | Out-Null
+        Copy-Item (Join-Path $models 'face_landmarker.task'), (Join-Path $models 'selfie_multiclass_256x256.tflite') (Join-Path $stage 'models')
+    } else {
+        Write-Host 'No vision models (run pnpm models): face mesh and the AI cut-out will be off in this package.'
+    }
 
     # Every crate in the build and its licence.
     $meta = cargo metadata --format-version 1 | ConvertFrom-Json
@@ -22,6 +30,10 @@ try {
     $notice = @"
 Third-party software in this build (Rust crates, with their licences as they declare them).
 FilmCraft (github.com/storytold/filmcraft) supplies the codecs; its crates are MIT OR Apache-2.0.
+EffectCraft (github.com/storytold/effectcraft) supplies the face landmarker and the TensorFlow Lite interpreter
+(crates/vision vendors its interpreter); MIT OR Apache-2.0.
+The models in models/ are Google's MediaPipe Face Landmarker and multiclass selfie segmenter, Apache-2.0
+(https://developers.google.com/mediapipe).
 Full licence texts are in each crate's repository.
 
 $($lines -join "`r`n")

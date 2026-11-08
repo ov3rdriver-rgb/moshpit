@@ -270,6 +270,9 @@ fn analyze_cmd(args: Vec<String>) -> Result<()> {
 }
 
 fn main() {
+    // The vision models, when installed (face mesh, face boxes, the AI cut-out); without them effects use their
+    // classic finders.
+    let _ = vision::install();
     let mut args = std::env::args().skip(1);
     let cmd = args.next();
     let result = match cmd.as_deref() {

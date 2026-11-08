@@ -17,6 +17,7 @@ pub mod pipeline;
 pub mod rng;
 pub mod still;
 pub mod util;
+pub mod vision;
 
 pub use effect::{Ctx, EffectDef, Source};
 pub use effects::{effect, effects};

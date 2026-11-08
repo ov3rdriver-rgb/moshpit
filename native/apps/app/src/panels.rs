@@ -73,7 +73,7 @@ pub fn macros(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                 if r.drag_stopped() || r.lost_focus() {
                     actions.push(Action::EndMerge);
                 }
-                automate_menu(&r, s, json!({ "macro": mid }), actions);
+                automate_menu(&r, s, json!({ "macro": mid }), None, actions);
                 if ui.small_button("x").on_hover_text("Remove this macro (its settings stay where it left them)").clicked() {
                     actions.push(Action::Run("macro.remove".into(), json!({ "macro": mid })));
                 }

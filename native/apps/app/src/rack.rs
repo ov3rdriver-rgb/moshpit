@@ -174,7 +174,9 @@ pub fn macro_of<'a>(s: &'a Snap, t: &Value) -> Option<&'a Value> {
 }
 
 /// A setting's right-click menu: automate it with a curve or from audio, map it to a macro, or find its automation.
-pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut Vec<Action>) {
+/// The right-click menu of a setting: macros, LFO (`animated`: whether it has one; None where it can't), curve and
+/// audio automation, MIDI / OSC learn.
+pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, animated: Option<bool>, actions: &mut Vec<Action>) {
     r.context_menu(|ui| {
         if target.get("macro").is_none() {
             let macros = s.comp["macros"].as_array().cloned().unwrap_or_default();
@@ -197,6 +199,20 @@ pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut 
             }
             ui.separator();
         }
+        if let (Some(args), Some(on)) = (lfo_args(&target), animated) {
+            if !on && ui.button("Animate with an LFO").on_hover_text("Sweep this setting over time: a shape, synced to the tempo, the clip or seconds").clicked() {
+                let mut a = args.clone();
+                a["lfo"] = json!({});
+                actions.push(Action::Run("param.animate".into(), a));
+                ui.close();
+            }
+            if on && ui.button("Remove the LFO").on_hover_text("The setting goes back to its slider value").clicked() {
+                let mut a = args.clone();
+                a["lfo"] = Value::Null;
+                actions.push(Action::Run("param.animate".into(), a));
+                ui.close();
+            }
+        }
         if ui.button("Automate with a curve").on_hover_text("A curve automation clip for this setting, over its clip (or the whole comp)").clicked() {
             actions.push(Action::Automate(target.clone(), "curve".into()));
             ui.close();
@@ -215,6 +231,116 @@ pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, actions: &mut 
                 actions.push(Action::Select(Some(first.clone())));
                 ui.close();
             }
+        }
+    });
+}
+
+/// The param.animate arguments (without `lfo`) for a setting that can carry an LFO: an effect param or a clip's
+/// base-mix param.
+fn lfo_args(target: &Value) -> Option<Value> {
+    if let Some(e) = target.get("effect") {
+        Some(json!({ "effect": e, "param": target["param"] }))
+    } else {
+        target.get("base").map(|b| json!({ "clip": b, "param": target["param"] }))
+    }
+}
+
+const LFO_SHAPES: [&str; 8] = ["sine", "triangle", "saw", "ramp down", "square", "step", "noise", "random"];
+const LFO_RATES: [f64; 9] = [0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 8.0, 16.0];
+/// Tempo sync as in music software: a note division (1/4 is one beat) or bars, stored as a rate per beat or bar.
+const LFO_DIVISIONS: [(&str, &str, f64); 9] = [
+    ("1/32", "beat", 8.0),
+    ("1/16", "beat", 4.0),
+    ("1/8", "beat", 2.0),
+    ("1/4", "beat", 1.0),
+    ("1/2", "beat", 0.5),
+    ("1 bar", "bar", 1.0),
+    ("2 bars", "bar", 0.5),
+    ("4 bars", "bar", 0.25),
+    ("8 bars", "bar", 0.125),
+];
+
+fn rate_label(r: f64) -> String {
+    if r < 1.0 { format!("1/{}", (1.0 / r).round()) } else { format!("{r}") }
+}
+
+/// A setting's LFO animator (the Electron app's LfoPanel): shape, sync (tempo divisions, per clip, per second),
+/// rate, the sweep's min and max, phase, chance (stepped shapes) and the window in the clip it runs over.
+fn lfo_panel(ui: &mut egui::Ui, args: &Value, lfo: &Value, actions: &mut Vec<Action>) {
+    let key = format!("lfo:{}:{}:", args["effect"].as_str().or(args["clip"].as_str()).unwrap_or(""), args["param"].as_str().unwrap_or(""));
+    let set = |actions: &mut Vec<Action>, o: Value| {
+        let mut a = args.clone();
+        a["lfo"] = o;
+        actions.push(Action::Run("param.animate".into(), a));
+    };
+    let shape = lfo["shape"].as_str().unwrap_or("sine").to_string();
+    let sync = lfo["sync"].as_str().unwrap_or("clip").to_string();
+    let rate = lfo["rate"].as_f64().unwrap_or(1.0);
+    let tempo = sync == "beat" || sync == "bar";
+    egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 0, top: 2, bottom: 4 }).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("LFO").small().color(T.accent));
+            egui::ComboBox::from_id_salt((&key, "shape")).selected_text(&shape).width(64.0).show_ui(ui, |ui| {
+                for sh in LFO_SHAPES {
+                    if ui.selectable_label(sh == shape, sh).clicked() && sh != shape {
+                        set(actions, json!({ "shape": sh }));
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Shape: how the value moves. Step holds a random value per cycle, noise drifts smoothly, random jumps every frame");
+            let sync_name = if tempo { "tempo" } else if sync == "second" { "per second" } else { "per clip" };
+            egui::ComboBox::from_id_salt((&key, "sync")).selected_text(sync_name).width(64.0).show_ui(ui, |ui| {
+                for (name, v, tip) in [("tempo", "beat", "Synced to the comp tempo: one cycle per note division or per bars (1/4 is one beat)"), ("per clip", "clip", "Cycles per clip: the motion loops cleanly over the clip"), ("per second", "second", "Cycles per second")] {
+                    if ui.selectable_label(name == sync_name, name).on_hover_text(tip).clicked() && name != sync_name {
+                        set(actions, json!({ "sync": v, "rate": 1 }));
+                    }
+                }
+            });
+            if tempo {
+                let div = LFO_DIVISIONS.iter().find(|(_, s, r)| *s == sync && (r - rate).abs() < 1e-9).map_or_else(|| format!("{}× per {sync}", rate_label(rate)), |d| d.0.to_string());
+                egui::ComboBox::from_id_salt((&key, "div")).selected_text(div).width(52.0).show_ui(ui, |ui| {
+                    for (label, s, r) in LFO_DIVISIONS {
+                        if ui.selectable_label(s == sync && (r - rate).abs() < 1e-9, label).clicked() {
+                            set(actions, json!({ "sync": s, "rate": r }));
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Cycle length: a note division (1/4 is one beat) or bars");
+            } else {
+                let unit = if sync == "second" { " Hz" } else { "×" };
+                egui::ComboBox::from_id_salt((&key, "rate")).selected_text(format!("{}{unit}", rate_label(rate))).width(52.0).show_ui(ui, |ui| {
+                    for r in LFO_RATES {
+                        if ui.selectable_label((r - rate).abs() < 1e-9, format!("{}{unit}", rate_label(r))).clicked() {
+                            set(actions, json!({ "rate": r }));
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(if sync == "second" { "Cycles per second" } else { "Cycles over the clip" });
+            }
+            if ui.small_button("x").on_hover_text("Remove the animator: the setting goes back to its slider value").clicked() {
+                set(actions, Value::Null);
+            }
+        });
+        let stepped = shape == "step" || shape == "random";
+        for (k, label, tip, default) in [
+            ("min", "min", "The bottom of the sweep, as a share of the setting's range", 0.0),
+            ("max", "max", "The top of the sweep (below min runs it upside down)", 1.0),
+            ("phase", "phase", "Where in the cycle it starts", 0.0),
+            ("chance", "chance", "How likely the value changes at each step", 1.0),
+            ("from", "from", "Where in the clip the animator starts (before that the slider applies)", 0.0),
+            ("to", "to", "Where in the clip the animator stops", 1.0),
+        ] {
+            if k == "chance" && !stepped {
+                continue;
+            }
+            let mut v = lfo[k].as_f64().unwrap_or(default);
+            let r = ui.add(egui::Slider::new(&mut v, 0.0..=1.0).step_by(0.01).text(label)).on_hover_text(tip);
+            let mut a = args.clone();
+            a["lfo"] = json!({ k: v });
+            merged(actions, &r, r.changed(), "param.animate", a, format!("{key}{k}"));
         }
     });
 }
@@ -714,10 +840,14 @@ impl View {
                 continue;
             }
             let e = param_ui(ui, d, &base[d.key], sources.len());
+            let lfo = clip["baseAnim"].get(d.key).filter(|l| l.is_object());
             if let Some(r) = &e.resp {
-                automate_menu(r, s, json!({ "base": kid, "param": d.key }), actions);
+                automate_menu(r, s, json!({ "base": kid, "param": d.key }), d.animatable.then_some(lfo.is_some()), actions);
             }
             push(actions, e, "base.set", json!({ "clip": kid, "key": d.key }), format!("base:{kid}:{}", d.key));
+            if let Some(l) = lfo {
+                lfo_panel(ui, &json!({ "clip": kid, "param": d.key }), l, actions);
+            }
         }
 
         ui.separator();
@@ -817,7 +947,7 @@ impl View {
                 let mut level = t["sends"][rid].as_f64().unwrap_or(0.0);
                 let resp = ui.add(egui::Slider::new(&mut level, 0.0..=1.0).text(r["name"].as_str().unwrap_or("return"))).on_hover_text("How much of this track's picture (after its insert) the return shows. Double-click: 0. Right-click to automate it");
                 let target = json!({ "track": tid, "prop": "send", "to": rid });
-                automate_menu(&resp, s, target, actions);
+                automate_menu(&resp, s, target, None, actions);
                 let key = format!("send:{tid}:{rid}");
                 if resp.double_clicked() {
                     actions.push(Action::Run("track.send".into(), json!({ "track": tid, "to": rid, "level": 0.0 })));
@@ -852,7 +982,7 @@ impl View {
                 for d in engine::basemix::base_params().iter() {
                     let e = param_ui(ui, d, &base[d.key], sources);
                     if let Some(r) = &e.resp {
-                        automate_menu(r, s, json!({ "base": nid, "param": d.key }), actions);
+                        automate_menu(r, s, json!({ "base": nid, "param": d.key }), None, actions);
                     }
                     push(actions, e, "base.set", json!({ "clip": nid, "key": d.key }), format!("base:{nid}:{}", d.key));
                 }
@@ -869,13 +999,18 @@ impl View {
                 continue;
             };
             let id = ui.make_persistent_id(("fx", &fid));
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
+            // An effect with LFOs starts open (its animators show under their settings) and says how many it has.
+            let lfos = fx["anim"].as_object().map_or(0, |m| m.values().filter(|v| v.is_object()).count());
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, lfos > 0)
                 .show_header(ui, |ui| {
                     let mut on = fx["on"].as_bool().unwrap_or(true);
                     if ui.checkbox(&mut on, "").on_hover_text("On / off").changed() {
                         actions.push(Action::Run("effect.set".into(), json!({ "effect": fid, "on": on })));
                     }
                     ui.label(RichText::new(def.label).strong().color(if on { T.text } else { T.dim }));
+                    if lfos > 0 {
+                        ui.label(RichText::new(format!("LFO {lfos}")).small().color(T.accent)).on_hover_text("Settings swept by an LFO");
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("x").on_hover_text("Remove").clicked() {
                             actions.push(Action::Run("effect.remove".into(), json!({ "effect": fid })));
@@ -898,10 +1033,15 @@ impl View {
                     seed_mode(ui, fx, &fid, actions);
                     for d in &def.params {
                         let e = param_ui(ui, d, &fx["params"][d.key], sources);
+                        let lfo = fx["anim"].get(d.key).filter(|l| l.is_object());
+                        let can = d.animatable && matches!(d.kind, Kind::Number { .. } | Kind::Enum { .. } | Kind::Bool { .. });
                         if let Some(r) = &e.resp {
-                            automate_menu(r, s, json!({ "effect": fid, "param": d.key }), actions);
+                            automate_menu(r, s, json!({ "effect": fid, "param": d.key }), can.then_some(lfo.is_some()), actions);
                         }
                         push(actions, e, "param.set", json!({ "effect": fid, "key": d.key }), format!("param:{fid}:{}", d.key));
+                        if let Some(l) = lfo {
+                            lfo_panel(ui, &json!({ "effect": fid, "param": d.key }), l, actions);
+                        }
                     }
                 });
         }

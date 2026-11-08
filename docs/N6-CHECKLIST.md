@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 112 YES, 31 PARTIAL, 81 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) and audio track name, volume, mute, solo and removal.
+**Totals: 224 rows: 113 YES, 31 PARTIAL, 80 NO** (plus 2 n/a). Closed since the audit (2026-11-09): autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, and LFO animators.
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -208,7 +208,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Automation | "+ setting…" on a track's lane bar | E:AutoTracks.tsx:852 | NO | |
 | Automation | Mod list: every routing in the comp | E:AutoPanel.tsx:180-197 | NO | |
 | Automation | Automated slider badge with live value (◆ / ◉) | E:Params.tsx:194-198 | NO | |
-| Automation | **LFO animators (∿ button)**: shape, sync to beats/bars/clip/seconds, sweep, phase, chance, window | E:components/LfoPanel.tsx, Params.tsx:181-193 | NO | Engine evaluates them (K:modulate lfo); no UI. API only (`param.animate`) |
+| Automation | **LFO animators (∿ button)**: shape, sync to beats/bars/clip/seconds, sweep, phase, chance, window | E:components/LfoPanel.tsx, Params.tsx:181-193 | YES | Right-click a setting > Animate with an LFO; the animator shows under it (N:rack.rs lfo_panel, 2026-11-09). Effect and base-mix settings; not generator settings (no generator UI yet) |
 | Automation | Modulation lanes (LFO band display) | CHANGELOG "Modulation on the lanes" | NO | |
 | Automation | Generator params automatable | CHANGELOG "Generators animate" | PARTIAL | Engine and target labels support it (N:rack.rs:150); no generator UI to reach them |
 | Automation | Clip envelopes travel with clips | packages/project envelopes.ts | YES | Command after-hooks ported (NATIVE-PLAN N3, K:commands) |

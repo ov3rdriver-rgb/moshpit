@@ -378,6 +378,7 @@ The native app (`native/apps/app`, working name `app`) is usable:
 ## Native: clip time and audio clips in the rack (2026-11-09)
 
 - A clip with a media or comp source has a **Time** section: speed (¼× to 16× on a log slider, double-click for 1×; linked sound follows, tape-style), reverse, and at the end: hold the last frame, loop or ping-pong.
+- **LFO animators**: right-click an effect or base-mix setting > Animate with an LFO (Remove the LFO takes it off). The animator shows under the setting: shape, sync (tempo with note divisions 1/32 to 8 bars, per clip, per second), rate, min, max, phase, chance (step and random shapes) and the from / to window; an effect with LFOs says so in its header and starts open.
 - Selecting an **audio clip** shows its panel: gain, fade in and out (frames), speed and reverse (a linked picture clip follows), and its track: name, volume, mute, solo, remove.
 
 ## Native: autosave and recovery (2026-11-09)

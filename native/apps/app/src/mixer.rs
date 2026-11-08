@@ -84,13 +84,13 @@ fn strip(ui: &mut egui::Ui, s: &Snap, t: &Value, returns: &[Value], actions: &mu
             if resp.double_clicked() {
                 actions.push(Action::Run("track.send".into(), json!({ "track": tid, "to": to, "level": 0 })));
             }
-            automate_menu(&resp, s, json!({ "track": tid, "prop": "send", "to": to }), actions);
+            automate_menu(&resp, s, json!({ "track": tid, "prop": "send", "to": to }), None, actions);
         }
         let op = t["opacity"].as_f64().unwrap_or(1.0);
         ui.label(RichText::new(format!("opacity {}%", (op * 100.0).round())).small());
         let tid2 = tid.clone();
         let resp = level(ui, op, true, "track.set", move |v| json!({ "track": tid2, "opacity": v }), format!("topac:{tid}"), actions).on_hover_text("Opacity. Right-click to automate it");
-        automate_menu(&resp, s, json!({ "track": tid, "prop": "opacity" }), actions);
+        automate_menu(&resp, s, json!({ "track": tid, "prop": "opacity" }), None, actions);
     });
 }
 

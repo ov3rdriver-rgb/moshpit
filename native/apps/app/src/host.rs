@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer}` shows the mixer or the lanes, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops). Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer}` shows the mixer or the lanes, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?}` adds a camera to the bin or opens / closes the output window. Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 5] = ["app.screenshot", "app.select", "app.view", "app.control", "app.learn"];
+const METHODS: [&str; 6] = ["app.screenshot", "app.select", "app.view", "app.control", "app.learn", "app.live"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -61,6 +61,15 @@ impl Inbox {
                 "app.control" => {
                     let done = live::Event::from_json(r.params.get("event").unwrap_or(&Value::Null)).map(|e| actions.push(Action::Control(e)));
                     let _ = r.reply.send(done.map(|_| Value::Null));
+                }
+                "app.live" => {
+                    if let Some(c) = r.params.get("camera").and_then(Value::as_str) {
+                        actions.push(Action::Perform(crate::perform::Do::AddCamera(c.to_string())));
+                    }
+                    if let Some(o) = r.params.get("output").and_then(Value::as_bool) {
+                        actions.push(Action::Perform(crate::perform::Do::Output(o)));
+                    }
+                    let _ = r.reply.send(Ok(Value::Null));
                 }
                 "app.learn" => {
                     let t = r.params.get("target").filter(|t| !t.is_null()).cloned();

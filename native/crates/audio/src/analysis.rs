@@ -54,7 +54,7 @@ fn q(v: f64) -> u8 {
 }
 
 /// In-place radix-2 FFT on f32 arrays with f64 arithmetic in between, as the TypeScript does on Float32Arrays.
-fn fft(re: &mut [f32], im: &mut [f32]) {
+pub(crate) fn fft(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
     let mut j = 0usize;
     for i in 1..n {

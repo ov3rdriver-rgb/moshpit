@@ -56,6 +56,18 @@ impl Provider for Files {
         f
     }
     fn video(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize) -> Option<Frame> {
+        // A live camera: whatever it shows now, cover-fitted.
+        if m.origin == "live" {
+            // Its hash is "live:" and the camera's name (perform.ts addCamera).
+            let label = m.hash.strip_prefix("live:").unwrap_or(&m.name);
+            return match media::camera::frame(label) {
+                Some(f) => Some(media::camera::cover(&f, w, h)),
+                None => {
+                    self.note(format!("{label} isn't connected."));
+                    None
+                }
+            };
+        }
         let path = m.path.as_deref()?;
         self.lib.video_frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
     }

@@ -18,6 +18,8 @@ pub enum Event {
     Cc { channel: u8, number: u8, value: f64 },
     Note { channel: u8, number: u8, on: bool, value: f64 },
     Osc { address: String, args: Vec<Value> },
+    /// An onset on the live audio input (fires 'onset' triggers on the live track).
+    LiveOnset,
 }
 
 impl Event {
@@ -27,6 +29,7 @@ impl Event {
             Event::Cc { channel, number, .. } => json!({ "kind": "cc", "channel": channel, "number": number }),
             Event::Note { channel, number, .. } => json!({ "kind": "note", "channel": channel, "number": number }),
             Event::Osc { address, .. } => json!({ "kind": "osc", "address": address }),
+            Event::LiveOnset => json!({ "kind": "live onset" }),
         }
     }
     /// The 0–1 value it carries: a CC or velocity (0 for note-off), or an OSC message's first number (clamped; 1
@@ -36,6 +39,7 @@ impl Event {
             Event::Cc { value, .. } => *value,
             Event::Note { on, value, .. } => if *on { *value } else { 0.0 },
             Event::Osc { args, .. } => args.iter().find_map(Value::as_f64).map_or(1.0, |n| n.clamp(0.0, 1.0)),
+            Event::LiveOnset => 1.0,
         }
     }
     /// An event from JSON (the control API's `app.control`, for tests): `{kind:"cc"|"note", channel, number,
@@ -45,6 +49,7 @@ impl Event {
         match v["kind"].as_str() {
             Some("cc") => Ok(Event::Cc { channel: n("channel")? as u8, number: n("number")? as u8, value: n("value")? }),
             Some("note") => Ok(Event::Note { channel: n("channel")? as u8, number: n("number")? as u8, on: v["on"] != false, value: v["value"].as_f64().unwrap_or(1.0) }),
+            Some("live onset") => Ok(Event::LiveOnset),
             Some("osc") => Ok(Event::Osc { address: v["address"].as_str().ok_or("An OSC event needs an address.")?.to_string(), args: v["args"].as_array().cloned().unwrap_or_default() }),
             _ => Err("A control event is {kind:\"cc\"|\"note\", channel, number, value} or {kind:\"osc\", address, args}.".into()),
         }
@@ -100,12 +105,14 @@ pub fn osc_port() -> u16 {
 /// The inputs: MIDI ports and the OSC socket, feeding one channel. `wake` runs after each event (repaint the UI).
 pub struct Inputs {
     pub rx: Receiver<Event>,
+    tx: Sender<Event>,
     status: Arc<Mutex<(usize, String)>>,
 }
 
 impl Inputs {
     pub fn start(wake: Arc<dyn Fn() + Send + Sync>) -> Inputs {
         let (tx, rx) = channel();
+        let tx_keep = tx.clone();
         let status = Arc::new(Mutex::new((0, String::new())));
         // OSC: any interface, so a phone or another machine on the network can send.
         let port = osc_port();
@@ -133,7 +140,12 @@ impl Inputs {
         status.lock().unwrap().1 = osc;
         let st = status.clone();
         std::thread::Builder::new().name("midi".into()).spawn(move || midi_loop(tx, wake, st)).ok();
-        Inputs { rx, status }
+        Inputs { rx, tx: tx_keep, status }
+    }
+
+    /// A sender into the same channel (live audio onsets go this way).
+    pub fn sender(&self) -> Sender<Event> {
+        self.tx.clone()
     }
 
     /// "2 MIDI inputs · OSC on UDP 9000".
@@ -239,6 +251,15 @@ impl Live {
     /// Handle one message: learn, mappings, then live triggers.
     pub fn handle(&mut self, d: &mut Doc, e: &Event) -> Outcome {
         let mut out = Outcome::default();
+        if *e == Event::LiveOnset {
+            let triggers = d.comp()["triggers"].as_array().cloned().unwrap_or_default();
+            for tr in triggers.iter().filter(|t| t["source"] == "onset" && t["track"] == "live") {
+                if self.fire(d, tr) {
+                    out.fired += 1;
+                }
+            }
+            return out;
+        }
         let source = e.source();
         let label = commands::source_label(&source);
         self.last = Some(label.clone());

@@ -417,7 +417,8 @@ impl<'s, 'a> Render<'s, 'a> {
             }
             let (vw, vh) = cover_size(m.width, m.height, w, h);
             let index = video_frame_index(&m, s.in_.unwrap_or(0.0), local, c.fps, time);
-            let key = Some(format!("{}:{}@{}@{vw}x{vh}", m.hash, m.id, to_js_string(index)));
+            // A live camera has no stage key: it shows something new every time.
+            let key = (m.origin != "live").then(|| format!("{}:{}@{}@{vw}x{vh}", m.hash, m.id, to_js_string(index)));
             if !pixels {
                 return Fetched::Key(key);
             }

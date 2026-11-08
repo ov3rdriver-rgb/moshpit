@@ -20,7 +20,7 @@ const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-app-'));
 const controlFile = join(dir, 'control.json');
 const t0 = Date.now();
 const oscPort = 20000 + Math.floor(Math.random() * 20000);
-const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile, MOSHPIT_OSC_PORT: String(oscPort) }, stdio: 'ignore' });
+const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile, MOSHPIT_OSC_PORT: String(oscPort), MOSHPIT_FAKE_MEDIA: '1' }, stdio: 'ignore' });
 const sdk = createRequire(join(repo, 'packages/cli/package.json'));
 const { Client } = await import(pathToFileURL(sdk.resolve('@modelcontextprotocol/sdk/client/index.js')).href);
 const { StdioClientTransport } = await import(pathToFileURL(sdk.resolve('@modelcontextprotocol/sdk/client/stdio.js')).href);
@@ -140,7 +140,34 @@ try {
   await rpc('run', { name: 'trigger.add', args: { comp, trigger: { effect: fx, action: 'toggle', source: 'midi note', note: 36 } } });
   await rpc('app.control', { event: { kind: 'note', channel: 10, number: 36, value: 1 } });
   await until('the note to toggle the effect', (c) => c.tracks.find((t) => t.id === track)?.clips[0].chain.find((f) => f.id === fx).on === false);
-  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
+  // Perform: the fake camera (MOSHPIT_FAKE_MEDIA) on a track of its own shows something new each render; an
+  // onset on the live input fires a trigger; the output window opens and closes.
+  await rpc('app.live', { camera: 'Fake camera' });
+  const cam = await (async () => {
+    for (let i = 0; i < 50; i++) {
+      const m = (await project()).media.find((x) => x.origin === 'live');
+      if (m) return m;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('the camera never reached the bin');
+  })();
+  assert.equal(cam.hash, 'live:Fake camera');
+  const camTrack = await rpc('run', { name: 'track.add', args: { comp } });
+  await rpc('run', { name: 'clip.addMedia', args: { track: camTrack, start: 0, source: { media: cam.id }, length: 60 } });
+  const shot1 = await rpc('render', { size: 160 });
+  await new Promise((r) => setTimeout(r, 300));
+  const shot2 = await rpc('render', { size: 160 });
+  assert.notEqual(JSON.stringify(shot1), JSON.stringify(shot2), 'the camera moves between renders');
+  await rpc('run', { name: 'trigger.add', args: { comp, trigger: { effect: fx, action: 'toggle', source: 'onset', track: 'live' } } });
+  await rpc('app.control', { event: { kind: 'live onset' } });
+  await until('the live onset to toggle the effect back on', (c) => c.tracks.find((t) => t.id === track)?.clips[0].chain.find((f) => f.id === fx).on === true);
+  await rpc('app.live', { output: true });
+  await new Promise((r) => setTimeout(r, 1000));
+  await rpc('app.screenshot', { out: join(dir, 'perform.png') });
+  await rpc('app.live', { output: false });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok((await rpc('state')).comp, 'the app still answers after the output window');
+  if (process.env.APP_E2E_KEEP) for (const f of ['macros.png', 'mixer.png', 'perform.png']) await readFile(join(dir, f)).then((b) => import('node:fs/promises').then((fs) => fs.writeFile(join(process.env.APP_E2E_KEEP, f), b)));
   await rpc('play');
   await new Promise((r) => setTimeout(r, 1500));
   const playing = await rpc('state');

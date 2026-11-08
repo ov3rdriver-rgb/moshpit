@@ -2,6 +2,7 @@
 //! AV1; AAC, MP3, FLAC, WAV…), the audio mixdown of a comp, and export: H.264 + AAC in MP4, ProRes 4444 with
 //! alpha + PCM in MOV, PNG sequences. No ffmpeg.
 
+pub mod camera;
 pub mod export;
 pub mod hwenc;
 pub mod mix;

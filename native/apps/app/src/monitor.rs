@@ -16,6 +16,8 @@ struct Key {
     comp: String,
     frame: f64,
     long: f64,
+    /// Counts up while a live source plays into a still playhead, so each render is a new request.
+    tick: u64,
 }
 
 struct Req {
@@ -38,6 +40,7 @@ pub struct Monitor {
     error: Option<String>,
     long: f64,
     ms: f64,
+    tick: u64,
 }
 
 impl Monitor {
@@ -58,7 +61,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0 }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0 }
     }
 
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
@@ -75,7 +78,8 @@ impl Monitor {
     }
 
     /// Ask for the frame the document is on (when it isn't already shown or on its way).
-    pub fn request(&mut self, ctx: &egui::Context, _ctl: &Control, s: &Snap, avail: egui::Vec2) {
+    /// With live (a camera or the audio input feeds the picture), a new render follows each one done.
+    pub fn request(&mut self, ctx: &egui::Context, _ctl: &Control, s: &Snap, avail: egui::Vec2, live: bool) {
         while let Ok(d) = self.rx.try_recv() {
             if self.pending.as_ref() == Some(&d.key) {
                 self.pending = None;
@@ -96,7 +100,11 @@ impl Monitor {
         let comp_long = s.comp["longSide"].as_f64().unwrap_or(1024.0);
         let px = (avail.x.max(avail.y) * ctx.pixels_per_point()) as f64;
         self.long = ((px / 64.0).ceil() * 64.0).clamp(128.0, comp_long.max(128.0));
-        let key = Key { rev: s.rev, comp: s.comp["id"].as_str().unwrap_or("").into(), frame: s.frame, long: self.long };
+        if live && self.pending.is_none() {
+            self.tick += 1;
+            ctx.request_repaint_after(std::time::Duration::from_millis(15));
+        }
+        let key = Key { rev: s.rev, comp: s.comp["id"].as_str().unwrap_or("").into(), frame: s.frame, long: self.long, tick: self.tick };
         if self.shown.as_ref() != Some(&key) && self.pending.as_ref() != Some(&key) {
             self.pending = Some(key.clone());
             let _ = self.tx.send(Req { key, project: s.project.clone() });
@@ -106,8 +114,13 @@ impl Monitor {
     /// A frame from the player.
     pub fn show_frame(&mut self, ctx: &egui::Context, img: engine::Frame, rev: u64, frame: f64) {
         self.upload(ctx, &img);
-        self.shown = Some(Key { rev, comp: String::new(), frame, long: self.long });
+        self.shown = Some(Key { rev, comp: String::new(), frame, long: self.long, tick: self.tick });
         self.error = None;
+    }
+
+    /// The picture shown (for the output window).
+    pub fn texture(&self) -> Option<TextureHandle> {
+        self.tex.clone()
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap) {

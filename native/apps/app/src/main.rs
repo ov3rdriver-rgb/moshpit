@@ -12,6 +12,7 @@ mod host;
 mod mixer;
 mod monitor;
 mod panels;
+mod perform;
 mod rack;
 mod theme;
 mod timeline;
@@ -55,6 +56,8 @@ pub enum Action {
     Learn(Option<Value>),
     /// A control message (from the API, as if from MIDI or OSC).
     Control(live::Event),
+    /// A Live menu choice.
+    Perform(perform::Do),
     Status(String),
 }
 
@@ -103,10 +106,13 @@ impl Renderer for Native {
         let tl = Timeline::of(project)?;
         let files = Files::new(self.lib.clone());
         let mut notes = vec![];
-        let sampler = audio::cache::sampler(&self.lib, &tl, &mut notes);
+        // The live audio input, when one runs, reads as the track "live".
+        let sampler = audio::input::with_live(audio::cache::sampler(&self.lib, &tl, &mut notes));
         let mut session = ::timeline::Session::new(&tl, &files);
-        if let Some(s) = &sampler {
-            session = session.with_sampler(s);
+        match &sampler {
+            Ok(s) => session = session.with_sampler(s),
+            Err(Some(s)) => session = session.with_sampler(s),
+            Err(None) => {}
         }
         session.render(comp, frame, Some(long_side))
     }
@@ -144,6 +150,8 @@ pub struct App {
     rate: (std::time::Instant, f64, f64),
     live: live::Live,
     inputs: Option<live::Inputs>,
+    perform: perform::Perform,
+    ctx: egui::Context,
 }
 
 fn project_of(v: &Value) -> Result<model::Project, String> {
@@ -240,6 +248,16 @@ impl App {
                     }
                     Ok(())
                 }
+                Action::Perform(x) => {
+                    drop(d);
+                    let tx = self.inputs.as_ref().map(|i| i.sender());
+                    let ctx = self.ctx.clone();
+                    self.perform.apply(x, &self.ctl, tx, &ctx).map(|m| {
+                        if !m.is_empty() {
+                            self.status = m;
+                        }
+                    })
+                }
                 Action::Mixer(on) => {
                     self.timeline.mixer = on;
                     Ok(())
@@ -335,6 +353,7 @@ impl App {
         self.stop_playing();
         match control::open_project(&path) {
             Ok(p) => {
+                perform::relink(&p);
                 *self.ctl.doc() = Doc::new(p, Some(path.clone()));
                 self.status = format!("Opened {}.", path.display());
             }
@@ -387,7 +406,10 @@ impl App {
             let comp = tl.comp(&cid).ok_or("No comp.")?;
             let sound = comp.audio.iter().any(|t| !t.clips.is_empty()).then(|| Arc::new(media::mix::mixdown(&self.lib, &tl, comp, 0.0, comp.frames)));
             let mut notes = vec![];
-            let sampler = audio::cache::sampler(&self.lib, &tl, &mut notes).map(|x| Arc::new(x) as Arc<dyn modulate::FeatureSampler + Send + Sync>);
+            let sampler: Option<Arc<dyn modulate::FeatureSampler + Send + Sync>> = match audio::input::with_live(audio::cache::sampler(&self.lib, &tl, &mut notes)) {
+                Ok(l) => Some(Arc::new(l)),
+                Err(s) => s.map(|x| Arc::new(x) as Arc<dyn modulate::FeatureSampler + Send + Sync>),
+            };
             let lib = self.lib.clone();
             let make: MakeProvider = Arc::new(move || Box::new(Files::new(lib.clone())));
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
@@ -446,6 +468,19 @@ impl App {
                 actions.push(Action::Seek(last));
             }
         });
+        // Performing: keys 1–6 load a recipe onto the selected clip (or the first one).
+        if self.perform.output {
+            let recipes = engine::still::recipes();
+            for (i, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate() {
+                if ctx.input(|inp| inp.key_pressed(k)) {
+                    let clip = s.selected_clip().map(|(_, c)| c["id"].clone()).or_else(|| s.comp["tracks"][0]["clips"][0].get("id").cloned());
+                    if let (Some(clip), Some((name, _))) = (clip, recipes.get(i)) {
+                        actions.push(Action::Run("recipe.apply".into(), json!({ "clip": clip, "recipe": name })));
+                        actions.push(Action::Status(format!("Recipe {}: {name}", i + 1)));
+                    }
+                }
+            }
+        }
         self.timeline.shortcuts(ctx, s, actions);
     }
 
@@ -507,6 +542,7 @@ impl App {
                     actions.push(Action::Redo);
                 }
             });
+            self.perform.menu(ui, actions);
             ui.separator();
             self.transport(ui, s, actions);
         });
@@ -581,7 +617,14 @@ impl eframe::App for App {
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&self.status).color(T.dim));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.exports.summary(ui));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.exports.summary(ui);
+                    if let Some((dev, level)) = self.perform.level() {
+                        ui.add(egui::ProgressBar::new(level as f32).desired_width(60.0)).on_hover_text(format!("{dev}: the live input's level"));
+                        ui.label(egui::RichText::new("live in").small().color(T.dim));
+                        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                    }
+                });
             });
         });
         egui::Panel::bottom("timeline").resizable(true).default_size(260.0).min_size(120.0).show(ui, |ui| self.timeline.show(ui, &s, &mut actions));
@@ -594,11 +637,14 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| {
             let size = ui.available_size();
             if !s.playing {
-                self.monitor.request(&ctx, &self.ctl, &s, size);
+                let live = perform::is_live(&s, &self.perform);
+                self.monitor.request(&ctx, &self.ctl, &s, size, live);
             }
             self.monitor.show(ui, &s);
         });
 
+        let bg = s.comp["background"].as_str().unwrap_or("").to_string();
+        self.perform.output_window(&ctx, self.monitor.texture(), &bg);
         if let Some(d) = &mut self.export_dialog {
             match d.show(&ctx, &s) {
                 exports::Choice::Open => {}
@@ -669,6 +715,7 @@ fn main() -> eframe::Result {
         },
         None => (Doc::new(commands::new_project(vec![]), None), "Drop images, videos or songs on the window, or File > Import media.".into()),
     };
+    perform::relink(&doc.project);
     let (host, inbox) = host::pair();
     let ctl = Arc::new(Control::new(doc, Box::new(Native { lib: lib.clone() })).with_host(Box::new(host)));
     let server = match Server::start(ctl.clone()) {
@@ -704,6 +751,8 @@ fn main() -> eframe::Result {
                 quitting: false,
                 rate: (std::time::Instant::now(), 0.0, 0.0),
                 live: live::Live::default(),
+                perform: perform::Perform::default(),
+                ctx: cc.egui_ctx.clone(),
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

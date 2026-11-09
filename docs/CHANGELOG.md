@@ -375,6 +375,11 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: WebM and GIF export (2026-11-09)
+
+- **VP9 with alpha + Opus (.webm)** in File > Export and `cli render -o out.webm` (or `--format vp9`): EffectCraft's pure-Rust VP9 encoder codes the colour, and a second VP9 stream codes the alpha (WebM's BlockAdditional, `AlphaMode` 1). Quality 60, which matches libvpx's CRF 30 in the Electron export, with a key frame every 2 s. Sound is EffectCraft's Opus at 192 kbps. `crates/media/src/webm.rs` writes the container. FilmCraft reads the files back as VP9 with alpha, and the bundled ffmpeg's libvpx decodes them to RGBA.
+- **GIF** (`-o out.gif`, `--format gif`): a NeuQuant palette per frame (the `gif` crate), 1-bit alpha at half (as `alpha_threshold=128`), looping. Delays are in 1/100 s with the rounding carried, so 30 fps keeps time. There is no Bayer dither, unlike the Electron export's paletteuse.
+- Tests: `crates/media/tests/webm_gif.rs` (picture, sound, timing, transparency) and the CLI's export test (the right frame, alpha, sound and length in WebM; frames and looping in GIF).
 ## Native: stills and Help (2026-11-09)
 
 - **File > Export this frame as PNG**: the comp's size, 2K, 4K or 8K on the long side, with alpha, rendered on a thread (the status line says where it went). `app.still {out, size?}`.

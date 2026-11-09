@@ -7,6 +7,7 @@ pub mod export;
 pub mod hwenc;
 pub mod mix;
 pub mod mosh;
+pub mod webm;
 pub mod yuv;
 
 use engine::Frame;

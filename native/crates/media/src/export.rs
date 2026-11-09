@@ -1,13 +1,14 @@
 //! Export: frames in, a file out. H.264 (High, 4:2:0, BT.709) with AAC-LC 256 kbps in MP4; ProRes 4444 with
 //! alpha (10-bit, BT.709) with 16-bit PCM in MOV; PNG sequences (name_00001.png…, numbered from 1 as ffmpeg's
-//! image2 writer numbers them). The formats and audio choices follow the Electron app's export.
+//! image2 writer numbers them); VP9 with alpha + Opus in WebM (webm.rs); GIF (a palette per frame, 1-bit alpha,
+//! looping). The formats and audio choices follow the Electron app's export.
 
 use crate::RATE;
 use crate::yuv::{rgba_to_420_8, rgba_to_444_10};
 use engine::Frame;
 use filmcraft_isobmff::{AvcConfig, Brand, ColorInfo, FourCc, Mp4Writer, PcmConfig, SampleEntry, TrackConfig, WriteSample, WriterOptions};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,9 @@ pub enum Format {
     H264,
     ProRes4444,
     PngSeq,
+    /// VP9 with alpha + Opus (.webm).
+    Vp9,
+    Gif,
 }
 
 impl Format {
@@ -23,6 +27,8 @@ impl Format {
             "h264" | "mp4" => Some(Format::H264),
             "prores4444" | "prores" | "mov" => Some(Format::ProRes4444),
             "png-seq" | "png" => Some(Format::PngSeq),
+            "vp9" | "webm" => Some(Format::Vp9),
+            "gif" => Some(Format::Gif),
             _ => None,
         }
     }
@@ -35,12 +41,39 @@ impl Format {
             Some(Format::ProRes4444)
         } else if l.ends_with(".png") {
             Some(Format::PngSeq)
+        } else if l.ends_with(".webm") {
+            Some(Format::Vp9)
+        } else if l.ends_with(".gif") {
+            Some(Format::Gif)
         } else {
             None
         }
     }
     pub fn has_audio(self) -> bool {
-        self != Format::PngSeq
+        !matches!(self, Format::PngSeq | Format::Gif)
+    }
+    /// The names `parse` takes, for messages.
+    pub const NAMES: &'static str = "h264, prores4444, vp9, gif, png-seq";
+    pub const ALL: [Format; 5] = [Format::H264, Format::ProRes4444, Format::Vp9, Format::Gif, Format::PngSeq];
+    /// The file extension (PNG sequences: png).
+    pub fn ext(self) -> &'static str {
+        match self {
+            Format::H264 => "mp4",
+            Format::ProRes4444 => "mov",
+            Format::PngSeq => "png",
+            Format::Vp9 => "webm",
+            Format::Gif => "gif",
+        }
+    }
+    /// The label the export dialog shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::H264 => "H.264 + AAC (.mp4)",
+            Format::ProRes4444 => "ProRes 4444 with alpha (.mov)",
+            Format::PngSeq => "PNG sequence",
+            Format::Vp9 => "VP9 with alpha + Opus (.webm)",
+            Format::Gif => "GIF (looping, 1-bit alpha)",
+        }
     }
 }
 
@@ -188,6 +221,8 @@ enum Sink {
     Hw(Box<HwSink>),
     H264 { enc: Box<filmcraft_h264enc::Encoder>, mux: Mp4Writer<BufWriter<File>>, vt: usize, at: Option<usize>, aac: Option<filmcraft_aac::Encoder>, den: u32 },
     ProRes { enc: filmcraft_prores::Encoder, mux: Mp4Writer<BufWriter<File>>, vt: usize, at: Option<usize>, den: u32 },
+    Webm(Box<crate::webm::Webm>),
+    Gif { enc: Box<gif::Encoder<BufWriter<File>>>, cs_per_frame: f64, clock: f64, emitted: u64 },
 }
 
 /// A file being written.
@@ -316,6 +351,16 @@ impl Exporter {
                 };
                 (w, h, Sink::ProRes { enc, mux, vt, at, den })
             }
+            Format::Vp9 => (w, h, Sink::Webm(Box::new(crate::webm::Webm::create(out, w, h, fps, audio.is_some())?))),
+            Format::Gif => {
+                if w > u16::MAX as usize || h > u16::MAX as usize {
+                    return Err("GIF frames are limited to 65535 px".into());
+                }
+                let mut enc = gif::Encoder::new(BufWriter::new(File::create(out).map_err(io)?), w as u16, h as u16, &[]).map_err(io)?;
+                enc.set_repeat(gif::Repeat::Infinite).map_err(io)?;
+                // GIF delays are in 1/100 s: the rounding error carries, so long animations keep their timing.
+                (w, h, Sink::Gif { enc: Box::new(enc), cs_per_frame: 100.0 * den as f64 / num as f64, clock: 0.0, emitted: 0 })
+            }
         };
         Ok(Exporter { format, width, height, sink, frames: 0, audio, audio_done: 0, fps })
     }
@@ -352,6 +397,29 @@ impl Exporter {
                 fr.color = filmcraft_prores::ColorInfo { primaries: 1, transfer: 1, matrix: 1 };
                 let data = enc.encode(&fr).map_err(io)?;
                 mux.write_sample(*vt, WriteSample { data: &data, duration: *den, composition_offset: 0, is_sync: true }).map_err(io)?;
+            }
+            Sink::Webm(webm) => webm.write(&pad(f, self.width, self.height).data)?,
+            Sink::Gif { enc, cs_per_frame, clock, emitted } => {
+                // 1-bit alpha at half, as the Electron export's paletteuse alpha_threshold=128.
+                let mut px = pad(f, self.width, self.height).data;
+                let mut clear = false;
+                for p in px.chunks_exact_mut(4) {
+                    if p[3] < 128 {
+                        p.copy_from_slice(&[0, 0, 0, 0]);
+                        clear = true;
+                    } else {
+                        p[3] = 255;
+                    }
+                }
+                let mut frame = gif::Frame::from_rgba_speed(self.width as u16, self.height as u16, &mut px, 10);
+                *clock += *cs_per_frame;
+                let d = (clock.round() as u64).saturating_sub(*emitted).max(1);
+                *emitted += d;
+                frame.delay = d.min(u16::MAX as u64) as u16;
+                if clear {
+                    frame.dispose = gif::DisposalMethod::Background;
+                }
+                enc.write_frame(&frame).map_err(io)?;
             }
         }
         self.frames += 1;
@@ -394,6 +462,7 @@ impl Exporter {
                 }
                 mux.write_sample(*at, WriteSample { data: &pcm, duration: n as u32, composition_offset: 0, is_sync: true }).map_err(io)?;
             }
+            Sink::Webm(webm) => webm.audio(planar),
             _ => {}
         }
         self.audio_done = upto;
@@ -412,6 +481,8 @@ impl Exporter {
             Sink::H264 { .. } => "software H.264 (FilmCraft)".into(),
             Sink::ProRes { .. } => "ProRes 4444 (FilmCraft)".into(),
             Sink::Png { .. } => "PNG".into(),
+            Sink::Webm(_) => "VP9 + Opus (EffectCraft)".into(),
+            Sink::Gif { .. } => "GIF".into(),
         }
     }
 
@@ -449,6 +520,8 @@ impl Exporter {
                 mux.finish().map_err(io)?;
                 Ok(())
             }
+            Sink::Webm(webm) => webm.finish(),
+            Sink::Gif { enc, .. } => enc.into_inner().map_err(io)?.flush().map_err(io),
         }
     }
 }

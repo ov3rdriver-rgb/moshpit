@@ -1208,6 +1208,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "effectcraft-opusenc"
+version = "0.21.0"
+source = "git+https://github.com/storytold/effectcraft?rev=3e0c77ca6860b94d13f73d96c2a5222e4e353102#3e0c77ca6860b94d13f73d96c2a5222e4e353102"
+
+[[package]]
 name = "effectcraft-path"
 version = "0.21.0"
 source = "git+https://github.com/storytold/effectcraft?rev=3e0c77ca6860b94d13f73d96c2a5222e4e353102#3e0c77ca6860b94d13f73d96c2a5222e4e353102"
@@ -1312,6 +1317,11 @@ dependencies = [
  "serde_json",
  "web-time",
 ]
+
+[[package]]
+name = "effectcraft-vp9enc"
+version = "0.21.0"
+source = "git+https://github.com/storytold/effectcraft?rev=3e0c77ca6860b94d13f73d96c2a5222e4e353102#3e0c77ca6860b94d13f73d96c2a5222e4e353102"
 
 [[package]]
 name = "eframe"
@@ -1541,7 +1551,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2710,6 +2720,8 @@ dependencies = [
 name = "media"
 version = "0.0.1"
 dependencies = [
+ "effectcraft-opusenc",
+ "effectcraft-vp9enc",
  "engine",
  "filmcraft-aac",
  "filmcraft-codecs",
@@ -2720,6 +2732,7 @@ dependencies = [
  "filmcraft-media",
  "filmcraft-prores",
  "filmcraft-time",
+ "gif",
  "modulate",
  "rayon",
  "windows 0.62.2",
@@ -3993,7 +4006,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4494,10 +4507,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5303,7 +5316,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

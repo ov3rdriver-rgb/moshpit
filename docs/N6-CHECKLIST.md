@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 139 YES, 28 PARTIAL, 57 NO** (plus 2 n/a). Closed since the audit (2026-11-09): PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 142 YES, 28 PARTIAL, 54 NO** (plus 2 n/a). Closed since the audit (2026-11-09): VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -237,8 +237,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Export | ProRes 4444 with alpha (.mov) | packages/media FORMATS | YES | N:exports.rs:208 |
 | Export | PNG sequence | packages/media FORMATS | YES | N:exports.rs:209 |
 | Export | PNG still of this frame (up to 8K, alpha) | E:controller.ts:521, App.tsx:213 | YES | File > Export this frame as PNG: comp size, 2K, 4K, 8K, alpha; `app.still` (2026-11-09) |
-| Export | VP9 with alpha (.webm) | packages/media FORMATS | NO | NATIVE-PLAN N2 said "VP9 and GIF follow by N5"; not done |
-| Export | GIF | packages/media FORMATS | NO | Same |
+| Export | VP9 with alpha (.webm) | packages/media FORMATS | YES | K:media/src/webm.rs: EffectCraft's VP9 encoder (colour + alpha stream in BlockAdditional, quality 60 = libvpx CRF 30) and Opus 192 kbps; File > Export and cli render (2026-11-09) |
+| Export | GIF | packages/media FORMATS | YES | K:media/src/export.rs: a NeuQuant palette per frame (gif crate), 1-bit alpha at half as paletteuse alpha_threshold=128, looping, delays carried in 1/100 s; no Bayer dither; File > Export and cli render (2026-11-09) |
 | Export | Export size presets (long side / 2K / 4K / 6K / 8K) | E:App.tsx:59, 192-204 | YES | Long-side field 64–8192 (N:exports.rs:250-252) |
 | Export | Range = loop region | E:exporter.ts:88 | YES | Export dialog defaults to the loop (2026-11-09) |
 | Export | Soundtrack: audio tracks / first video's own sound / none | E:App.tsx:218-228 | PARTIAL | Audio tracks on/off only (N:exports.rs:253-257) |
@@ -278,7 +278,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 |---|---|---|---|---|
 | CLI | `render` → PNG frame (`--frame`, `--comp`, `--size`) | packages/cli/README.md:7 | YES | C:main.rs:25 |
 | CLI | `render` → H.264 / ProRes / PNG sequence | README.md:12 | YES | C:main.rs:26-28 |
-| CLI | `render` → .webm / .gif | README.md:12 | NO | |
+| CLI | `render` → .webm / .gif | README.md:12 | YES | C:main.rs: by extension or --format vp9|gif (2026-11-09) |
 | CLI | `--range in-out` | README.md:7 | PARTIAL | Native uses `--from` / `--to` (C:main.rs:80-81); old scripts break |
 | CLI | `--watch` (re-render on change) | README.md:14 | NO | C:main.rs:3 says "watch follow[s]" |
 | CLI | `variations -n N -o dir` | README.md:8 | NO | |
@@ -333,7 +333,7 @@ Ordered by how much they block switching for live sets, music videos and posters
 8. **Audio track volume/delete/rename and audio clip gain, fades, speed, waveforms** (E:AudioTracks.tsx:128-211, Rack.tsx:321-341).
 9. **Generators (solid, gradient, text) with font picker** (E:MediaBin.tsx:47, controller.ts:315, fonts.ts). Type on posters and lyric visuals.
 10. **Pick colour / pick point on the monitor + Fit gizmo + monitor zoom** (E:Params.tsx:68-123, Gizmo.tsx, Stage.tsx:17). Track and colour-blob tracker setup and poster composition depend on them.
-11. **Export: PNG still at up to 8K, GIF, VP9 with alpha** (E:controller.ts:521, packages/media FORMATS). Poster and social deliverables.
+11. ~~**Export: PNG still at up to 8K, GIF, VP9 with alpha**~~ (done 2026-11-09) (E:controller.ts:521, packages/media FORMATS). Poster and social deliverables.
 12. **Resample (S) and Resample range / Consolidate (Ctrl+J)** (E:controller.ts:254, exporter.ts:95-131). The prototype's signature feedback loop.
 13. **Codec datamosh** (E:ClipMenu.tsx:70-71, moshes.ts). The headline glitch; native's live version is still spike-only.
 14. **Editing speed tools: multi-select, copy/paste, slip/roll/slide, blade, nudge, F9–F12, close gap, J/K/L** (E:App.tsx:353-427, edits.ts, Timeline.tsx:35-49).

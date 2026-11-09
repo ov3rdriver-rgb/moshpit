@@ -23,7 +23,7 @@ use timeline::Session;
 
 const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
-  cli render <project.mosh> -o <out.mp4 | out.mov | out_%05d.png> [--format h264|prores4444|png-seq]
+  cli render <project.mosh> -o <out.mp4 | out.mov | out.webm | out.gif | out_%05d.png> [--format h264|prores4444|vp9|gif|png-seq]
              [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none] [--encoder auto|hardware|software]
              [--effort fast|balanced|best] [--gpu]
   cli render <preset.json> -o <out.png> --source <image> [--source <image>…] [--recipe <name>] [--seed <n>]
@@ -38,7 +38,8 @@ const USAGE: &str = "usage:
 
 One PNG is one frame, flattened onto the comp's background (white or black) unless --no-flatten. A video or a
 sequence covers --from (default 0) to --to (default the comp's end), rendered in order. .mp4 is H.264 with AAC
-sound, .mov ProRes 4444 with alpha and PCM sound, a PNG name with %0Nd (or --format png-seq) a sequence
+sound, .mov ProRes 4444 with alpha and PCM sound, .webm VP9 with alpha and Opus sound, .gif a looping GIF (a palette
+per frame, 1-bit alpha), a PNG name with %0Nd (or --format png-seq) a sequence
 numbered from 1. --size sets the long side (default: the comp's). H.264 uses the OS's hardware encoder when there is one (--encoder software: FilmCraft's, the same file on every machine); --effort sets how hard the software encoder works (fast by default). --gpu runs effects with GPU kernels, track blends and
 dissolves on the GPU (correct, not yet faster: each step reads its frame back).";
 
@@ -82,7 +83,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--size" => a.size = Some(val("--size")?.parse().context("--size")?),
             "--format" => {
                 let f = val("--format")?;
-                a.format = Some(Format::parse(&f).ok_or_else(|| anyhow!("unknown format {f} (h264, prores4444, png-seq)"))?);
+                a.format = Some(Format::parse(&f).ok_or_else(|| anyhow!("unknown format {f} ({})", Format::NAMES))?);
             }
             "--audio" => {
                 a.audio = match val("--audio")?.as_str() {
@@ -113,9 +114,9 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
         }
     }
     a.input = input.ok_or_else(|| anyhow!("no input file"))?;
-    a.out = out.ok_or_else(|| anyhow!("no output: -o <out.png | out.mp4 | out.mov>"))?;
+    a.out = out.ok_or_else(|| anyhow!("no output: -o <out.png | out.mp4 | out.mov | out.webm | out.gif>"))?;
     if a.format.is_none() && Format::of_path(&a.out).is_none() {
-        bail!("{}: write .png, .mp4 or .mov (or pass --format)", a.out);
+        bail!("{}: write .png, .mp4, .mov, .webm or .gif (or pass --format)", a.out);
     }
     Ok(a)
 }

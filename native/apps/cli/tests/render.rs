@@ -56,7 +56,7 @@ fn renders_a_prototype_preset_with_a_recipe() {
 fn refuses_what_it_cannot_do() {
     let comp = root().join("tests/fixtures/comp.mosh");
     let (ok, log) = run(&["render", comp.to_str().unwrap(), "-o", "x.avi"]);
-    assert!(!ok && log.contains(".png, .mp4 or .mov"), "{log}");
+    assert!(!ok && log.contains(".png, .mp4, .mov, .webm or .gif"),"{log}");
     let (ok, log) = run(&["render", comp.to_str().unwrap(), "-o", "x.png", "--frame", "5"]);
     assert!(!ok && log.contains("outside"), "{log}");
     let (ok, log) = run(&["render", comp.to_str().unwrap(), "-o", "x.mp4", "--from", "3", "--to", "3"]);
@@ -199,6 +199,39 @@ fn exports_video_with_sound_and_reads_it_back() {
     let third = load_png(dir.join("seq_0003.png")).unwrap();
     assert_eq!(third.data, frame_png(&project, 2, "moving-2.png", false).data);
     assert!(!dir.join("seq_0005.png").exists());
+
+    // VP9 + Opus in WebM: the right frame, the sound.
+    let webm = dir.join("moving.webm");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", webm.to_str().unwrap()]);
+    assert!(ok, "{log}");
+    let info = lib.open(webm.to_str().unwrap()).unwrap().info().clone();
+    let v = info.video.as_ref().expect("a video track");
+    println!("webm: {}x{} {} alpha {} {:.3} s, audio {:?}", v.width, v.height, v.codec, v.has_alpha, info.duration.seconds(), info.audio().map(|a| (&a.codec, a.sample_rate)));
+    assert!((info.duration.seconds() - 12.0 / 25.0).abs() < 0.05, "webm duration {}", info.duration.seconds());
+    assert!(v.has_alpha && v.codec.contains("VP9"), "VP9 with alpha");
+    let want = opaque(&frame_png(&project, 7, "moving-7.png", false));
+    let got = lib.video_frame(webm.to_str().unwrap(), 7.0 / 25.0, want.width, want.height).unwrap();
+    let r = compare(&got, &want);
+    println!("webm frame 7: delta {:.3} ssim {:.4}", r.delta, r.ssim);
+    for k in [6usize, 8] {
+        let o = compare(&got, &opaque(&frame_png(&project, k, "neighbour.png", false))).delta;
+        assert!(o > r.delta + 0.5, "webm frame {k} matches as well as 7 ({o} vs {})", r.delta);
+    }
+    assert!(r.ssim > 0.9, "VP9 frame 7 too far: {} / {}", r.delta, r.ssim);
+    let [l, _] = lib.audio(webm.to_str().unwrap(), 0.3, 0.1).unwrap();
+    let rms = (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt();
+    println!("webm audio rms {rms:.3}");
+    assert!((rms - 0.4 / 2f32.sqrt()).abs() < 0.05, "webm rms {rms}");
+
+    // A GIF: one image per frame, each with a graphic control block (delay, transparency), looping.
+    let gif = dir.join("moving.gif");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", gif.to_str().unwrap()]);
+    assert!(ok, "{log}");
+    let bytes = std::fs::read(&gif).unwrap();
+    assert_eq!(&bytes[..6], b"GIF89a");
+    assert!(bytes.windows(11).any(|w| w == b"NETSCAPE2.0"), "a looping GIF");
+    let controls = bytes.windows(3).filter(|w| w == &[0x21, 0xF9, 0x04]).count();
+    assert!(controls >= 12, "12 frames, found {controls} control blocks");
 
     // The MP4 as a video source: a media clip showing it renders the decoded frames.
     let (w, h) = {

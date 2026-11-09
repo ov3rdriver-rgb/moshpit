@@ -21,6 +21,10 @@ filmcraft-time = { git = "https://github.com/storytold/filmcraft", rev = "da535c
 filmcraft-h264enc = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
 filmcraft-prores = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
 filmcraft-aac = { git = "https://github.com/storytold/filmcraft", rev = "da535c18433dbe046553733b0ab08ce9bd736a51" }
+# EffectCraft's encoders (MIT OR Apache-2.0) for WebM export, at the commit crates/motion pins.
+effectcraft-vp9enc = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-opusenc = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+gif = "0.14"
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts"] }
 bytemuck = "1"
 wgpu = "30"

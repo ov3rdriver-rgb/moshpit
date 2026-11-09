@@ -172,11 +172,7 @@ pub struct Dialog {
 }
 
 fn ext(f: Format) -> &'static str {
-    match f {
-        Format::H264 => "mp4",
-        Format::ProRes4444 => "mov",
-        Format::PngSeq => "png",
-    }
+    f.ext()
 }
 
 impl Dialog {
@@ -204,15 +200,11 @@ impl Dialog {
                 ui.label("Format");
                 let before = self.format;
                 egui::ComboBox::from_id_salt("fmt")
-                    .selected_text(match self.format {
-                        Format::H264 => "H.264 + AAC (.mp4)",
-                        Format::ProRes4444 => "ProRes 4444 with alpha (.mov)",
-                        Format::PngSeq => "PNG sequence",
-                    })
+                    .selected_text(self.format.label())
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.format, Format::H264, "H.264 + AAC (.mp4)");
-                        ui.selectable_value(&mut self.format, Format::ProRes4444, "ProRes 4444 with alpha (.mov)");
-                        ui.selectable_value(&mut self.format, Format::PngSeq, "PNG sequence");
+                        for f in Format::ALL {
+                            ui.selectable_value(&mut self.format, f, f.label());
+                        }
                     });
                 if before != self.format {
                     let p = PathBuf::from(&self.out);
@@ -251,7 +243,7 @@ impl Dialog {
                 ui.label("Long side (px)");
                 ui.add(egui::DragValue::new(&mut self.size).range(64.0..=8192.0));
                 ui.end_row();
-                if self.format != Format::PngSeq {
+                if self.format.has_audio() {
                     ui.label("Sound");
                     ui.checkbox(&mut self.audio, "the comp's audio tracks");
                     ui.end_row();

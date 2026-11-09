@@ -1,6 +1,6 @@
 [package]
 name = "media"
-description = "Decode (FilmCraft codecs), audio mixdown and export: H.264 + AAC in MP4, ProRes 4444 + PCM in MOV, PNG sequences"
+description = "Decode (FilmCraft codecs), audio mixdown and export: H.264 + AAC in MP4, ProRes 4444 + PCM in MOV, VP9 with alpha + Opus in WebM, GIF, PNG sequences"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,10 @@ filmcraft-aac.workspace = true
 filmcraft-isobmff.workspace = true
 # Codec datamosh (mosh.rs): the decoder fed access units with keyframes left out.
 filmcraft-h264.workspace = true
+# WebM (VP9 with alpha + Opus) and GIF export.
+effectcraft-vp9enc.workspace = true
+effectcraft-opusenc.workspace = true
+gif.workspace = true
 [target.'cfg(windows)'.dependencies]
 # The OS's hardware H.264 encoder (Media Foundation), as the Electron app exports with.
 windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant", "Win32_System_Ole", "Win32_Foundation"] }

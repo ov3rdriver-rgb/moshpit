@@ -198,7 +198,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - [x] Comp evaluation: tracks, clips, mosh clips, groups, inserts, sends and returns, transitions, freeze (`crates/timeline`: timeline.ts's `renderComp` ported whole, with node graphs, the final graph, resample, clip speed/reverse/end behaviour and generators; groups render as the nested comps they are).
 - [x] Temporal effects with `history` and `previous`; matching in order and cold (a session's stage cache: played in order, Feedback and Datamosh bleed continue from their own cached output; cold, they replay their window, as in TypeScript).
 - [x] Modulation resolved per frame: curves, LFOs, followers, macros, triggers, seed modes (`crates/modulate`: automation.ts, lfo.ts and triggers.ts; followers read analysis data in the media package's shape, which N3 produces from real audio).
-- [x] Export H.264, ProRes 4444 and PNG sequences from the CLI, with sound (`crates/media` on FilmCraft's codecs, encoders and muxer: H.264 + AAC in MP4, ProRes 4444 with alpha + PCM in MOV, PNG sequences; the comp's sound mixed as the Electron exporter mixes it). VP9 with alpha and GIF follow by N5.
+- [x] Export H.264, ProRes 4444 and PNG sequences from the CLI, with sound (`crates/media` on FilmCraft's codecs, encoders and muxer: H.264 + AAC in MP4, ProRes 4444 with alpha + PCM in MOV, PNG sequences; the comp's sound mixed as the Electron exporter mixes it). VP9 with alpha and GIF followed in N6 (2026-11-09: `crates/media/src/webm.rs` on `effectcraft-vp9enc` and `effectcraft-opusenc`; GIF through the `gif` crate).
 - [x] GPU kernels for the effects that have them today, checked against the CPU (`crates/gpu`: wgpu compute shaders for RGB split, Slices, Mirror, Crush, Noise, Wave, Transform and Datamosh, track blends and dissolve/wipe; the chain runner keeps runs of them on the card).
 
 **Results** (this laptop, `cargo test` in `native/`: 30 tests, about a minute with the build):
@@ -243,7 +243,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - [x] Vision: face mesh, face glitch, AI cut-out, tracker (`crates/vision`: EffectCraft's pure-Rust MediaPipe Face Landmarker and its TensorFlow Lite interpreter, vendored and extended for the multiclass selfie segmenter; no ML runtime. Faces within 0.2 px of MediaPipe's, segmentation agreeing on 99.3% of pixels, and the six vision effect cases within the parity tolerance of the TypeScript engine running MediaPipe. The segmenter runs on the GPU where there is one (wgpu compute, about 14 ms a 720p frame on the laptop's RTX 3060, 60–90 frames a second) and on the CPU otherwise (about 100 ms).)
 
 ### N6: Switch-over, medium
-- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped: [N6-CHECKLIST.md](N6-CHECKLIST.md) (224 features: 139 yes, 28 partial, 57 no; most "no" are UI over commands the native command layer already runs).
+- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped: [N6-CHECKLIST.md](N6-CHECKLIST.md) (224 features: 142 yes, 28 partial, 54 no; most "no" are UI over commands the native command layer already runs).
 - [ ] Tester build, TESTERS.md rewritten, installers for Windows, macOS and Linux (Mac and Linux from CI).
 - [ ] The name and the look are decided and applied.
 - [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.

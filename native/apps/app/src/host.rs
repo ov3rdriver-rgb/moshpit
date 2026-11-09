@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 19] = ["app.screenshot", "app.resample", "app.media", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 21] = ["app.screenshot", "app.resample", "app.media", "app.do", "app.project", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -93,8 +93,48 @@ impl Inbox {
         while let Ok(r) = self.rx.try_recv() {
             match r.method.as_str() {
                 "app.select" => {
-                    ctl.doc().selected = r.params.get("clip").and_then(Value::as_str).map(str::to_string);
+                    // {clip}: the selection (a clip or track id); {bin}: the bin item F9–F12 use.
+                    if let Some(b) = r.params.get("bin") {
+                        actions.push(Action::BinSelect(b.as_str().map(str::to_string)));
+                    } else {
+                        ctl.doc().selected = r.params.get("clip").and_then(Value::as_str).map(str::to_string);
+                    }
                     let _ = r.reply.send(Ok(Value::Null));
+                }
+                "app.project" => {
+                    // The whole project as the document holds it (state is a summary).
+                    let _ = r.reply.send(Ok(ctl.doc().project.clone()));
+                }
+                "app.do" => {
+                    // The timeline's buttons and keys: {action: split | closeGap | addMosh | transition | link
+                    // {clip} | group {tracks} | edit {edit: insert|overwrite|replace|ontop|append}}.
+                    let p = &r.params;
+                    let a = match p["action"].as_str().unwrap_or("") {
+                        "split" => Some(Action::Split),
+                        "closeGap" => Some(Action::CloseGap),
+                        "addMosh" => Some(Action::AddMosh),
+                        "transition" => Some(Action::ToggleTransition),
+                        "link" => p["clip"].as_str().map(|c| Action::ToggleLink(c.to_string())),
+                        "group" => p["tracks"].as_array().map(|t| Action::GroupTracks(t.iter().filter_map(Value::as_str).map(str::to_string).collect())),
+                        "edit" => match p["edit"].as_str() {
+                            Some("insert") => Some(Action::BinEdit(crate::edits::Edit::Insert)),
+                            Some("overwrite") => Some(Action::BinEdit(crate::edits::Edit::Overwrite)),
+                            Some("replace") => Some(Action::BinEdit(crate::edits::Edit::Replace)),
+                            Some("ontop") => Some(Action::BinEdit(crate::edits::Edit::OnTop)),
+                            Some("append") => Some(Action::BinEdit(crate::edits::Edit::Append)),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    match a {
+                        Some(a) => {
+                            actions.push(a);
+                            let _ = r.reply.send(Ok(Value::Null));
+                        }
+                        None => {
+                            let _ = r.reply.send(Err("app.do action is split, closeGap, addMosh, transition, link {clip}, group {tracks} or edit {edit}.".into()));
+                        }
+                    }
                 }
                 "app.control" => {
                     let done = live::Event::from_json(r.params.get("event").unwrap_or(&Value::Null)).map(|e| actions.push(Action::Control(e)));

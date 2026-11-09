@@ -375,6 +375,19 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: timeline edits (2026-11-09)
+
+- **Edits from the bin**, as on Resolve's Edit page: clicking a bin item picks it, and it shows highlighted. Then **F9** inserts it at the playhead on the current track, **F10** overwrites, **F11** replaces the clip under the playhead, **F12** places it on a new track above, and **Shift+F12** appends it after the last clip.
+- **Ctrl+K** (or Ctrl+B, or the Split button) splits the selected clip and every clip under the playhead on auto-selected tracks, picture and sound, in one undo step.
+- **Ctrl+T** toggles a dissolve on the selected clips' cuts. **Ctrl+L** links or unlinks a clip's picture and sound.
+- **Close gap**: on the toolbar (at the playhead), or by right-clicking a gap.
+- **+ Mosh** adds a Classic mosh clip over the tracks below.
+- **Ctrl+G** with several tracks selected (Shift/Ctrl-click their headers) groups them. Right-click the group to ungroup it.
+- **Markers and sections**: right-click one to rename it, recolour it, turn a marker into a section (a bar long) or back, or remove it. Clicking a section loops it, and right-clicking empty space adds a section.
+- **Clip menu**: label colours (16 swatches, drawn as a band and outline), Break apart for mosh clips, and Takes (use one or forget one).
+- **Take chips** run along the selected clip, and other clips show an n/m badge.
+- **Toolbar**: a zoom slider, a track height setting (fit, small, medium, large) and a Follow toggle.
+- New control methods for scripts: `app.do`, `app.project` and `app.select {bin}`. `apps/desktop/e2e/timeline-native.mjs` drives these edits.
 ## Native: resample and consolidate (2026-11-09)
 
 - **S** resamples this frame into the clip's sources: the selected clip, or else the top clip under the playhead. A media clip that gains a source becomes a mosh clip. Split moved to Ctrl+K and Ctrl+B, as in the Electron app.

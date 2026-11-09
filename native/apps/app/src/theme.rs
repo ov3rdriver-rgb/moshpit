@@ -65,6 +65,51 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
+/// The label colours of clips and sections (the project's CLIP_COLORS names, the Electron app's swatches).
+pub const LABELS: [(&str, Color32); 16] = [
+    ("orange", Color32::from_rgb(0xe8, 0x81, 0x2c)),
+    ("apricot", Color32::from_rgb(0xf0, 0xa3, 0x5e)),
+    ("yellow", Color32::from_rgb(0xe6, 0xc8, 0x4a)),
+    ("lime", Color32::from_rgb(0xa3, 0xd6, 0x3a)),
+    ("olive", Color32::from_rgb(0x7d, 0x8a, 0x2e)),
+    ("green", Color32::from_rgb(0x3f, 0xae, 0x5a)),
+    ("teal", Color32::from_rgb(0x2f, 0xa6, 0xa0)),
+    ("navy", Color32::from_rgb(0x2c, 0x4a, 0x8a)),
+    ("blue", Color32::from_rgb(0x3f, 0x7f, 0xe0)),
+    ("purple", Color32::from_rgb(0x8a, 0x4f, 0xd0)),
+    ("violet", Color32::from_rgb(0xb0, 0x5f, 0xd6)),
+    ("pink", Color32::from_rgb(0xe0, 0x5f, 0xa3)),
+    ("tan", Color32::from_rgb(0xc2, 0xa0, 0x7a)),
+    ("beige", Color32::from_rgb(0xd8, 0xc8, 0xa8)),
+    ("brown", Color32::from_rgb(0x8a, 0x5a, 0x3a)),
+    ("chocolate", Color32::from_rgb(0x5e, 0x3a, 0x28)),
+];
+
+/// A label colour by name.
+pub fn label(name: Option<&str>) -> Option<Color32> {
+    let n = name?;
+    LABELS.iter().find(|(k, _)| *k == n).map(|(_, c)| *c)
+}
+
+/// A row of swatches; a click gives the colour's name ("none" for the clear one).
+pub fn swatches(ui: &mut egui::Ui) -> Option<&'static str> {
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+        for (name, c) in LABELS {
+            let (r, resp) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
+            ui.painter().rect_filled(r, 2.0, c);
+            if resp.on_hover_text(name).clicked() {
+                picked = Some(name);
+            }
+        }
+        if ui.small_button("none").clicked() {
+            picked = Some("none");
+        }
+    });
+    picked
+}
+
 /// A section heading in a panel.
 pub fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(T.gap * 0.5);

@@ -9,6 +9,7 @@
 mod autosave;
 mod bin;
 mod codecmosh;
+mod edits;
 mod exports;
 mod help;
 mod host;
@@ -106,6 +107,22 @@ pub enum Action {
     Consolidate(Option<String>),
     /// The rack's resample mode.
     ResampleMode(resample::Mode),
+    /// Link or unlink a clip's picture and sound (Ctrl+L).
+    ToggleLink(String),
+    /// A dissolve on the selected clips' cuts, or off (Ctrl+T).
+    ToggleTransition,
+    /// The bin item F9–F12 use (a click in the bin).
+    BinSelect(Option<String>),
+    /// F9 insert, F10 overwrite, F11 replace, F12 on top, Shift+F12 append.
+    BinEdit(edits::Edit),
+    /// Split at the playhead (Ctrl+K): the selection and auto-selected tracks.
+    Split,
+    /// A mosh clip over the tracks below.
+    AddMosh,
+    /// Close the gap at the playhead on the current track.
+    CloseGap,
+    /// Group picture tracks into a comp behind one clip (Ctrl+G with tracks selected).
+    GroupTracks(Vec<String>),
     Status(String),
 }
 
@@ -131,6 +148,8 @@ pub struct Snap {
     pub loop_range: Option<(f64, f64)>,
     /// What Resample (S) does with the render in a clip.
     pub resample_mode: resample::Mode,
+    /// The bin item clicked last.
+    pub bin_sel: Option<String>,
 }
 
 impl Snap {
@@ -259,6 +278,8 @@ pub struct App {
     /// Resamples rendering, and what Resample does with the render (the rack's setting).
     resampling: Vec<resample::Job>,
     resample_mode: resample::Mode,
+    /// The bin item clicked last (F9–F12 place it).
+    bin_sel: Option<String>,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -330,6 +351,7 @@ impl App {
             last_control: self.live.last.clone(),
             loop_range: self.timeline.loop_range,
             resample_mode: self.resample_mode,
+            bin_sel: self.bin_sel.clone(),
         }
     }
 
@@ -557,6 +579,45 @@ impl App {
                     self.resample_mode = m;
                     Ok(())
                 }
+                Action::ToggleLink(id) => {
+                    drop(d);
+                    self.toggle_link(s, &id)
+                }
+                Action::ToggleTransition => {
+                    drop(d);
+                    self.toggle_transition(s)
+                }
+                Action::BinSelect(m) => {
+                    self.bin_sel = m;
+                    Ok(())
+                }
+                Action::BinEdit(e) => {
+                    drop(d);
+                    self.bin_edit(s, e)
+                }
+                Action::Split => {
+                    drop(d);
+                    self.split_at_playhead(s)
+                }
+                Action::AddMosh => {
+                    drop(d);
+                    self.add_mosh(s)
+                }
+                Action::CloseGap => {
+                    drop(d);
+                    self.close_gap(s)
+                }
+                Action::GroupTracks(tracks) => {
+                    if tracks.is_empty() {
+                        Err("Select tracks (Shift/Ctrl-click their headers) to group them.".into())
+                    } else {
+                        let n = tracks.len();
+                        d.run("track.group", &json!({ "comp": s.comp["id"], "tracks": tracks })).map(|clip| {
+                            d.selected = clip.as_str().map(str::to_string);
+                            self.status = format!("Grouped {n} track{}: effects on the group run on top of them; right-click it to open or ungroup.", if n == 1 { "" } else { "s" });
+                        })
+                    }
+                }
             };
             if let Err(e) = r {
                 self.status = e;
@@ -742,9 +803,14 @@ impl App {
 
     /// `place`, merged into the undo step `key` when given.
     fn place_as(&mut self, media: &str, s: &Snap, key: Option<&str>) -> Result<(), String> {
+        self.place_at(media, s, key, None, s.frame.round(), false)
+    }
+
+    /// Put media on a picture track (default: the selected, else the top one) at a frame, overwriting or (insert)
+    /// pushing later clips right; sound goes on the first audio track, linked to a video's picture.
+    pub(crate) fn place_at(&mut self, media: &str, s: &Snap, key: Option<&str>, track: Option<Value>, at: f64, insert: bool) -> Result<(), String> {
         let m = s.media(media).ok_or("That media is gone.")?.clone();
         let comp = s.comp["id"].clone();
-        let at = s.frame.round();
         let mut d = self.ctl.doc();
         let run = |d: &mut Doc, name: &str, a: &Value| match key {
             Some(k) => d.run_merged(name, a, k),
@@ -761,10 +827,15 @@ impl App {
             run(&mut d, "audio.addClip", &json!({ "track": t, "start": at, "media": media }))?;
             return Ok(());
         }
-        // The selected track (or the selected clip's), else the top one.
-        let track = s.selected_track().and_then(|t| s.comp["tracks"].as_array()?.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
-        let tid = s.comp["tracks"][track]["id"].clone();
-        let clip = run(&mut d, "clip.addMedia", &json!({ "track": tid, "start": at, "source": { "media": media } }))?;
+        // The track asked for, else the selected track (or the selected clip's), else the top one.
+        let tid = match track {
+            Some(t) => t,
+            None => {
+                let i = s.selected_track().and_then(|t| s.comp["tracks"].as_array()?.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
+                s.comp["tracks"][i]["id"].clone()
+            }
+        };
+        let clip = run(&mut d, "clip.addMedia", &json!({ "track": tid, "start": at, "source": { "media": media }, "insert": insert }))?;
         if m["video"]["hasAudio"] == true {
             let t = audio_track(&mut d)?;
             if let Ok(a) = run(&mut d, "audio.addClip", &json!({ "track": t, "start": at, "media": media })) {
@@ -996,6 +1067,16 @@ impl App {
             if i.key_pressed(Key::J) && i.modifiers.command && !i.modifiers.shift {
                 actions.push(Action::Consolidate(None));
             }
+            if i.key_pressed(Key::L) && i.modifiers.command && !i.modifiers.alt {
+                match s.selected.clone() {
+                    Some(id) => actions.push(Action::ToggleLink(id)),
+                    None => actions.push(Action::Status("Select a clip first.".into())),
+                }
+            }
+            if i.key_pressed(Key::T) && i.modifiers.command {
+                actions.push(Action::ToggleTransition);
+            }
+            edits::keys(i, actions);
             if i.key_pressed(Key::R) && !i.modifiers.command {
                 if i.modifiers.shift {
                     match variations::target_clip(s) {
@@ -1542,6 +1623,7 @@ fn main() -> eframe::Result {
                 injected: vec![],
                 resampling: vec![],
                 resample_mode: resample::Mode::Add,
+                bin_sel: None,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

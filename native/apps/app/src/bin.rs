@@ -93,12 +93,18 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                         actions.push(Action::Place(id.clone()));
                     }
                     ui.vertical(|ui| {
-                        ui.label(m["name"].as_str().unwrap_or("?"));
+                        let picked = s.bin_sel.as_deref() == Some(id.as_str());
+                        let name = RichText::new(m["name"].as_str().unwrap_or("?"));
+                        ui.label(if picked { name.color(T.accent).strong() } else { name });
                         ui.label(RichText::new(format!("{} · {}", kind(m), detail(m))).small().color(T.dim));
                     });
                 })
                 .response
-                .interact(egui::Sense::click());
+                .interact(egui::Sense::click())
+                .on_hover_text("Click to pick it for F9 insert, F10 overwrite, F11 replace, F12 on top, Shift+F12 append; double-click puts it at the playhead");
+            if r.clicked() {
+                actions.push(Action::BinSelect(Some(id.clone())));
+            }
             if r.double_clicked() {
                 actions.push(Action::Place(id.clone()));
             }

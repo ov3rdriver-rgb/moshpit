@@ -202,9 +202,93 @@ pub struct View {
     renaming: Option<(String, Lane, String)>,
     /// The last frame's layout (clip rectangles, frame to x), for the control API.
     pub geometry: Value,
+    /// Picture tracks selected together (Shift/Ctrl-click on headers).
+    pub tracks: Vec<String>,
+    /// The marker whose menu is open, and its name as typed.
+    marker_name: (String, String),
+    /// Where the empty-space menu opened: the track and the frame (for Close gap).
+    spot: Option<(String, f64)>,
+    /// Track height (0: fit the rows to the panel), not following the playhead, and the lanes' width last frame.
+    pub row_h: f32,
+    pub no_follow: bool,
+    width: f32,
 }
 
 impl View {
+    /// The tracks Ctrl+G groups: the ones Shift/Ctrl-clicked, else the selected track (top first).
+    fn grouped(&self, s: &Snap) -> Vec<String> {
+        let mut ids: Vec<String> = self.tracks.clone();
+        if ids.len() < 2 {
+            ids = s.selected.clone().into_iter().collect();
+        }
+        s.comp["tracks"].as_array().into_iter().flatten().filter_map(|t| t["id"].as_str()).filter(|t| ids.iter().any(|x| x == t)).map(str::to_string).collect()
+    }
+
+    /// Markers and sections on the ruler: click a section to loop it; right-click either to rename, recolour, turn
+    /// into a section (a bar long) or back, or remove (the Electron app's marker menu).
+    fn marker_ui(&mut self, ui: &mut egui::Ui, ruler: Rect, hits: &[(Rect, Value)], bar: f64, actions: &mut Vec<Action>) {
+        for (i, (r, m)) in hits.iter().enumerate() {
+            let r = r.intersect(ruler);
+            if r.width() <= 0.0 {
+                continue;
+            }
+            let id = m["id"].as_str().unwrap_or("").to_string();
+            let len = m["length"].as_f64().filter(|l| *l > 0.0);
+            let f = m["frame"].as_f64().unwrap_or(0.0);
+            let name = m["name"].as_str().unwrap_or("").to_string();
+            let tip = if len.is_some() { format!("{name}: click to loop this section; right-click to edit") } else { format!("{name} (right-click to edit)") };
+            let resp = ui.interact(r, ui.scope_id().with(("marker", i)), Sense::click()).on_hover_text(tip);
+            if resp.clicked() {
+                match len {
+                    Some(l) => actions.push(Action::Loop(Some((f, f + l)))),
+                    None => actions.push(Action::Seek(f)),
+                }
+            }
+            if resp.secondary_clicked() {
+                self.marker_name = (id.clone(), name.clone());
+            }
+            resp.context_menu(|ui| {
+                if self.marker_name.0 != id {
+                    self.marker_name = (id.clone(), name.clone());
+                }
+                ui.horizontal(|ui| {
+                    ui.label("Name");
+                    let t = ui.add(egui::TextEdit::singleline(&mut self.marker_name.1).desired_width(140.0));
+                    if t.lost_focus() && self.marker_name.1 != name {
+                        actions.push(Action::Run("marker.set".into(), json!({ "marker": id, "name": self.marker_name.1 })));
+                    }
+                });
+                ui.label("Colour");
+                if let Some(c) = crate::theme::swatches(ui) {
+                    actions.push(Action::Run("marker.set".into(), json!({ "marker": id, "color": c })));
+                    ui.close();
+                }
+                match len {
+                    None => {
+                        if ui.button("Make a section (a bar long)").clicked() {
+                            actions.push(Action::Run("marker.set".into(), json!({ "marker": id, "length": bar.round().max(1.0) })));
+                            ui.close();
+                        }
+                    }
+                    Some(l) => {
+                        if ui.button("Loop this section").clicked() {
+                            actions.push(Action::Loop(Some((f, f + l))));
+                            ui.close();
+                        }
+                        if ui.button("Make a plain marker").clicked() {
+                            actions.push(Action::Run("marker.set".into(), json!({ "marker": id, "length": 0 })));
+                            ui.close();
+                        }
+                    }
+                }
+                if ui.button("Remove").clicked() {
+                    actions.push(Action::Run("marker.remove".into(), json!({ "marker": id })));
+                    ui.close();
+                }
+            });
+        }
+    }
+
     /// Set the loop's in or out at the playhead (player.ts setLoop): In keeps the out (at least a frame later), Out
     /// keeps the in (at most at the playhead).
     pub fn set_loop(&mut self, s: &Snap, edge: &str) {
@@ -463,7 +547,7 @@ impl View {
             // S resamples (the Electron app's key); Ctrl+K and Ctrl+B split.
             let split = (i.key_pressed(Key::B) || i.key_pressed(Key::K)) && i.modifiers.command;
             if split {
-                actions.push(Action::Run(lane.cmd("split"), json!({ "clip": primary, "frame": s.frame })));
+                actions.push(Action::Split);
             }
             if i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace) {
                 let runs = sel
@@ -501,10 +585,13 @@ impl View {
                     one_step(actions, runs);
                 }
             }
-            // Ctrl+G: the selected picture clips combined into one mosh clip.
+            // Ctrl+G: selected tracks into a group; else the selected picture clips combined into one mosh clip.
             if i.key_pressed(Key::G) && i.modifiers.command && !i.modifiers.shift {
-                let ids: Vec<&String> = sel.iter().filter(|id| lane_of(s, id) == Lane::Picture).collect();
-                if !ids.is_empty() {
+                let ids: Vec<&String> = sel.iter().filter(|id| lane_of(s, id) == Lane::Picture && find_clip(s, id).is_some()).collect();
+                if s.track_selected() || self.tracks.len() > 1 {
+                    actions.push(Action::GroupTracks(self.grouped(s)));
+                    self.tracks.clear();
+                } else if !ids.is_empty() {
                     actions.push(Action::Run("clip.combine".into(), json!({ "clips": ids })));
                 }
             }
@@ -529,7 +616,7 @@ impl View {
 
         // Toolbar.
         let mut mixer = self.mixer;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(mixer, "Mixer").on_hover_text("Show the tracks as mixer strips (blend, sends, opacity, mute, solo) in place of the lanes").clicked() {
                 mixer = !mixer;
             }
@@ -553,12 +640,15 @@ impl View {
             if ui.button("+ Automation lane").on_hover_text("Or right-click any slider in the rack: Automate").clicked() {
                 actions.push(Action::Run("auto.addTrack".into(), json!({ "comp": cid })));
             }
+            if ui.button("+ Mosh").on_hover_text("A mosh clip over the tracks below (Classic mosh), at the loop or from the playhead").clicked() {
+                actions.push(Action::AddMosh);
+            }
             ui.separator();
             let sel = s.selected.clone();
             let lane = sel_lane.unwrap_or(Lane::Picture);
             let on = sel.is_some();
-            if ui.add_enabled(on, egui::Button::new("Split")).on_hover_text("Split at the playhead (Ctrl+K)").clicked() {
-                actions.push(Action::Run(lane.cmd("split"), json!({ "clip": sel, "frame": s.frame })));
+            if ui.button("Split").on_hover_text("Split at the playhead (Ctrl+K): the selected clip, and clips on auto-selected tracks").clicked() {
+                actions.push(Action::Split);
             }
             if ui.add_enabled(on, egui::Button::new("Delete")).clicked() {
                 actions.push(Action::Run(lane.cmd("remove"), json!({ "clip": sel })));
@@ -567,6 +657,9 @@ impl View {
             if ui.add_enabled(on && lane == Lane::Picture, egui::Button::new("Ripple delete")).clicked() {
                 actions.push(Action::Run("clip.rippleDelete".into(), json!({ "clip": sel })));
                 actions.push(Action::Select(None));
+            }
+            if ui.button("Close gap").on_hover_text("Close the empty gap at the playhead on the current track (or right-click a gap)").clicked() {
+                actions.push(Action::CloseGap);
             }
             ui.separator();
             let mut snap = self.snap;
@@ -583,9 +676,35 @@ impl View {
             self.snap = snap;
             crate::tempo::controls(ui, s, &mut self.taps, self.detecting, actions);
             ui.separator();
-            if ui.button("Fit").on_hover_text("Show the whole comp").clicked() {
+            if ui.button("Fit").on_hover_text("Show the whole comp (Shift+Z)").clicked() {
                 self.ppf = 0.0;
                 self.scroll = 0.0;
+            }
+            // Zoom: pixels per frame, on a log scale.
+            let mut z = self.ppf.max(0.02).log2();
+            if ui.add(egui::Slider::new(&mut z, -5.6..=5.9).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)").changed() {
+                let mid = self.scroll + (self.width / self.ppf.max(0.02) / 2.0) as f64;
+                self.ppf = 2f32.powf(z);
+                self.fitted = None;
+                self.scroll = (mid - (self.width / self.ppf / 2.0) as f64).max(0.0);
+            }
+            egui::ComboBox::from_id_salt("rowh")
+                .selected_text(match self.row_h as i32 {
+                    0 => "rows: fit",
+                    32 => "rows: small",
+                    44 => "rows: medium",
+                    _ => "rows: large",
+                })
+                .width(90.0)
+                .show_ui(ui, |ui| {
+                    for (h, name) in [(0.0, "fit"), (32.0, "small"), (44.0, "medium"), (72.0, "large")] {
+                        ui.selectable_value(&mut self.row_h, h, name);
+                    }
+                })
+                .response
+                .on_hover_text("Track height");
+            if ui.selectable_label(!self.no_follow, "Follow").on_hover_text("Scroll to keep the playhead in view while playing").clicked() {
+                self.no_follow = !self.no_follow;
             }
             ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
         });
@@ -630,8 +749,9 @@ impl View {
             self.vscroll = (self.vscroll - resp.drag_delta().y).clamp(0.0, self.overflow);
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        // Keep the playhead in view while playing.
-        if s.playing {
+        self.width = lane_r.width();
+        // Keep the playhead in view while playing (unless Follow is off).
+        if s.playing && !self.no_follow {
             let view = (lane_r.width() / self.ppf) as f64;
             if s.frame < self.scroll || s.frame > self.scroll + view {
                 self.scroll = (s.frame - view * 0.1).max(0.0);
@@ -649,7 +769,7 @@ impl View {
             _ => None,
         };
         let rows: Vec<(Lane, usize)> = lists.iter().flat_map(|(l, ts)| (0..ts.len()).map(move |i| (*l, i))).collect();
-        let base_h = (body.height() / rows.len().max(1) as f32).clamp(18.0, 40.0);
+        let base_h = if self.row_h > 0.0 { self.row_h } else { (body.height() / rows.len().max(1) as f32).clamp(18.0, 40.0) };
         let open_h = (base_h * 4.0).clamp(90.0, 160.0);
         let total: f32 = rows.iter().map(|(l, i)| if *l == Lane::Auto && Some(*i) == open_auto { open_h } else { base_h }).sum();
         self.overflow = (total - body.height()).max(0.0);
@@ -732,14 +852,34 @@ impl View {
                 ruler_painter.text(pos2(x + 2.0, ruler.bottom() - 1.0), egui::Align2::LEFT_BOTTOM, format!("{}", n + 1), egui::FontId::proportional(9.0), T.text.gamma_multiply(0.6));
             }
         }
+        // Markers, and sections (markers with a length): a coloured band with the name; click a band to loop it,
+        // right-click a marker or band to rename, recolour, resize or remove it.
+        let mut marker_hits: Vec<(Rect, Value)> = vec![];
         for m in s.project["markers"].as_array().into_iter().flatten() {
             let mf = m["frame"].as_f64().unwrap_or(0.0);
             let x = x_of(mf);
-            if let Some(len) = m["length"].as_f64() {
-                ruler_painter.rect_filled(Rect::from_min_max(pos2(x, ruler.top()), pos2(x_of(mf + len), ruler.top() + 4.0)), 0.0, T.accent.gamma_multiply(0.6));
+            let c = crate::theme::label(m["color"].as_str()).unwrap_or(T.accent);
+            let name = m["name"].as_str().unwrap_or("");
+            match m["length"].as_f64().filter(|l| *l > 0.0) {
+                Some(len) => {
+                    let band = Rect::from_min_max(pos2(x, ruler.top()), pos2(x_of(mf + len).max(x + 2.0), ruler.top() + 11.0));
+                    ruler_painter.rect_filled(band, 0.0, c.gamma_multiply(0.6));
+                    ruler_painter.line_segment([band.left_top(), band.left_bottom()], Stroke::new(2.0, c));
+                    if band.width() > 20.0 {
+                        ruler_painter.with_clip_rect(band.intersect(ruler)).text(pos2(band.left() + 4.0, band.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::monospace(8.0), Color32::WHITE);
+                    }
+                    marker_hits.push((band, m.clone()));
+                }
+                None => {
+                    ruler_painter.line_segment([pos2(x, ruler.top()), pos2(x, ruler.bottom())], Stroke::new(1.0, c));
+                    if !name.is_empty() {
+                        ruler_painter.text(pos2(x + 2.0, ruler.top() + 1.0), egui::Align2::LEFT_TOP, name, egui::FontId::proportional(9.0), c);
+                    }
+                    marker_hits.push((Rect::from_center_size(pos2(x, ruler.center().y), vec2(8.0, ruler.height())), m.clone()));
+                }
             }
-            ruler_painter.line_segment([pos2(x, ruler.top()), pos2(x, ruler.bottom())], Stroke::new(1.0, T.accent));
         }
+        self.marker_ui(ui, ruler, &marker_hits, fpb * per_bar, actions);
         let end_x = x_of(frames);
         if end_x < lane_r.right() {
             painter.rect_filled(Rect::from_min_max(pos2(end_x, body.top()), pos2(lane_r.right(), body.bottom())), 0.0, Color32::from_black_alpha(90));
@@ -759,12 +899,26 @@ impl View {
             if body.contains_rect(head) {
                 let hr = ui.interact(head, egui::Id::unique(("head", row)), Sense::click());
                 if *lane == Lane::Picture && hr.clicked() {
-                    actions.push(Action::Select(Some(t["id"].as_str().unwrap_or("").to_string())));
+                    let tid = t["id"].as_str().unwrap_or("").to_string();
+                    // Shift/Ctrl-click: more tracks (Ctrl+G groups them).
+                    if ui.input(|i| i.modifiers.shift || i.modifiers.command) {
+                        if let Some(at) = self.tracks.iter().position(|x| *x == tid) {
+                            self.tracks.remove(at);
+                        } else {
+                            if self.tracks.is_empty() && s.track_selected() {
+                                self.tracks.push(s.selected.clone().unwrap_or_default());
+                            }
+                            self.tracks.push(tid.clone());
+                        }
+                    } else {
+                        self.tracks = vec![tid.clone()];
+                    }
+                    actions.push(Action::Select(Some(tid)));
                 }
                 if hr.double_clicked() {
                     self.renaming = Some((t["id"].as_str().unwrap_or("").to_string(), *lane, t["name"].as_str().unwrap_or("").to_string()));
                 }
-                if s.selected.as_deref() == t["id"].as_str() {
+                if s.selected.as_deref() == t["id"].as_str() || (*lane == Lane::Picture && self.tracks.len() > 1 && self.tracks.iter().any(|x| t["id"] == x.as_str())) {
                     painter.rect_stroke(head, 2.0, Stroke::new(1.5, T.accent), egui::StrokeKind::Inside);
                 }
                 let count = lists.iter().find(|(l, _)| l == lane).map_or(0, |x| x.1.len());
@@ -865,8 +1019,38 @@ impl View {
                     // Disabled clips, and the clips of a frozen track (its video plays instead), are dimmed.
                     let fill = if k["disabled"] == true || frozen { fill.gamma_multiply(0.35) } else { fill };
                     painter.rect_filled(cr, 3.0, if dragging { fill.gamma_multiply(0.4) } else { fill });
+                    // A label colour: a band along the top and the outline.
+                    if let Some(c) = crate::theme::label(k["color"].as_str()) {
+                        painter.rect_filled(Rect::from_min_size(cr.min, vec2(cr.width(), 3.0)), 2.0, c);
+                        painter.rect_stroke(cr, 3.0, Stroke::new(1.0, c), StrokeKind::Inside);
+                    }
                     if selected {
                         painter.rect_stroke(cr, 3.0, Stroke::new(1.5, T.selected), StrokeKind::Inside);
+                    }
+                    // Takes (Resolve's take selector): on the selected clip a strip of chips along the bottom (c is
+                    // the comp seed; click to use, right-click forgets); elsewhere an n/m badge.
+                    if let Some(takes) = k["takes"].as_array().filter(|t| !t.is_empty() && *lane == Lane::Picture) {
+                        let on = takes.iter().position(|t| *t == k["seed"]);
+                        let chip = 14.0;
+                        let primary = s.selected.as_deref() == Some(id.as_str());
+                        if primary && cr.width() >= (chip + 2.0) * (takes.len() + 1) as f32 && cr.height() >= 26.0 {
+                            for i in 0..=takes.len() {
+                                let rr = Rect::from_min_size(pos2(cr.left() + 2.0 + i as f32 * (chip + 2.0), cr.bottom() - chip - 2.0), vec2(chip, chip));
+                                let active = if i == 0 { on.is_none() } else { on == Some(i - 1) };
+                                painter.rect_filled(rr, 2.0, if active { T.accent } else { Color32::from_black_alpha(140) });
+                                painter.text(rr.center(), egui::Align2::CENTER_CENTER, if i == 0 { "c".to_string() } else { i.to_string() }, egui::FontId::monospace(9.0), Color32::WHITE);
+                                let cresp = ui.interact(rr, ui.scope_id().with(("take", &id, i)), Sense::click()).on_hover_text("The clip's takes: click one to use it (c is the comp seed), right-click forgets it. Shift+R steps to the next");
+                                if cresp.clicked() {
+                                    actions.push(Action::Run("clip.take".into(), if i == 0 { json!({ "clip": id, "clear": true }) } else { json!({ "clip": id, "seed": takes[i - 1] }) }));
+                                }
+                                if i > 0 && cresp.secondary_clicked() {
+                                    actions.push(Action::Run("clip.take".into(), json!({ "clip": id, "forget": takes[i - 1] })));
+                                }
+                            }
+                        } else if cr.width() > 40.0 {
+                            let badge = format!("{}/{}", on.map_or("–".to_string(), |o| (o + 1).to_string()), takes.len());
+                            painter.text(pos2(cr.right() - 3.0, cr.bottom() - 2.0), egui::Align2::RIGHT_BOTTOM, badge, egui::FontId::monospace(9.0), T.text.gamma_multiply(0.8));
+                        }
                     }
                     // A curve clip draws its curve.
                     if *lane == Lane::Auto && k["kind"] == "curve" {
@@ -1250,25 +1434,60 @@ impl View {
             }
         }
         if resp.secondary_clicked() && !point_deleted {
-            self.menu = resp.interact_pointer_pos().and_then(|p| hit_at(p)).map(|h| (h.id.clone(), h.lane));
+            let p = resp.interact_pointer_pos();
+            self.menu = p.and_then(|p| hit_at(p)).map(|h| (h.id.clone(), h.lane));
             if let Some((id, _)) = &self.menu {
                 actions.push(Action::Select(Some(id.clone())));
             }
+            // Empty space on a picture track: remember where, for Close gap.
+            self.spot = p.filter(|_| self.menu.is_none()).and_then(|p| {
+                let row = tops.iter().position(|(y, h)| p.y >= *y && p.y < y + h)?;
+                let (lane, ti) = rows.get(row)?;
+                (*lane == Lane::Picture).then(|| (lists[0].1[*ti]["id"].as_str().unwrap_or("").to_string(), f_of(p.x).floor()))
+            });
         }
         if point_deleted {
             return;
         }
         let menu = self.menu.clone();
+        let spot = self.spot.clone();
         resp.context_menu(|ui| {
             let Some((id, lane)) = &menu else {
-                if ui.button("Add a marker at the playhead").clicked() {
+                if let Some((track, f)) = &spot {
+                    if ui.button("Close gap").on_hover_text("Pull the later clips left over this empty space (auto-selected tracks lose the same frames)").clicked() {
+                        actions.push(Action::Run("gap.close".into(), json!({ "track": track, "frame": f })));
+                        ui.close();
+                    }
+                }
+                if ui.button("Add a marker at the playhead (M)").clicked() {
                     actions.push(Action::Run("marker.add".into(), json!({ "frame": s.frame })));
+                    ui.close();
+                }
+                if ui.button("Add a section here (a bar long)").clicked() {
+                    let bar = (timing::frames_per_beat(&s.project["tempo"], s.comp["fps"].as_f64().unwrap_or(30.0)) * s.project["tempo"]["beatsPerBar"].as_f64().unwrap_or(4.0)).round().max(1.0);
+                    actions.push(Action::Run("marker.add".into(), json!({ "frame": spot.as_ref().map_or(s.frame, |x| x.1), "length": bar })));
                     ui.close();
                 }
                 return;
             };
             let clip = json!({ "clip": id });
-            if ui.button("Split at the playhead (S)").clicked() {
+            if *lane == Lane::Picture {
+                ui.menu_button("Colour", |ui| {
+                    if let Some(c) = crate::theme::swatches(ui) {
+                        let key = format!("colour:{}", s.rev);
+                        for k in self.selection(s).into_iter().filter(|k| lane_of(s, k) == Lane::Picture) {
+                            actions.push(Action::Merged("clip.set".into(), json!({ "clip": k, "color": c }), key.clone()));
+                        }
+                        actions.push(Action::EndMerge);
+                        ui.close();
+                    }
+                });
+            }
+            if matches!(lane, Lane::Picture | Lane::Sound) && ui.button("Link / unlink picture and sound (Ctrl+L)").clicked() {
+                actions.push(Action::ToggleLink(id.clone()));
+                ui.close();
+            }
+            if ui.button("Split at the playhead (Ctrl+K)").clicked() {
                 actions.push(Action::Run(lane.cmd("split"), json!({ "clip": id, "frame": s.frame })));
                 ui.close();
             }
@@ -1290,6 +1509,38 @@ impl View {
                         actions.push(Action::OpenComp(c));
                         ui.close();
                     }
+                }
+                // A group (a clip of a comp nothing else uses): its tracks come back in its place.
+                if commands::group_of(&s.project, id).ok().flatten().is_some() && ui.button("Ungroup").on_hover_text("Put the group's tracks back in its place (its chain goes)").clicked() {
+                    actions.push(Action::Run("track.ungroup".into(), clip.clone()));
+                    actions.push(Action::Select(None));
+                    ui.close();
+                }
+                let k = find_clip(s, id).map(|(_, _, k)| k.clone()).unwrap_or_default();
+                if k["kind"] == "mosh" && k["sources"].as_array().is_some_and(|x| x.len() > 1) && ui.button("Break apart").on_hover_text("One media clip per source, on this track and new tracks below; the chain stays on the first").clicked() {
+                    actions.push(Action::Run("clip.breakApart".into(), clip.clone()));
+                    ui.close();
+                }
+                // Takes: use one (or the comp seed), or forget one.
+                if let Some(takes) = k["takes"].as_array().filter(|t| !t.is_empty()) {
+                    ui.menu_button(format!("Takes ({})", takes.len()), |ui| {
+                        if ui.selectable_label(k.get("seed").is_none_or(Value::is_null), "comp seed").clicked() {
+                            actions.push(Action::Run("clip.take".into(), json!({ "clip": id, "clear": true })));
+                            ui.close();
+                        }
+                        for (i, t) in takes.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                if ui.selectable_label(k["seed"] == *t, format!("take {} · seed {t}", i + 1)).clicked() {
+                                    actions.push(Action::Run("clip.take".into(), json!({ "clip": id, "seed": t })));
+                                    ui.close();
+                                }
+                                if ui.small_button("forget").clicked() {
+                                    actions.push(Action::Run("clip.take".into(), json!({ "clip": id, "forget": t })));
+                                    ui.close();
+                                }
+                            });
+                        }
+                    });
                 }
                 // Codec mosh: the video's keyframes dropped, or the next clip spliced in without its keyframe.
                 if find_clip(s, id).is_some_and(|(_, _, k)| crate::codecmosh::can(s, k)) {

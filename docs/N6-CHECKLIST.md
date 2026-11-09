@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 150 YES, 26 PARTIAL, 48 NO** (plus 2 n/a). Closed since the audit (2026-11-09): resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 164 YES, 23 PARTIAL, 37 NO** (plus 2 n/a). Closed since the audit (2026-11-09): F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -66,14 +66,14 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Add "Tracks below" as source | E:Rack.tsx:133 | YES | N:rack.rs:640 |
 | Rack | Add a comp as a source (nested comp) | E:Rack.tsx:151, controller.ts:458 | YES | Mosh clip Add source lists comps; the bin nests them (2026-11-09) |
 | Rack | Make mosh clip | E:Rack.tsx:128, ClipMenu.tsx:68 | YES | N:rack.rs:553 |
-| Rack | Break apart (mosh clip → media clips on stacked tracks) | E:Rack.tsx:138, ClipMenu.tsx:69 | NO | API only |
+| Rack | Break apart (mosh clip → media clips on stacked tracks) | E:Rack.tsx:138, ClipMenu.tsx:69 | YES | Clip menu Break apart on mosh clips with several sources (2026-11-09) |
 | Rack | Base mix params / Fit panel | E:Rack.tsx:457 | YES | N:rack.rs:646-658 |
 | Rack | Fit handles on the monitor (move/scale/rotate gizmo) | E:components/Gizmo.tsx | NO | |
 | Rack | Clip Time panel: speed, reverse, at-the-end (hold/loop/ping-pong) | E:Rack.tsx:242-259 | YES | N:rack.rs time_controls (2026-11-09) |
 | Rack | Transition panel: kind, direction, length | E:Rack.tsx:279-302 | PARTIAL | Kind via timeline right-click (N:timeline.rs:718-725); no direction, no length, no band drag |
 | Rack | Audio clip panel: gain, speed, reverse | E:Rack.tsx:321-341 | YES | N:rack.rs audio_clip (2026-11-09), with fades and its track |
 | Rack | Takes: New, Audition (variations for the clip), use comp seed, prev/next | E:Rack.tsx:355-364 | YES | N:rack.rs:565-597 |
-| Rack | Takes: pick a specific take, forget a take (right-click) | E:Rack.tsx:364 | NO | Prev/Next only |
+| Rack | Takes: pick a specific take, forget a take (right-click) | E:Rack.tsx:364 | YES | Clip menu Takes (use, forget, comp seed) and the take chips (2026-11-09) |
 | Rack | Recipe apply to clip | E:App.tsx:150-170 | YES | N:rack.rs:556-560 |
 | Rack | Resample mode (add / replace all / replace #1) | E:Rack.tsx:24-44 | YES | N:rack.rs: the select on mosh clips, beside Resample and Consolidate buttons on every clip (2026-11-09) |
 | Rack | Add effect to chain | E:Rack.tsx:564 | YES | N:rack.rs:792-806 |
@@ -94,7 +94,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
 | Comp | Comp switcher, New comp, Duplicate comp | E:components/Timeline.tsx:672-676 | YES | Transport bar switcher with New comp and Duplicate; `app.comp` (2026-11-09) |
-| Comp | Groups: Ctrl+G tracks into a group, fold, open group, ungroup, ↑ back | E:App.tsx:355, ClipMenu.tsx:52-58, Timeline.tsx:968-974 | NO | `track.group`/`track.ungroup` API only |
+| Comp | Groups: Ctrl+G tracks into a group, fold, open group, ungroup, ↑ back | E:App.tsx:355, ClipMenu.tsx:52-58, Timeline.tsx:968-974 | PARTIAL | Ctrl+G groups selected tracks, right-click Ungroup, Open comp opens it (2026-11-09); no fold or back button |
 | Comp | Output size presets (social, video, print) + "match first source" + W×H with shape lock | E:App.tsx:46-57, 241-301 | PARTIAL | Long side number + free-text aspect (N:rack.rs:491-501) |
 | Comp | Frame rate (preset list) | E:Timeline.tsx:680 | YES | Free number (N:rack.rs:481) |
 | Comp | Length in frames and in seconds | E:Timeline.tsx:685-695 | PARTIAL | Frames only (N:rack.rs:486) |
@@ -133,40 +133,40 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Picture, audio and automation rows | E:components/Timeline.tsx, AudioTracks.tsx, AutoTracks.tsx | YES | N:timeline.rs:272-290 |
 | Timeline | Move clip (also across tracks) | E:Timeline.tsx:134+ | YES | N:timeline.rs:618-624 |
 | Timeline | Trim edges | E:Timeline.tsx:47 | YES | N:timeline.rs:625-630 |
-| Timeline | Split at playhead (Ctrl+K in Electron) | E:App.tsx:355, Timeline.tsx:718 | PARTIAL | S, Ctrl+B, Ctrl+K and a button; the Blade tool; doesn't cut auto-selected tracks |
+| Timeline | Split at playhead (Ctrl+K in Electron) | E:App.tsx:355, Timeline.tsx:718 | YES | N:edits.rs split_at_playhead: Ctrl+K / Ctrl+B and the button split the selection and every clip on auto-selected tracks, one undo step (2026-11-09) |
 | Timeline | Delete / ripple delete (Shift+Delete) | E:App.tsx:362, 406 | YES | N:timeline.rs:158-165 |
 | Timeline | Duplicate (Ctrl+D) | E:App.tsx:355 | YES | N:timeline.rs:166-172 |
 | Timeline | Disable / enable clip (D) | E:App.tsx:425, edits.ts:82 | YES | D, and right-click (2026-11-09) |
-| Timeline | Transitions (dissolve, wipe, bleed, stutter, slit-scan) | E:edits.ts:95, ClipMenu.tsx:59-64 | PARTIAL | Right-click type (N:timeline.rs:718-725); no Ctrl+T, no direction/length |
+| Timeline | Transitions (dissolve, wipe, bleed, stutter, slit-scan) | E:edits.ts:95, ClipMenu.tsx:59-64 | PARTIAL | Right-click type and Ctrl+T toggles a dissolve (2026-11-09); no direction/length panel yet |
 | Timeline | Multi-select (Shift/Ctrl-click), select forward (Y, Alt+Y) | E:App.tsx:375, 424; edits.ts:73 | YES | Shift/Ctrl-click, Y and Alt+Y; drag, delete, nudge, D and Ctrl+G act on the selection (2026-11-09) |
 | Timeline | Copy / paste clips (Ctrl+C/V), Ctrl-drag copy | E:App.tsx:429-438, CHANGELOG "Navigation" | YES | Ctrl+C / Ctrl+V at the playhead, spacing kept; Ctrl-drag drops a copy (2026-11-09) |
 | Timeline | Combine selected into a mosh clip (Ctrl+G) | E:App.tsx:355, ClipMenu.tsx:72 | YES | Ctrl+G on the selected picture clips (2026-11-09) |
-| Timeline | "+ Mosh": adjustment-layer mosh clip over the tracks below | E:Timeline.tsx:603-613, 724 | NO | Possible by hand (Make mosh clip + Tracks below) |
+| Timeline | "+ Mosh": adjustment-layer mosh clip over the tracks below | E:Timeline.tsx:603-613, 724 | YES | N:edits.rs add_mosh, the toolbar's + Mosh (2026-11-09) |
 | Timeline | Tools: Selection (A), Trim (T), Blade (B), Pencil (P) | E:App.tsx:409-412, Timeline.tsx:699-711 | PARTIAL | Selection, Trim and Blade (A/T/B and buttons); no Pencil (2026-11-09) |
 | Timeline | Slip (Alt-drag), slide, roll, ripple trim | E:Timeline.tsx:35-49, 170-181 | YES | Alt-drag slips; Trim tool ripples, rolls (Alt), slips (top half) and slides (bottom half) (2026-11-09) |
 | Timeline | Nudge , / . (Shift ×5) | E:App.tsx:416-417, edits.ts:57 | YES | The selection, one undo step (2026-11-09) |
 | Timeline | Jump to edit points ↑/↓ | E:App.tsx:418-423, edits.ts:63 | YES | Up / Down (2026-11-09) |
-| Timeline | F9 insert, F10 overwrite, F11 replace, F12 place on top, Shift+F12 append | E:App.tsx:367-374, edits.ts:20-54 | NO | |
-| Timeline | Close gap | E:Timeline.tsx:596, 730 | NO | |
+| Timeline | F9 insert, F10 overwrite, F11 replace, F12 place on top, Shift+F12 append | E:App.tsx:367-374, edits.ts:20-54 | YES | N:edits.rs: from the bin item clicked last (highlighted) (2026-11-09) |
+| Timeline | Close gap | E:Timeline.tsx:596, 730 | YES | Toolbar Close gap (at the playhead) and right-click on a gap (2026-11-09) |
 | Timeline | Snapping to frames/beats/bars/markers (N cycles) | E:App.tsx:402-405, Timeline.tsx:714-717 | YES | N:timeline.rs Snapping + commands::timing::snap (2026-11-09) |
 | Timeline | Bars/beats grid and seconds on the ruler | E:Timeline.tsx (ruler) | YES | Beat or bar lines with bar numbers, lines down the lanes (2026-11-09) |
 | Timeline | Markers: add (M, button) | E:App.tsx:401, Timeline.tsx:719 | YES | M at the playhead (2026-11-09); right-click empty timeline > "Add a marker" |
-| Timeline | Markers: rename, remove; sections (named coloured bands, click to loop) | E:Timeline.tsx:404-416, 720 | NO | Sections draw (N:timeline.rs:333-335) but can't be made or edited |
+| Timeline | Markers: rename, remove; sections (named coloured bands, click to loop) | E:Timeline.tsx:404-416, 720 | YES | N:timeline.rs marker_ui: right-click a marker or section to rename, recolour, make a section / plain marker, remove; click a section to loop it; right-click empty space adds a section (2026-11-09) |
 | Timeline | Track: add above current | E:Timeline.tsx:616-621 | YES | Header right-click: Add a track above (2026-11-09) |
 | Timeline | Track: rename, move up/down, delete | E:Timeline.tsx:272, 317-319 | YES | Header double-click renames; right-click moves and deletes (2026-11-09) |
 | Timeline | Track: mute, solo, lock | E:Timeline.tsx:296-306 | YES | N:timeline.rs:370-394 |
 | Timeline | Track: blend + opacity on the header | E:Timeline.tsx:298-302 | YES | Header right-click: Blend and opacity (and the mixer) (2026-11-09) |
 | Timeline | Track: auto-select (⇅) for ripple edits | E:Timeline.tsx:280, AudioTracks.tsx:193-199 | PARTIAL | Header right-click toggles it (2026-11-09); no header icon |
-| Timeline | Track select (click header), Shift/Ctrl multi | E:Timeline.tsx:251-258 | PARTIAL | Single click select (N:timeline.rs:355-361) |
-| Timeline | Track height (small/medium/large, grips) | E:Timeline.tsx:731 | NO | Rows auto-size (N:timeline.rs:279) |
-| Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | PARTIAL | Ctrl+wheel, Fit button and Shift+Z (2026-11-09); no slider |
-| Timeline | Follow playhead while playing (toggle) | E:Timeline.tsx:525 | PARTIAL | Always follows (N:timeline.rs:261-266); no toggle |
+| Timeline | Track select (click header), Shift/Ctrl multi | E:Timeline.tsx:251-258 | YES | Shift/Ctrl-click headers selects several; Ctrl+G groups them (2026-11-09) |
+| Timeline | Track height (small/medium/large, grips) | E:Timeline.tsx:731 | YES | Toolbar rows: fit / small / medium / large (no drag grips) (2026-11-09) |
+| Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | YES | Ctrl+wheel, Fit, Shift+Z and a zoom slider (2026-11-09) |
+| Timeline | Follow playhead while playing (toggle) | E:Timeline.tsx:525 | YES | Toolbar Follow toggle (2026-11-09) |
 | Timeline | Overview strip (minimap) | E:Timeline.tsx:872-904 | NO | |
 | Timeline | Filmstrips on video clips, waveforms on audio clips (toggles) | E:Timeline.tsx:933-934, AudioTracks.tsx:144 | NO | Plain coloured blocks |
-| Timeline | Clip colours (16 swatches) | E:ClipMenu.tsx:73-99 | NO | |
-| Timeline | Take strip chips on the selected clip, n/m badge | CHANGELOG "Take strip on the clip" | NO | |
+| Timeline | Clip colours (16 swatches) | E:ClipMenu.tsx:73-99 | YES | Right-click > Colour on the selection; band and outline drawn (theme::LABELS) (2026-11-09) |
+| Timeline | Take strip chips on the selected clip, n/m badge | CHANGELOG "Take strip on the clip" | YES | Chips along the selected clip (click uses, right-click forgets), n/m badge elsewhere (2026-11-09) |
 | Timeline | Linked clip marker, transition marker on clips | E:Timeline.tsx:92 | YES | Text prefixes "[link]", "> type" (N:timeline.rs:477-483) |
-| Timeline | Link / unlink picture and sound (Ctrl+L) | E:edits.ts:126, ClipMenu.tsx:49-51 | NO | Auto-link on place only (N:main.rs:460) |
+| Timeline | Link / unlink picture and sound (Ctrl+L) | E:edits.ts:126, ClipMenu.tsx:49-51 | YES | N:edits.rs toggle_link: Ctrl+L and the clip menu, partner rule as edits.ts (2026-11-09); not covered by an e2e (needs a video with sound) |
 | Timeline | Codec mosh: drop keyframes / into next clip | E:ClipMenu.tsx:70-71, moshes.ts | YES | Right-click: drop keyframes / into next clip, rendered in process (media::mosh), H.264 sources only; no marker cuts (2026-11-09) |
 | Timeline | Frozen tracks dimmed, freeze/stale indicator on header | E:Timeline.tsx (❄) | YES | N:timeline.rs:395-410 |
 

@@ -76,6 +76,12 @@ pub enum Action {
     DetectTempo,
     /// Set (or clear) the loop region.
     Loop(Option<(f64, f64)>),
+    /// Edit another comp (the playhead goes to its start, the selection and the loop clear).
+    OpenComp(String),
+    /// Nest a comp on the timeline at the playhead (on the selected track, or the top one).
+    PlaceComp(String),
+    /// A new empty comp, or a duplicate of this one, opened.
+    NewComp(Option<String>),
     /// Wait for a click on the monitor to set a colour or a point (None cancels).
     Pick(Option<monitor::Pick>),
     /// Click the monitor at (u, v) (0-1) for the waiting pick (the control API's app.pick).
@@ -235,6 +241,31 @@ struct Freezing {
     from: f64,
     to: f64,
     again: bool,
+}
+
+/// The comp being edited, and every other comp to switch to; new and duplicate.
+fn comp_switcher(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+    let main = s.project["mainComp"].clone();
+    let cur = s.comp["name"].as_str().unwrap_or("Comp").to_string();
+    egui::ComboBox::from_id_salt("comps")
+        .selected_text(format!("comp: {cur}"))
+        .show_ui(ui, |ui| {
+            for c in s.project["comps"].as_array().into_iter().flatten() {
+                let label = format!("{}{}", c["name"].as_str().unwrap_or("?"), if c["id"] == main { "  (main)" } else { "" });
+                if ui.selectable_label(c["id"] == s.comp["id"], label).clicked() && c["id"] != s.comp["id"] {
+                    actions.push(Action::OpenComp(c["id"].as_str().unwrap_or("").to_string()));
+                }
+            }
+            ui.separator();
+            if ui.selectable_label(false, "New comp").clicked() {
+                actions.push(Action::NewComp(None));
+            }
+            if ui.selectable_label(false, format!("Duplicate {cur}")).clicked() {
+                actions.push(Action::NewComp(s.comp["id"].as_str().map(str::to_string)));
+            }
+        })
+        .response
+        .on_hover_text("The comp you are editing; comps nest as sources (the bin lists them)");
 }
 
 /// Wake the next frame from outside this one (a repaint asked for inside a pass can wait for other input when the
@@ -398,6 +429,36 @@ impl App {
                     self.inject.push_back((evs, mods, reply));
                     wake(&self.ctx);
                     Ok(())
+                }
+                Action::OpenComp(id) => {
+                    if d.playing() {
+                        d.set_playing(false);
+                    }
+                    d.comp = id;
+                    d.selected = None;
+                    d.set_playhead(0.0, false);
+                    drop(d);
+                    self.timeline.loop_range = None;
+                    self.timeline.also.clear();
+                    self.shuttle.0 = 0.0;
+                    let name = self.ctl.doc().comp()["name"].as_str().unwrap_or("").to_string();
+                    self.status = format!("Editing {name}.");
+                    Ok(())
+                }
+                Action::PlaceComp(id) => {
+                    let ti = s.selected_track().and_then(|t| s.comp["tracks"].as_array()?.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
+                    let track = s.comp["tracks"][ti]["id"].clone();
+                    d.run("clip.add", &json!({ "track": track, "start": s.frame.round(), "sources": [{ "comp": id }] })).map(|k| {
+                        d.selected = k.as_str().map(str::to_string);
+                    })
+                }
+                Action::NewComp(from) => {
+                    let made = match &from {
+                        Some(c) => d.run("comp.duplicate", &json!({ "comp": c })),
+                        None => d.run("comp.add", &json!({})),
+                    };
+                    drop(d);
+                    made.map(|id| self.apply(vec![Action::OpenComp(id.as_str().unwrap_or("").to_string())], s))
                 }
                 Action::PickAt(u, v) => {
                     drop(d);
@@ -974,6 +1035,8 @@ impl App {
         }
         let name = s.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
         ui.label(egui::RichText::new(format!("{name}{}", if s.dirty { " •" } else { "" })).color(T.dim));
+        ui.separator();
+        comp_switcher(ui, s, actions);
     }
 }
 

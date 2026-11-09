@@ -375,6 +375,11 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: comps (2026-11-09)
+
+- The transport bar has a **comp switcher**: every comp (the main one marked), New comp and Duplicate. Switching edits that comp: the playhead goes to its start, the selection and loop clear. The rack's Comp tab names the comp, and (when it isn't the main one) **Make main** and **Delete comp** (refused while another comp uses it).
+- **Nesting**: the bin lists the other comps; + or double-click nests one on the timeline at the playhead, right-click opens it. A mosh clip's Add source lists comps too, and a nested clip shows its comp's name and has **Open comp** on its right-click menu. `app.comp {open?, new?, duplicate?, nest?}`; `apps/desktop/e2e/comps-native.mjs`.
+
 ## Native: editing tools (2026-11-09)
 
 - **Tools** (A, T, B, and buttons in the timeline bar), as in Resolve and the Electron app. Selection: drag moves, edges trim, Alt-drag slips the content under the clip, Ctrl-drag drops a copy. Trim: edges ripple-trim (the clips after follow), Alt on an edge rolls the edit point with the neighbour, the top half slips, the bottom half slides the clip between its neighbours. Blade: click a clip to cut it there (snapped). Picture clips; sound and automation clips keep move and trim.

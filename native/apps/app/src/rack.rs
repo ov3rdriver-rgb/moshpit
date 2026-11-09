@@ -751,6 +751,28 @@ impl View {
         let cid = c["id"].clone();
         theme::heading(ui, &format!("Comp · {}", c["name"].as_str().unwrap_or("")));
         ui.label(RichText::new("Select a clip on the timeline to edit its look.").color(T.dim));
+        // The comp itself: its name, whether it's the main one (what the project renders), and deleting it.
+        ui.horizontal(|ui| {
+            let mut name = c["name"].as_str().unwrap_or("").to_string();
+            let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(140.0)).on_hover_text("The comp's name");
+            if r.changed() {
+                actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "name": name }), format!("comp.name:{cid}")));
+            }
+            if r.lost_focus() {
+                actions.push(Action::EndMerge);
+            }
+            let main = s.project["mainComp"] == cid;
+            if main {
+                ui.label(RichText::new("main").small().color(T.dim)).on_hover_text("The project renders and exports this comp by default");
+            } else {
+                if ui.small_button("Make main").on_hover_text("Render and export this comp by default").clicked() {
+                    actions.push(Action::Run("comp.setMain".into(), json!({ "comp": cid })));
+                }
+                if ui.small_button("Delete comp").on_hover_text("Only when no other comp uses it").clicked() {
+                    actions.push(Action::Run("comp.remove".into(), json!({ "comp": cid })));
+                }
+            }
+        });
         let mut fps = c["fps"].as_f64().unwrap_or(30.0);
         let mut frames = c["frames"].as_f64().unwrap_or(1.0) as i64;
         let mut long = c["longSide"].as_f64().unwrap_or(1024.0) as i64;
@@ -917,6 +939,11 @@ impl View {
                     let is_audio = m.get("audio").is_some_and(|a| !a.is_null()) && m.get("video").is_none_or(|v| v.is_null());
                     if !is_audio && ui.selectable_label(false, m["name"].as_str().unwrap_or("?")).clicked() {
                         actions.push(Action::Run("source.add".into(), json!({ "clip": kid, "source": { "media": m["id"] } })));
+                    }
+                }
+                for c in s.project["comps"].as_array().into_iter().flatten().filter(|c| c["id"] != s.comp["id"]) {
+                    if ui.selectable_label(false, format!("comp: {}", c["name"].as_str().unwrap_or("?"))).clicked() {
+                        actions.push(Action::Run("source.add".into(), json!({ "clip": kid, "source": { "comp": c["id"] } })));
                     }
                 }
                 if ui.selectable_label(false, "Tracks below").clicked() {

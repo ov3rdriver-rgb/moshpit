@@ -47,7 +47,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Bin | Video brings its sound, linked, on an audio track | E:controller.ts:421 | YES | N:main.rs:457-462 |
 | Bin | Generators: + Solid, + Gradient, + Text | E:MediaBin.tsx:47-54, controller.ts:315 | YES | Bin buttons; settings under the source on the clip rack (N:rack.rs generator_settings); `app.generator` (2026-11-09) |
 | Bin | Text generator font picker from installed fonts | E:fonts.ts, components/Params.tsx:22 | YES | Installed fonts list plus a free field (engine::fonts::families) (2026-11-09) |
-| Bin | Comps listed in the bin, draggable as sources | E:MediaBin.tsx:103-120 | NO | |
+| Bin | Comps listed in the bin, draggable as sources | E:MediaBin.tsx:103-120 | PARTIAL | Listed; + / double-click nests at the playhead, right-click opens (2026-11-09); no drag from the bin |
 | Bin | Usage count / origin / BPM+key per item | E:MediaBin.tsx:77-84 | PARTIAL | Kind/size/duration/fps shown (N:bin.rs:21-27); no usage, no BPM/key |
 | Bin | Remove item from project | (command only) | YES | N:bin.rs:69 (native extra) |
 | Bin | Image sequences as a source (SPEC §2) | SPEC.md:17 | NO | Not in either app's import UI; noted for completeness |
@@ -64,7 +64,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Sources list, reorder, remove | E:Rack.tsx:98-100 | YES | N:rack.rs:602-618 |
 | Rack | Source in-point slider | E:Rack.tsx:118 | YES | N:rack.rs:619-629 |
 | Rack | Add "Tracks below" as source | E:Rack.tsx:133 | YES | N:rack.rs:640 |
-| Rack | Add a comp as a source (nested comp) | E:Rack.tsx:151, controller.ts:458 | PARTIAL | Only through a node graph's Source node (N:nodes.rs:588); not in the rack or bin |
+| Rack | Add a comp as a source (nested comp) | E:Rack.tsx:151, controller.ts:458 | YES | Mosh clip Add source lists comps; the bin nests them (2026-11-09) |
 | Rack | Make mosh clip | E:Rack.tsx:128, ClipMenu.tsx:68 | YES | N:rack.rs:553 |
 | Rack | Break apart (mosh clip → media clips on stacked tracks) | E:Rack.tsx:138, ClipMenu.tsx:69 | NO | API only |
 | Rack | Base mix params / Fit panel | E:Rack.tsx:457 | YES | N:rack.rs:646-658 |
@@ -87,13 +87,13 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Sends panel | E:Rack.tsx:182-196 | YES | N:rack.rs:698-711 |
 | Rack | Split stack here / Join stacks (graphs) | E:Rack.tsx:517-528, 628-661 | NO | `node.split`/`node.join` API only |
 | Rack | Comp tab: macros, triggers, MIDI/OSC, final chain | E:Rack.tsx:577+, Macros/Triggers/Controls.tsx | YES | N:rack.rs:524-534 |
-| Rack | Comp rename, Make main, Delete comp | E:Rack.tsx:579-594 | NO | |
+| Rack | Comp rename, Make main, Delete comp | E:Rack.tsx:579-594 | YES | Rack Comp tab (2026-11-09) |
 
 ## 4. Comp settings, size, seed, recipes, variations
 
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
-| Comp | Comp switcher, New comp, Duplicate comp | E:components/Timeline.tsx:672-676 | NO | The app always edits the main comp; no UI to reach other comps |
+| Comp | Comp switcher, New comp, Duplicate comp | E:components/Timeline.tsx:672-676 | YES | Transport bar switcher with New comp and Duplicate; `app.comp` (2026-11-09) |
 | Comp | Groups: Ctrl+G tracks into a group, fold, open group, ungroup, ↑ back | E:App.tsx:355, ClipMenu.tsx:52-58, Timeline.tsx:968-974 | NO | `track.group`/`track.ungroup` API only |
 | Comp | Output size presets (social, video, print) + "match first source" + W×H with shape lock | E:App.tsx:46-57, 241-301 | PARTIAL | Long side number + free-text aspect (N:rack.rs:491-501) |
 | Comp | Frame rate (preset list) | E:Timeline.tsx:680 | YES | Free number (N:rack.rs:481) |

@@ -239,8 +239,9 @@ fn label(s: &Snap, k: &Value, lane: Lane) -> String {
     if let Some(n) = mid.and_then(|m| s.media(m)).and_then(|m| m["name"].as_str()) {
         return n.to_string();
     }
-    if lane == Lane::Picture && k["sources"].get(0).is_some_and(|x| x.get("comp").is_some()) {
-        return "Comp".into();
+    if let Some(c) = k["sources"].get(0).and_then(|x| x["comp"].as_str()).filter(|_| lane == Lane::Picture) {
+        let name = s.project["comps"].as_array().into_iter().flatten().find(|x| x["id"] == c).and_then(|x| x["name"].as_str()).unwrap_or("?");
+        return format!("comp: {name}");
     }
     if lane == Lane::Picture && k["sources"].as_array().is_none_or(|a| a.is_empty()) {
         return "(no source)".into();
@@ -1190,6 +1191,14 @@ impl View {
                 }
             }
             if *lane == Lane::Picture {
+                // A nested comp: open it to edit it.
+                let nested = find_clip(s, id).and_then(|(_, _, k)| k["sources"].as_array()?.iter().find_map(|x| x["comp"].as_str().map(str::to_string)));
+                if let Some(c) = nested {
+                    if ui.button("Open comp").clicked() {
+                        actions.push(Action::OpenComp(c));
+                        ui.close();
+                    }
+                }
                 if ui.button("Duplicate (Ctrl+D)").clicked() {
                     actions.push(Action::Run("clip.duplicate".into(), clip.clone()));
                     ui.close();

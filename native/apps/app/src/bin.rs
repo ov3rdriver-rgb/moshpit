@@ -46,6 +46,36 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
             }
         }
     });
+    // The other comps: nest one on the timeline (+, or double-click), or open it.
+    let others: Vec<Value> = s.project["comps"].as_array().into_iter().flatten().filter(|c| c["id"] != s.comp["id"]).cloned().collect();
+    for c in &others {
+        let id = c["id"].as_str().unwrap_or("").to_string();
+        let r = ui
+            .horizontal(|ui| {
+                if ui.small_button("+").on_hover_text("Nest it on the timeline at the playhead").clicked() {
+                    actions.push(Action::PlaceComp(id.clone()));
+                }
+                ui.vertical(|ui| {
+                    ui.label(c["name"].as_str().unwrap_or("?"));
+                    ui.label(RichText::new(format!("comp · {} frames · {} fps", c["frames"], c["fps"])).small().color(T.dim));
+                });
+            })
+            .response
+            .interact(egui::Sense::click());
+        if r.double_clicked() {
+            actions.push(Action::PlaceComp(id.clone()));
+        }
+        r.context_menu(|ui| {
+            if ui.button("Open").clicked() {
+                actions.push(Action::OpenComp(id.clone()));
+                ui.close();
+            }
+            if ui.button("Nest on the timeline").clicked() {
+                actions.push(Action::PlaceComp(id.clone()));
+                ui.close();
+            }
+        });
+    }
     let media = s.project["media"].as_array().cloned().unwrap_or_default();
     if media.is_empty() {
         ui.label(RichText::new("Drop images, videos or songs here.").color(T.dim));

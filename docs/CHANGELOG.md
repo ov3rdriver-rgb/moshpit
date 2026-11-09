@@ -375,6 +375,17 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: automation editing (2026-11-09)
+
+- **Curve points** snap to quarter beats; hold Shift to place one on any frame.
+- Right-click a point to set the shape of the segment after it (linear, curve, hold) or delete it. Double-click also deletes. Alt-drag a segment to set its tension.
+- **The Pencil (P)** draws hold steps over a curve clip at the grid size: a beat or a bar, else a quarter beat.
+- **Automation lanes** sit under the picture track they drive (the "Lanes under tracks" toggle puts them back at the bottom).
+- A track header's right-click has **Automate a setting…**, listing every effect setting on the track's clips, and the track's opacity.
+- **Comp tab**: a Modulation list of every lane, LFO, macro mapping and MIDI / OSC mapping in the comp.
+- Each moved setting shows what moves it (lane, with its value at the playhead; LFO; macro; MIDI/OSC).
+- Picture clips with an LFO draw its wave as a band along their bottom.
+- `apps/desktop/e2e/automation-native.mjs` drives these with the mouse.
 ## Native: transport and sound-clip details (2026-11-09)
 
 - **Play** on a one-frame comp first makes it 4 seconds long, in one undo step.

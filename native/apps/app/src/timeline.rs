@@ -107,6 +107,10 @@ enum DragKind {
     LoopMove,
     /// A curve point: its index in the pattern.
     Point(usize),
+    /// A curve segment's tension (Alt-drag between points): the segment's first point and where the drag began.
+    Tension(usize, f32),
+    /// The Pencil drawing hold steps over a curve.
+    Pencil,
     /// Picture clips only: the content under the clip (Alt-drag, or the Trim tool's top half), the clip between its
     /// neighbours (the Trim tool's bottom half), an edge that ripples the clips after it (Trim tool), an edit point
     /// rolled with the neighbour (Alt on an edge with the Trim tool), and a copy (Ctrl-drag).
@@ -140,6 +144,8 @@ pub enum Tool {
     Select,
     Trim,
     Blade,
+    /// Draws hold steps at the grid size over a curve clip (P).
+    Pencil,
 }
 
 /// What a drag on a picture clip does, by tool, modifiers and where it was grabbed (Timeline.tsx dragKind).
@@ -202,6 +208,12 @@ pub struct View {
     renaming: Option<(String, Lane, String)>,
     /// The last frame's layout (clip rectangles, frame to x), for the control API.
     pub geometry: Value,
+    /// Automation lanes at the bottom, rather than under the tracks they drive.
+    pub lanes_bottom: bool,
+    /// The Pencil's steps drawn in this drag (step index, value).
+    pencil: Vec<(i64, f64)>,
+    /// A curve point whose menu is open: its clip and index.
+    point_menu: Option<(String, usize)>,
     /// Picture tracks selected together (Shift/Ctrl-click on headers).
     pub tracks: Vec<String>,
     /// The marker whose menu is open, and its name as typed.
@@ -351,7 +363,7 @@ pub fn lane_of(s: &Snap, id: &str) -> Lane {
 }
 
 /// A curve clip's pattern points, length and where its first cycle starts on the comp (its start less its offset).
-fn curve(s: &Snap, k: &Value) -> Option<(Vec<Value>, f64, f64)> {
+pub(crate) fn curve(s: &Snap, k: &Value) -> Option<(Vec<Value>, f64, f64)> {
     let pat = &s.project["patterns"][k["pattern"].as_str()?];
     let pts = pat["points"].as_array()?.clone();
     let len = pat["length"].as_f64().unwrap_or(1.0).max(1.0);
@@ -359,7 +371,7 @@ fn curve(s: &Snap, k: &Value) -> Option<(Vec<Value>, f64, f64)> {
 }
 
 /// The pattern frame a comp frame plays in a curve clip (clipPatternFrame).
-fn pattern_x(k: &Value, len: f64, f: f64) -> f64 {
+pub(crate) fn pattern_x(k: &Value, len: f64, f: f64) -> f64 {
     let x = f - k["start"].as_f64().unwrap_or(0.0) + k["offset"].as_f64().unwrap_or(0.0);
     if k["loop"] == true { x.rem_euclid(len) } else { x }
 }
@@ -378,6 +390,33 @@ impl View {
             if ui.button("Rename (double-click)").clicked() {
                 self.renaming = Some((tid.as_str().unwrap_or("").to_string(), lane, t["name"].as_str().unwrap_or("").to_string()));
                 ui.close();
+            }
+            // "+ setting…" (the Electron lane bar's): a curve lane for any setting of an effect on this track.
+            if lane == Lane::Picture {
+                ui.menu_button("Automate a setting…", |ui| {
+                    let mut any = false;
+                    for k in t["clips"].as_array().into_iter().flatten() {
+                        for fx in commands::doc::clip_chains(k).into_iter().flatten() {
+                            let Some(def) = engine::effects::effect(fx["type"].as_str().unwrap_or("")) else { continue };
+                            any = true;
+                            ui.menu_button(format!("{} (frames {}–{})", def.label, k["start"], k["start"].as_f64().unwrap_or(0.0) + k["length"].as_f64().unwrap_or(0.0)), |ui| {
+                                for d in def.params.iter().filter(|d| d.animatable && matches!(d.kind, engine::params::Kind::Number { .. } | engine::params::Kind::Enum { .. } | engine::params::Kind::Bool { .. })) {
+                                    if ui.button(d.label).clicked() {
+                                        actions.push(Action::Automate(json!({ "effect": fx["id"], "param": d.key }), "curve".into()));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    if !any {
+                        ui.label(egui::RichText::new("No effects on this track's clips yet.").small().color(T.dim));
+                    }
+                    if ui.button("Opacity").on_hover_text("The track's opacity").clicked() {
+                        actions.push(Action::Automate(json!({ "track": tid, "prop": "opacity" }), "curve".into()));
+                        ui.close();
+                    }
+                });
             }
             if lane == Lane::Picture {
                 if ui.button("Add a track above").clicked() {
@@ -426,6 +465,21 @@ impl View {
 }
 
 /// A clip of the comp in any lane, with its lane and track index.
+/// The picture track an automation lane drives (through its first clip's target): the track of the clip whose
+/// effect, base mix or track it names.
+fn auto_home(s: &Snap, lane: &Value) -> Option<usize> {
+    let target = lane["clips"].as_array()?.first()?.get("target")?;
+    let tracks = s.comp["tracks"].as_array()?;
+    if let Some(t) = target["track"].as_str() {
+        return tracks.iter().position(|x| x["id"] == t);
+    }
+    tracks.iter().position(|t| {
+        t["clips"].as_array().into_iter().flatten().any(|k| {
+            k["id"] == target["base"] || (target.get("effect").is_some() && commands::doc::clip_chains(k).into_iter().flatten().any(|f| f["id"] == target["effect"]))
+        })
+    })
+}
+
 fn find_clip<'a>(s: &'a Snap, id: &str) -> Option<(Lane, usize, &'a Value)> {
     [Lane::Picture, Lane::Sound, Lane::Auto].into_iter().find_map(|l| {
         s.comp[l.key()].as_array()?.iter().enumerate().find_map(|(ti, t)| t["clips"].as_array()?.iter().find(|k| k["id"] == id).map(|k| (l, ti, k)))
@@ -490,7 +544,7 @@ impl View {
         let sel = self.selection(s);
         ctx.input(|i| {
             let plain = i.modifiers.is_none();
-            for (k, tool, name) in [(Key::A, Tool::Select, "Selection: drag moves, edges trim, Alt slips, Ctrl copies"), (Key::T, Tool::Trim, "Trim: edges ripple (Alt rolls), the top half slips, the bottom half slides"), (Key::B, Tool::Blade, "Blade: click a clip to cut it there")] {
+            for (k, tool, name) in [(Key::A, Tool::Select, "Selection: drag moves, edges trim, Alt slips, Ctrl copies"), (Key::T, Tool::Trim, "Trim: edges ripple (Alt rolls), the top half slips, the bottom half slides"), (Key::B, Tool::Blade, "Blade: click a clip to cut it there"), (Key::P, Tool::Pencil, "Pencil: draw steps over a curve clip, at the grid size")] {
                 if plain && i.key_pressed(k) {
                     self.tool = tool;
                     actions.push(Action::Status(format!("Tool: {name}.")));
@@ -635,6 +689,7 @@ impl View {
                 (Tool::Select, "A", "Selection (A): drag moves, edges trim, Alt-drag slips, Ctrl-drag copies, Shift/Ctrl-click selects more"),
                 (Tool::Trim, "T", "Trim (T): edges ripple (Alt rolls the edit point), the top half slips, the bottom half slides"),
                 (Tool::Blade, "B", "Blade (B): click a clip to cut it there"),
+                (Tool::Pencil, "P", "Pencil (P): draw hold steps over a selected curve clip, at the grid size (snap: beats or bars; otherwise quarter beats)"),
             ] {
                 if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
                     self.tool = tool;
@@ -715,6 +770,9 @@ impl View {
                 .on_hover_text("Track height");
             if ui.selectable_label(!self.no_follow, "Follow").on_hover_text("Scroll to keep the playhead in view while playing").clicked() {
                 self.no_follow = !self.no_follow;
+            }
+            if ui.selectable_label(!self.lanes_bottom, "Lanes under tracks").on_hover_text("Automation lanes under the picture track they drive (Ableton); off: all at the bottom").clicked() {
+                self.lanes_bottom = !self.lanes_bottom;
             }
             if ui.selectable_label(!self.no_strips, "Strips").on_hover_text("Filmstrips on picture clips").clicked() {
                 self.no_strips = !self.no_strips;
@@ -813,7 +871,16 @@ impl View {
             (Some(Lane::Auto), Some(id)) => lists[2].1.iter().position(|t| clips(t).iter().any(|k| k["id"] == id && k["kind"] == "curve")),
             _ => None,
         };
-        let rows: Vec<(Lane, usize)> = lists.iter().flat_map(|(l, ts)| (0..ts.len()).map(move |i| (*l, i))).collect();
+        // Rows: each picture track, then (Ableton-style, unless Lanes is off) the automation lanes that drive it;
+        // the sound tracks; the other lanes at the bottom.
+        let homes: Vec<Option<usize>> = lists[2].1.iter().map(|t| if self.lanes_bottom { None } else { auto_home(s, t) }).collect();
+        let mut rows: Vec<(Lane, usize)> = vec![];
+        for ti in 0..lists[0].1.len() {
+            rows.push((Lane::Picture, ti));
+            rows.extend(homes.iter().enumerate().filter(|(_, h)| **h == Some(ti)).map(|(ai, _)| (Lane::Auto, ai)));
+        }
+        rows.extend((0..lists[1].1.len()).map(|i| (Lane::Sound, i)));
+        rows.extend(homes.iter().enumerate().filter(|(_, h)| h.is_none()).map(|(ai, _)| (Lane::Auto, ai)));
         let base_h = if self.row_h > 0.0 { self.row_h } else { (body.height() / rows.len().max(1) as f32).clamp(18.0, 40.0) };
         let open_h = (base_h * 4.0).clamp(90.0, 160.0);
         let total: f32 = rows.iter().map(|(l, i)| if *l == Lane::Auto && Some(*i) == open_auto { open_h } else { base_h }).sum();
@@ -1092,6 +1159,25 @@ impl View {
                             }
                         }
                     }
+                    // Modulation: a clip's first LFO drawn as a band along its bottom (the Electron lanes' LFO display).
+                    if *lane == Lane::Picture && cr.width() > 12.0 && cr.height() > 16.0 {
+                        let lfo = k["baseAnim"].as_object().into_iter().flatten().map(|(_, l)| l).chain(commands::doc::clip_chains(&k).into_iter().flatten().flat_map(|f| f["anim"].as_object().into_iter().flatten().map(|(_, l)| l))).find(|l| l.is_object()).cloned();
+                        if let (Some(l), Ok(tempo)) = (lfo.and_then(|l| serde_json::from_value::<modulate::Lfo>(l).ok()), serde_json::from_value::<modulate::Tempo>(s.project["tempo"].clone())) {
+                            let band = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 9.0), pos2(cr.right(), cr.bottom() - 1.0));
+                            painter.rect_filled(band, 0.0, Color32::from_black_alpha(90));
+                            let mut line = vec![];
+                            let mut x = band.left();
+                            while x <= band.right() {
+                                let f = f_of(x);
+                                let t = modulate::lfo::LfoTime { local: f - start, length, fps, frame: f, tempo: &tempo };
+                                if let Some(v) = modulate::lfo::lfo_value(&l, &t, "") {
+                                    line.push(pos2(x, band.bottom() - v.clamp(0.0, 1.0) as f32 * band.height()));
+                                }
+                                x += 2.0;
+                            }
+                            painter.with_clip_rect(band).add(egui::Shape::line(line, Stroke::new(1.0, Color32::from_rgb(130, 220, 255))));
+                        }
+                    }
                     let sound_media = match lane {
                         Lane::Sound => k["media"].as_str(),
                         _ => None,
@@ -1360,17 +1446,33 @@ impl View {
                 da.total_cmp(&db)
             }).map_or(0, |x| x.1)
         };
-        // A point's (t, v) from a position in the editor, in the first cycle.
+        // A point's (t, v) from a position in the editor, in the first cycle. Times snap to quarter beats (as the
+        // Electron editor's points do); Shift places them freely, on frames.
+        let fps_c = s.comp["fps"].as_f64().unwrap_or(30.0);
+        let quarter = timing::frames_per_beat(&s.project["tempo"], fps_c) / 4.0;
+        let beat_off = s.project["tempo"]["offset"].as_f64().unwrap_or(0.0) * fps_c;
+        let free = ui.input(|i| i.modifiers.shift);
         let point_tv = |p: Pos2| -> Option<(f64, f64)> {
             let (k, r, _) = editor.as_ref()?;
             let (_, len, first) = curve(s, k)?;
-            let mut t = f_of(p.x) - first;
+            let mut abs = f_of(p.x);
+            if !free && quarter > 0.0 {
+                abs = beat_off + ((abs - beat_off) / quarter).round() * quarter;
+            }
+            let mut t = abs - first;
             if k["loop"] == true {
                 t = t.rem_euclid(len);
             }
             let v = ((r.bottom() - p.y) / r.height()).clamp(0.0, 1.0) as f64;
             Some((t.clamp(0.0, len).round(), (v * 100.0).round() / 100.0))
         };
+        // The Pencil's step size: the grid (a beat or a bar), else a quarter beat.
+        let pencil_q = match self.snap.0 {
+            timing::SnapMode::Bars => timing::frames_per_beat(&s.project["tempo"], fps_c) * s.project["tempo"]["beatsPerBar"].as_f64().unwrap_or(4.0),
+            timing::SnapMode::Beats => timing::frames_per_beat(&s.project["tempo"], fps_c),
+            _ => quarter,
+        }
+        .max(1.0);
         if resp.drag_started_by(egui::PointerButton::Primary) {
             // Where the button went down, not where the pointer is once the drag registers (a few pixels on).
             if let Some(p) = ui.input(|i| i.pointer.press_origin()).or_else(|| resp.interact_pointer_pos()) {
@@ -1380,8 +1482,22 @@ impl View {
                 self.drag = if let (Some(i), Some((k, _, _))) = (point_at(p), editor.as_ref()) {
                     let pts = curve(s, k).map(|c| c.0).unwrap_or_default();
                     Some(Drag { kind: DragKind::Point(i), clip: k["id"].as_str().unwrap_or("").into(), lane: Lane::Auto, points: pts, ..blank(DragKind::Scrub, f) })
-                } else if in_editor(p).is_some() {
-                    None
+                } else if let (Some(_), Some((k, _, _))) = (in_editor(p), editor.as_ref()) {
+                    let pts = curve(s, k).map(|c| c.0).unwrap_or_default();
+                    let cid: String = k["id"].as_str().unwrap_or("").into();
+                    let alt = ui.input(|i| i.modifiers.alt);
+                    if self.tool == Tool::Pencil {
+                        self.pencil.clear();
+                        Some(Drag { kind: DragKind::Pencil, clip: cid, lane: Lane::Auto, points: pts, ..blank(DragKind::Scrub, f) })
+                    } else if alt {
+                        // The segment under the pointer: its first point.
+                        point_tv(p).and_then(|(t, _)| pts.iter().rposition(|q| q["t"].as_f64().unwrap_or(0.0) <= t)).map(|i| {
+                            let t0 = pts[i]["tension"].as_f64().unwrap_or(0.0);
+                            Drag { kind: DragKind::Tension(i, p.y), clip: cid, lane: Lane::Auto, start: t0, points: pts.clone(), ..blank(DragKind::Scrub, f) }
+                        })
+                    } else {
+                        None
+                    }
                 } else if let Some(kind) = loop_part(p) {
                     let (a, b) = self.loop_range.unwrap_or((0.0, 1.0));
                     Some(Drag { start: a, length: b - a, ..blank(kind, f) })
@@ -1429,6 +1545,26 @@ impl View {
                     }
                     DragKind::Move | DragKind::Copy => d.to_track = row_of(p.y, d.lane),
                     DragKind::Scrub => actions.push(Action::Seek(d.now.clamp(0.0, frames - 1.0))),
+                    DragKind::Tension(i, y0) => {
+                        // Up bends the segment one way, down the other (Electron's tension drag).
+                        let t = (d.start - ((p.y - y0) / 80.0) as f64).clamp(-1.0, 1.0);
+                        if let Some(pt) = d.points.get_mut(i) {
+                            pt["shape"] = json!("curve");
+                            pt["tension"] = json!((t * 100.0).round() / 100.0);
+                        }
+                        point_edit = Some((d.clip.clone(), d.points.clone()));
+                    }
+                    DragKind::Pencil => {
+                        if let (Some((t, v)), Some(k)) = (point_tv(p), lists[2].1.iter().flat_map(clips).find(|k| k["id"] == d.clip.as_str())) {
+                            if let Some((_, len, _)) = curve(s, &k) {
+                                let idx = (t / pencil_q).floor() as i64;
+                                self.pencil.retain(|(i, _)| *i != idx);
+                                self.pencil.push((idx, v));
+                                let pts = commands::draw_steps(&d.points, &self.pencil, pencil_q, len, k["loop"] == true);
+                                point_edit = Some((d.clip.clone(), pts));
+                            }
+                        }
+                    }
                     DragKind::Point(i) => {
                         if let Some((t, v)) = point_tv(p) {
                             if let Some(pt) = d.points.get_mut(i) {
@@ -1508,7 +1644,7 @@ impl View {
                     DragKind::TrimEnd if len != d.length => {
                         actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "end", "frame": st + len })));
                     }
-                    DragKind::Point(_) => actions.push(Action::EndMerge),
+                    DragKind::Point(_) | DragKind::Tension(..) | DragKind::Pencil => actions.push(Action::EndMerge),
                     _ => {}
                 }
             }
@@ -1558,8 +1694,11 @@ impl View {
                 }
             }
         }
-        // Right-click or double-click a curve point: delete it (a curve keeps one).
-        let delete_point = resp.secondary_clicked() || resp.double_clicked();
+        // Double-click a curve point: delete it (a curve keeps one). Right-click: its menu (shape, delete).
+        if resp.secondary_clicked() {
+            self.point_menu = resp.interact_pointer_pos().and_then(|p| point_at(p).zip(editor.as_ref().map(|e| e.0["id"].as_str().unwrap_or("").to_string()))).map(|(i, c)| (c, i));
+        }
+        let delete_point = resp.double_clicked();
         let mut point_deleted = false;
         if delete_point {
             if let Some(p) = resp.interact_pointer_pos() {
@@ -1574,7 +1713,7 @@ impl View {
                 }
             }
         }
-        if resp.secondary_clicked() && !point_deleted {
+        if resp.secondary_clicked() && !point_deleted && self.point_menu.is_none() {
             let p = resp.interact_pointer_pos();
             self.menu = p.and_then(|p| hit_at(p)).map(|h| (h.id.clone(), h.lane));
             if let Some((id, _)) = &self.menu {
@@ -1612,7 +1751,33 @@ impl View {
         }
         let menu = self.menu.clone();
         let spot = self.spot.clone();
+        let point_menu = self.point_menu.clone();
         resp.context_menu(|ui| {
+            // A curve point: the shape of the segment after it, or delete it.
+            if let Some((cid, i)) = &point_menu {
+                let k = lists[2].1.iter().flat_map(clips).find(|k| k["id"] == cid.as_str());
+                if let Some((pts, _, _)) = k.as_ref().and_then(|k| curve(s, k)) {
+                    let shape = pts.get(*i).and_then(|p| p["shape"].as_str()).unwrap_or("linear").to_string();
+                    ui.label(egui::RichText::new("The segment after this point").small().color(T.dim));
+                    for (sh, tip) in [("linear", "A straight line to the next point"), ("curve", "A bend (Alt-drag the segment to set it)"), ("hold", "Stay until the next point (a step)")] {
+                        if ui.selectable_label(shape == sh, sh).on_hover_text(tip).clicked() {
+                            let mut pts = pts.clone();
+                            if let Some(p) = pts.get_mut(*i) {
+                                p["shape"] = json!(sh);
+                            }
+                            actions.push(Action::Run("auto.setPoints".into(), json!({ "clip": cid, "points": pts })));
+                            ui.close();
+                        }
+                    }
+                    if pts.len() > 1 && ui.button("Delete point").clicked() {
+                        let mut pts = pts.clone();
+                        pts.remove(*i);
+                        actions.push(Action::Run("auto.setPoints".into(), json!({ "clip": cid, "points": pts })));
+                        ui.close();
+                    }
+                }
+                return;
+            }
             let Some((id, lane)) = &menu else {
                 if let Some((track, f)) = &spot {
                     if ui.button("Close gap").on_hover_text("Pull the later clips left over this empty space (auto-selected tracks lose the same frames)").clicked() {

@@ -208,6 +208,35 @@ fn font_families() -> &'static [String] {
     F.get_or_init(engine::fonts::families)
 }
 
+/// A badge beside a moved setting (the Electron rack's ◆ / ◉): "lane 62%" (the curve's value at the playhead), or
+/// "LFO", or "macro" / "MIDI" for mappings.
+fn mod_badge(ui: &mut egui::Ui, s: &Snap, target: &Value, lfo: bool) {
+    let mut parts: Vec<String> = vec![];
+    for lane in s.comp["automation"].as_array().into_iter().flatten() {
+        for k in lane["clips"].as_array().into_iter().flatten().filter(|k| same_target(&k["target"], target)) {
+            let (a, b) = (k["start"].as_f64().unwrap_or(0.0), k["start"].as_f64().unwrap_or(0.0) + k["length"].as_f64().unwrap_or(0.0));
+            let live = (s.frame >= a && s.frame < b).then(|| crate::timeline::curve(s, k)).flatten().map(|(pts, len, _)| commands::pattern_value(&pts, crate::timeline::pattern_x(k, len, s.frame)));
+            parts.push(match (k["kind"].as_str(), live) {
+                (Some("audio"), _) => "audio".into(),
+                (_, Some(v)) => format!("lane {:.0}%", v * 100.0),
+                _ => "lane".into(),
+            });
+        }
+    }
+    if lfo {
+        parts.push("LFO".into());
+    }
+    if macro_of(s, target).is_some() {
+        parts.push("macro".into());
+    }
+    if s.project["controls"].as_array().into_iter().flatten().any(|c| same_target(&c["target"], target)) {
+        parts.push("MIDI/OSC".into());
+    }
+    if !parts.is_empty() {
+        ui.label(RichText::new(format!("   moved by: {}", parts.join(", "))).small().color(T.accent)).on_hover_text("What moves this setting while it plays; the slider is its value where nothing does");
+    }
+}
+
 /// A setting's one-line help (help.ts) as its tooltip.
 fn help_tip(e: &Edit, kind: &str, key: &str) {
     if let (Some(r), Some(h)) = (&e.resp, crate::help::param(kind, key)) {
@@ -263,6 +292,41 @@ fn push(actions: &mut Vec<Action>, e: Edit, name: &str, mut args: Value, key: St
 }
 
 /// A human name for what an automation clip drives, e.g. "RGB split > Red X" or "Track 2 > opacity".
+/// Every routing in the comp (the Electron mod list): (what kind, the setting it moves, by what, a clip to select).
+fn modulations(s: &Snap) -> Vec<(&'static str, String, String, Option<String>)> {
+    let mut out = vec![];
+    for lane in s.comp["automation"].as_array().into_iter().flatten() {
+        for k in lane["clips"].as_array().into_iter().flatten() {
+            let by = if k["kind"] == "audio" { format!("{} (audio)", lane["name"].as_str().unwrap_or("lane")) } else { format!("{} (curve)", lane["name"].as_str().unwrap_or("lane")) };
+            out.push(("lane", target_label(s, &k["target"]), by, k["id"].as_str().map(str::to_string)));
+        }
+    }
+    for t in s.comp["tracks"].as_array().into_iter().flatten() {
+        for k in t["clips"].as_array().into_iter().flatten() {
+            let kid = k["id"].as_str().map(str::to_string);
+            for (p, l) in k["baseAnim"].as_object().into_iter().flatten().filter(|(_, l)| l.is_object()) {
+                out.push(("LFO", target_label(s, &json!({ "base": k["id"], "param": p })), format!("{} wave", l["shape"].as_str().unwrap_or("sine")), kid.clone()));
+            }
+            for fx in commands::doc::clip_chains(k).into_iter().flatten() {
+                for (p, l) in fx["anim"].as_object().into_iter().flatten().filter(|(_, l)| l.is_object()) {
+                    out.push(("LFO", target_label(s, &json!({ "effect": fx["id"], "param": p })), format!("{} wave", l["shape"].as_str().unwrap_or("sine")), kid.clone()));
+                }
+            }
+        }
+    }
+    for m in s.comp["macros"].as_array().into_iter().flatten() {
+        for map in m["maps"].as_array().into_iter().flatten() {
+            out.push(("macro", target_label(s, &map["target"]), m["name"].as_str().unwrap_or("macro").to_string(), None));
+        }
+    }
+    for c in s.project["controls"].as_array().into_iter().flatten() {
+        let src = &c["source"];
+        let by = if let Some(a) = src["address"].as_str() { format!("OSC {a}") } else { format!("MIDI {} {} (channel {})", if src["kind"] == "note" { "note" } else { "CC" }, src["number"], src["channel"]) };
+        out.push(("control", target_label(s, &c["target"]), by, None));
+    }
+    out
+}
+
 pub fn target_label(s: &Snap, t: &Value) -> String {
     let comp = &s.comp;
     let find = |key: &str, id: &Value| comp[key].as_array().and_then(|a| a.iter().find(|x| x["id"] == *id)).and_then(|x| x["name"].as_str()).map(str::to_string);
@@ -915,6 +979,24 @@ impl View {
         egui::CollapsingHeader::new(format!("Triggers ({n})")).id_salt("triggers").default_open(true).show(ui, |ui| panels::triggers(ui, s, actions));
         let n = s.project["controls"].as_array().map_or(0, Vec::len);
         egui::CollapsingHeader::new(format!("MIDI / OSC ({n})")).id_salt("controls").default_open(true).show(ui, |ui| panels::controls(ui, s, actions));
+        let mods = modulations(s);
+        egui::CollapsingHeader::new(format!("Modulation ({})", mods.len())).id_salt("mods").default_open(false).show(ui, |ui| {
+            if mods.is_empty() {
+                ui.label(RichText::new("Nothing moves a setting yet: automation lanes, LFOs, macros and MIDI / OSC mappings all list here.").small().color(T.dim));
+            }
+            for (kind, what, by, select) in &mods {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(*kind).small().color(T.accent));
+                    let l = ui.add(egui::Label::new(what.as_str()).sense(egui::Sense::click()));
+                    ui.label(RichText::new(by.as_str()).small().color(T.dim));
+                    if let Some(id) = select
+                        && l.on_hover_text("Select it").clicked()
+                    {
+                        actions.push(Action::Select(Some(id.clone())));
+                    }
+                });
+            }
+        });
         ui.separator();
         theme::heading(ui, "Final chain (on the whole comp)");
         let chain = c["finalChain"].as_array().cloned().unwrap_or_default();
@@ -1140,6 +1222,7 @@ impl View {
             }
             let e = param_ui(ui, d, &base[d.key], sources.len());
             help_tip(&e, "base", d.key);
+            mod_badge(ui, s, &json!({ "base": kid, "param": d.key }), clip["baseAnim"].get(d.key).is_some_and(|l| l.is_object()));
             let lfo = clip["baseAnim"].get(d.key).filter(|l| l.is_object());
             if let Some(r) = &e.resp {
                 automate_menu(r, s, json!({ "base": kid, "param": d.key }), d.animatable.then_some(lfo.is_some()), actions);
@@ -1378,6 +1461,7 @@ impl View {
                         }
                         let e = param_ui(ui, d, &fx["params"][d.key], sources);
                         help_tip(&e, kind, d.key);
+                        mod_badge(ui, s, &json!({ "effect": fid, "param": d.key }), fx["anim"].get(d.key).is_some_and(|l| l.is_object()));
                         let lfo = fx["anim"].get(d.key).filter(|l| l.is_object());
                         let can = d.animatable && matches!(d.kind, Kind::Number { .. } | Kind::Enum { .. } | Kind::Bool { .. });
                         if let Some(r) = &e.resp {

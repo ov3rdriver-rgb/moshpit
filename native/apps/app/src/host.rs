@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.generator {type}` adds a solid, gradient or text generator as the bin's buttons do, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.pick {effect, key, u, v, color?}` picks an effect's colour (or its anchor, x and y) from the monitor at (u, v) as the rack's Pick and a click do, `app.generator {type}` adds a solid, gradient or text generator as the bin's buttons do, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 12] = ["app.screenshot", "app.generator", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 13] = ["app.screenshot", "app.generator", "app.pick", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -114,6 +114,25 @@ impl Inbox {
                         actions.push(Action::Recover(b));
                     }
                     let _ = r.reply.send(Ok(json!(recover)));
+                }
+                "app.pick" => {
+                    // As the rack's Pick and a click on the monitor: an effect's colour (or anchor x and y) from (u, v).
+                    let p = &r.params;
+                    let res = match (p["effect"].as_str(), p["key"].as_str(), p["u"].as_f64(), p["v"].as_f64()) {
+                        (Some(fx), Some(key), Some(u), Some(v)) => {
+                            let color = p["color"] == true;
+                            let args = json!({ "effect": fx, "key": key, "value": null });
+                            let mut sets = vec![args.clone()];
+                            if !color {
+                                sets.push(json!({ "effect": fx, "key": "y", "value": null }));
+                            }
+                            actions.push(Action::Pick(Some(crate::monitor::Pick { color, label: key.to_string(), name: "param.set".into(), slot: "/value".into(), sets })));
+                            actions.push(Action::PickAt(u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)));
+                            Ok(Value::Null)
+                        }
+                        _ => Err("app.pick takes effect, key, u and v (0-1), and color: true for a colour.".into()),
+                    };
+                    let _ = r.reply.send(res);
                 }
                 "app.generator" => {
                     let res = match r.params["type"].as_str() {

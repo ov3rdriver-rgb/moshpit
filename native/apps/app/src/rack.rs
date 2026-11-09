@@ -36,10 +36,12 @@ struct Edit {
     ended: bool,
     /// The control, for its right-click menu.
     resp: Option<egui::Response>,
+    /// Its Pick button was pressed: take a colour (true) or a point (false) from the monitor.
+    pick: Option<bool>,
 }
 
 fn edit(value: Option<Value>, merge: bool, ended: bool) -> Edit {
-    Edit { value, merge, ended, resp: None }
+    Edit { value, merge, ended, resp: None, pick: None }
 }
 
 impl Edit {
@@ -49,19 +51,48 @@ impl Edit {
     }
 }
 
+/// Start picking from the monitor for a setting set by `name` with `args` (the value goes at `slot`, a JSON pointer
+/// into the args). A point sets the param and its "y" partner.
+fn start_pick(actions: &mut Vec<Action>, color: bool, label: &str, name: &str, args: &Value, slot: &str) {
+    let mut a = args.clone();
+    if let Some(v) = a.pointer_mut(slot) {
+        *v = Value::Null;
+    } else {
+        a["value"] = Value::Null;
+    }
+    let mut sets = vec![a.clone()];
+    if !color {
+        let mut y = a;
+        y["key"] = json!("y");
+        sets.push(y);
+    }
+    actions.push(Action::Pick(Some(crate::monitor::Pick { color, label: label.to_string(), name: name.to_string(), slot: slot.to_string(), sets })));
+}
+
 /// One param's control.
 fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit {
     let label = d.label;
     match &d.kind {
-        Kind::Number { min, max, step, default, .. } => {
+        Kind::Number { min, max, step, default, pick } => {
             let old = v.as_f64().unwrap_or(*default);
             let mut x = old;
-            let r = ui.add(egui::Slider::new(&mut x, *min..=*max).step_by(*step).text(label).clamping(egui::SliderClamping::Edits));
+            let mut picked = false;
+            let r = ui
+                .horizontal(|ui| {
+                    // An anchor (x with its y) can be clicked on the monitor.
+                    if *pick == Some("x") && ui.small_button("Pick").on_hover_text("Click the point on the monitor (Esc cancels)").clicked() {
+                        picked = true;
+                    }
+                    ui.add(egui::Slider::new(&mut x, *min..=*max).step_by(*step).text(label).clamping(egui::SliderClamping::Edits))
+                })
+                .inner;
             let ended = r.drag_stopped() || r.lost_focus();
             // Rounded to the step's decimals (0.7, not 0.7000000000000001), and only what the user did.
             let decimals = (-step.log10().floor()).max(0.0).min(9.0) as i32;
             let x = (x * 10f64.powi(decimals)).round() / 10f64.powi(decimals);
-            edit((by_user(&r) && x != old).then(|| engine::params::num_value(x)), true, ended).on(r)
+            let mut e = edit((by_user(&r) && x != old).then(|| engine::params::num_value(x)), true, ended).on(r);
+            e.pick = picked.then_some(false);
+            e
         }
         Kind::Enum { options, default } => {
             let cur = v.as_str().unwrap_or(default).to_string();
@@ -86,7 +117,11 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
         Kind::Color { default } => {
             let mut text = v.as_str().unwrap_or(default).to_string();
             let mut out = None;
+            let mut picked = false;
             ui.horizontal(|ui| {
+                if ui.small_button("Pick").on_hover_text("Click a colour on the monitor (Esc cancels)").clicked() {
+                    picked = true;
+                }
                 if let Some(mut rgb) = hex(&text) {
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
                         text = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
@@ -99,7 +134,9 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
                 }
                 ui.label(label);
             });
-            edit(out, true, false)
+            let mut e = edit(out, true, false);
+            e.pick = picked.then_some(true);
+            e
         }
         Kind::Text { default, suggest: Some("fonts"), .. } => {
             // The installed fonts, as a list (typing a name or a CSS stack still works).
@@ -161,6 +198,9 @@ fn generator_settings(ui: &mut egui::Ui, s: &Snap, m: &Value, actions: &mut Vec<
         if let Some(r) = &e.resp {
             automate_menu(r, s, json!({ "media": mid, "param": d.key }), d.animatable.then_some(lfo.is_some()), actions);
         }
+        if let Some(color) = e.pick {
+            start_pick(actions, color, d.label, "media.set", &json!({ "media": mid, "generator": { "params": { d.key: null } } }), &format!("/generator/params/{}", d.key));
+        }
         if let Some(v) = e.value {
             let args = json!({ "media": mid, "generator": { "params": { d.key: v } } });
             actions.push(if e.merge { Action::Merged("media.set".into(), args, format!("gen:{mid}:{}", d.key)) } else { Action::Run("media.set".into(), args) });
@@ -176,6 +216,10 @@ fn generator_settings(ui: &mut egui::Ui, s: &Snap, m: &Value, actions: &mut Vec<
 
 /// Queue an edit: `args` plus the value, merged (a drag) or as one step.
 fn push(actions: &mut Vec<Action>, e: Edit, name: &str, mut args: Value, key: String) {
+    if let Some(color) = e.pick {
+        let label = args["key"].as_str().unwrap_or("").to_string();
+        start_pick(actions, color, &label, name, &args, "/value");
+    }
     if let Some(v) = e.value {
         args["value"] = v;
         actions.push(if e.merge { Action::Merged(name.into(), args, key) } else { Action::Run(name.into(), args) });

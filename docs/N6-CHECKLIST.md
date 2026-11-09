@@ -81,8 +81,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Reorder effects by drag | E:Rack.tsx:502, 536 | PARTIAL | Up/down buttons only (N:rack.rs:767-772) |
 | Rack | Seed mode per effect (fixed, every frame, every N, beat, bar, onset, every loop) | E:Rack.tsx:410-440 | YES | N:rack.rs:248-283 |
 | Rack | Per-effect render time (ms, orange over 25) | E:Rack.tsx:542 | NO | Monitor shows whole-frame ms only (N:monitor.rs:165) |
-| Rack | Pick colour from image (colour params) | E:Params.tsx:103-123, Stage.tsx:88 | NO | Colour button + hex field only (N:rack.rs:86-103) |
-| Rack | Pick point on the monitor (Track effect anchor) | E:Params.tsx:68-78, Stage.tsx:79-86 | NO | `pick` flag exists in schema (K:engine/src/params.rs:9) but unused by the UI |
+| Rack | Pick colour from image (colour params) | E:Params.tsx:103-123, Stage.tsx:88 | YES | Pick button on every colour; click the monitor (N:monitor.rs Pick); `app.pick` (2026-11-09) |
+| Rack | Pick point on the monitor (Track effect anchor) | E:Params.tsx:68-78, Stage.tsx:79-86 | YES | Pick button on Anchor X sets X and Y from a click, one undo step (2026-11-09) |
 | Rack | Track insert chain on the rack (Track tab) | E:Rack.tsx (insert), Timeline.tsx:288 | YES | N:rack.rs:672-716 |
 | Rack | Sends panel | E:Rack.tsx:182-196 | YES | N:rack.rs:698-711 |
 | Rack | Split stack here / Join stacks (graphs) | E:Rack.tsx:517-528, 628-661 | NO | `node.split`/`node.join` API only |

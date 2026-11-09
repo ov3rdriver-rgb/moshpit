@@ -375,6 +375,10 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: pick from the monitor (2026-11-09)
+
+- Every colour setting (effects, base mix, generators) has a **Pick** button, and so has an anchor (Track's Anchor X with its Y): the monitor gets a crosshair and an accent border, shows what a click would set (the colour swatch and hex, or the point as 0–1), and a click sets it, one undo step (x and y together). Esc cancels. The colour comes from the picture shown. `app.pick {effect, key, u, v, color?}` does the same from the control API; `apps/desktop/e2e/pick-native.mjs` checks both.
+
 ## Native: generators (2026-11-09)
 
 - **+ Solid, + Gradient, + Text** in the bin: a generator at the comp's size goes into the bin and onto the timeline at the playhead (on the selected track), one undo step. Its settings show under its source on the clip's rack and edit the generator itself (every clip using it follows; its hash follows, so caches re-render). Right-click a setting to automate it or give it an LFO. The text generator's Font is a list of the installed fonts (`engine::fonts::families`), with a field for any name or CSS list. `app.generator {type}` does the same from the control API; `apps/desktop/e2e/generators-native.mjs` adds all three, undoes one and edits the text.

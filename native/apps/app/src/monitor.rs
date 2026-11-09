@@ -2,11 +2,11 @@
 //! older ones are dropped), shown fitted over the comp's background. While playing, the player's frames come in
 //! through `show_frame`.
 
-use crate::Snap;
+use crate::{Action, Snap};
 use crate::theme::T;
 use control::Control;
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, TextureOptions, pos2, vec2};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -44,6 +44,19 @@ pub struct Monitor {
     /// Keep each new picture for 	ake_fresh (while Spout sends).
     pub keep: bool,
     fresh: Option<engine::Frame>,
+    /// The picture shown, for picking colours.
+    last: Option<engine::Frame>,
+}
+
+/// A setting waiting for a click on the monitor: a colour (from the picture shown) or a point (0-1 across and down).
+/// Each of `sets` is the args of a `name` command, the value going at `slot` (a point's second set takes y).
+#[derive(Clone, Debug)]
+pub struct Pick {
+    pub color: bool,
+    pub label: String,
+    pub name: String,
+    pub slot: String,
+    pub sets: Vec<Value>,
 }
 
 impl Monitor {
@@ -64,7 +77,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None }
     }
 
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
@@ -91,8 +104,9 @@ impl Monitor {
                 Ok(img) => {
                     self.upload(ctx, &img);
                     if self.keep {
-                        self.fresh = Some(img);
+                        self.fresh = Some(img.clone());
                     }
+                    self.last = Some(img);
                     self.shown = Some(d.key);
                     self.error = None;
                     self.ms = d.ms;
@@ -121,10 +135,51 @@ impl Monitor {
     pub fn show_frame(&mut self, ctx: &egui::Context, img: engine::Frame, rev: u64, frame: f64) {
         self.upload(ctx, &img);
         if self.keep {
-            self.fresh = Some(img);
+            self.fresh = Some(img.clone());
         }
+        self.last = Some(img);
         self.shown = Some(Key { rev, comp: String::new(), frame, long: self.long, tick: self.tick });
         self.error = None;
+    }
+
+    /// Picking: a crosshair over the picture; a click sets the setting (one undo step) and ends it.
+    fn picking(&self, ui: &mut egui::Ui, rect: Rect, p: &Pick, actions: &mut Vec<Action>) {
+        let r = ui.interact(rect, ui.scope_id().with("monitor-pick"), egui::Sense::click());
+        let r = r.on_hover_cursor(egui::CursorIcon::Crosshair);
+        let painter = ui.painter_at(rect);
+        painter.rect_stroke(rect, 0.0, egui::Stroke::new(2.0, T.accent), egui::StrokeKind::Inside);
+        let Some(at) = r.hover_pos() else { return };
+        let (u, v) = (((at.x - rect.min.x) / rect.width()).clamp(0.0, 1.0) as f64, ((at.y - rect.min.y) / rect.height()).clamp(0.0, 1.0) as f64);
+        let colour = self.last.as_ref().map(|img| sample(img, u, v));
+        // What a click would set, shown by the pointer.
+        let tip = match (&colour, p.color) {
+            (Some(c), true) => {
+                let (r8, g8, b8) = (u8::from_str_radix(&c[1..3], 16).unwrap_or(0), u8::from_str_radix(&c[3..5], 16).unwrap_or(0), u8::from_str_radix(&c[5..7], 16).unwrap_or(0));
+                painter.rect_filled(Rect::from_min_size(at + vec2(14.0, 14.0), vec2(22.0, 22.0)), 3.0, Color32::from_rgb(r8, g8, b8));
+                c.clone()
+            }
+            _ => format!("{u:.3}, {v:.3}"),
+        };
+        painter.text(at + vec2(40.0, 18.0), egui::Align2::LEFT_CENTER, format!("{} {tip}", p.label), egui::FontId::proportional(12.0), T.text);
+        if r.clicked() {
+            self.pick_at(p, u, v, actions);
+        }
+    }
+
+    /// Set a picked setting from (u, v) on the picture shown (one undo step), and end the pick.
+    pub fn pick_at(&self, p: &Pick, u: f64, v: f64, actions: &mut Vec<Action>) {
+        let values = if p.color { self.last.as_ref().map(|img| vec![json!(sample(img, u, v))]).unwrap_or_default() } else { vec![engine::params::num_value(round3(u)), engine::params::num_value(round3(v))] };
+        let key = format!("pick:{}:{}", p.name, p.slot);
+        for (set, val) in p.sets.iter().zip(values) {
+            let mut args = set.clone();
+            match args.pointer_mut(&p.slot) {
+                Some(slot) => *slot = val,
+                None => args["value"] = val,
+            }
+            actions.push(Action::Merged(p.name.clone(), args, key.clone()));
+        }
+        actions.push(Action::EndMerge);
+        actions.push(Action::Pick(None));
     }
 
     /// The newest picture since the last call (only while keep is set).
@@ -137,7 +192,7 @@ impl Monitor {
         self.tex.clone()
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap) {
+    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, pick: Option<&Pick>, actions: &mut Vec<Action>) {
         let area = ui.available_rect_before_wrap();
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, T.bg);
@@ -158,6 +213,9 @@ impl Monitor {
             _ => checker(&painter, rect),
         }
         painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        if let Some(p) = pick {
+            self.picking(ui, rect, p, actions);
+        }
         let note = if let Some(e) = &self.error {
             Some((e.clone(), T.warn))
         } else if self.pending.is_some() && !s.playing {
@@ -171,6 +229,19 @@ impl Monitor {
             painter.text(area.left_bottom() + vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, text, egui::FontId::proportional(11.0), color);
         }
     }
+}
+
+fn round3(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+
+/// The colour at (u, v) of a picture, as #rrggbb.
+pub fn sample(img: &engine::Frame, u: f64, v: f64) -> String {
+    let x = ((u * img.width as f64) as usize).min(img.width.saturating_sub(1));
+    let y = ((v * img.height as f64) as usize).min(img.height.saturating_sub(1));
+    let i = (y * img.width + x) * 4;
+    let px = img.data.get(i..i + 3).unwrap_or(&[0, 0, 0]);
+    format!("#{:02x}{:02x}{:02x}", px[0], px[1], px[2])
 }
 
 /// A transparency checkerboard.

@@ -76,6 +76,10 @@ pub enum Action {
     DetectTempo,
     /// Set (or clear) the loop region.
     Loop(Option<(f64, f64)>),
+    /// Wait for a click on the monitor to set a colour or a point (None cancels).
+    Pick(Option<monitor::Pick>),
+    /// Click the monitor at (u, v) (0-1) for the waiting pick (the control API's app.pick).
+    PickAt(f64, f64),
     /// Answer the recovery offer: bring the newest snapshot back (true) or drop it (false).
     Recover(bool),
     Status(String),
@@ -209,6 +213,8 @@ pub struct App {
     autosave: autosave::Autosave,
     /// Snapshots left by sessions that didn't save, newest first, still to answer.
     recover: Vec<autosave::Snapshot>,
+    /// A setting waiting for a click on the monitor.
+    pick: Option<monitor::Pick>,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -358,6 +364,25 @@ impl App {
                 Action::Loop(l) => {
                     let n = s.comp["frames"].as_f64().unwrap_or(1.0);
                     self.timeline.loop_range = l.map(|(a, b)| (a.min(n - 1.0), b.min(n)));
+                    Ok(())
+                }
+                Action::Pick(p) => {
+                    self.status = match &p {
+                        Some(p) => format!("Click the monitor to pick {} for {} (Esc cancels).", if p.color { "a colour" } else { "a point" }, p.label),
+                        None if self.pick.is_some() => "Picked.".into(),
+                        None => self.status.clone(),
+                    };
+                    self.pick = p;
+                    Ok(())
+                }
+                Action::PickAt(u, v) => {
+                    drop(d);
+                    let mut more = vec![];
+                    match &self.pick {
+                        Some(p) => self.monitor.pick_at(p, u, v, &mut more),
+                        None => self.status = "Nothing is waiting for a pick.".into(),
+                    }
+                    self.apply(more, s);
                     Ok(())
                 }
                 Action::Recover(take) => {
@@ -909,6 +934,9 @@ impl eframe::App for App {
         if self.live.tick(&mut self.ctl.doc()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
+        if self.pick.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            actions.push(Action::Pick(None));
+        }
         if self.live.learn.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             actions.push(Action::Learn(None));
         }
@@ -977,7 +1005,7 @@ impl eframe::App for App {
                 let live = perform::is_live(&s, &self.perform);
                 self.monitor.request(&ctx, &self.ctl, &s, size, live);
             }
-            self.monitor.show(ui, &s);
+            self.monitor.show(ui, &s, self.pick.as_ref(), &mut actions);
         });
 
         if let Some(mut v) = self.variations.take() {
@@ -1156,6 +1184,7 @@ fn main() -> eframe::Result {
                 detect: None,
                 autosave: autosave::Autosave::default(),
                 recover,
+                pick: None,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

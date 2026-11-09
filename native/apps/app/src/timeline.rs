@@ -211,6 +211,11 @@ pub struct View {
     /// Track height (0: fit the rows to the panel), not following the playhead, and the lanes' width last frame.
     pub row_h: f32,
     pub no_follow: bool,
+    /// Where a drop would land (the picture track and frame under the pointer), this frame.
+    pub drop_spot: Option<crate::drops::Spot>,
+    /// Filmstrips on picture clips and waveforms on sound clips are off.
+    pub no_strips: bool,
+    pub no_waves: bool,
     width: f32,
 }
 
@@ -477,6 +482,11 @@ impl View {
         };
         // Copy and paste come as events (Ctrl+C / Ctrl+V), not key presses.
         let (copy, paste) = ctx.input(|i| (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))));
+        // Ctrl+V with an image on the clipboard (no text, so no Paste event) and no clips copied: the image.
+        let paste_key = ctx.input(|i| i.key_pressed(Key::V) && i.modifiers.command);
+        if (paste || paste_key) && self.clipboard.is_empty() {
+            actions.push(Action::PasteImage);
+        }
         let sel = self.selection(s);
         ctx.input(|i| {
             let plain = i.modifiers.is_none();
@@ -601,7 +611,7 @@ impl View {
         });
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, actions: &mut Vec<Action>) {
         let comp = &s.comp;
         let cid = comp["id"].clone();
         let frames = comp["frames"].as_f64().unwrap_or(1.0).max(1.0);
@@ -705,6 +715,12 @@ impl View {
                 .on_hover_text("Track height");
             if ui.selectable_label(!self.no_follow, "Follow").on_hover_text("Scroll to keep the playhead in view while playing").clicked() {
                 self.no_follow = !self.no_follow;
+            }
+            if ui.selectable_label(!self.no_strips, "Strips").on_hover_text("Filmstrips on picture clips").clicked() {
+                self.no_strips = !self.no_strips;
+            }
+            if ui.selectable_label(!self.no_waves, "Waves").on_hover_text("Waveforms on sound clips").clicked() {
+                self.no_waves = !self.no_waves;
             }
             ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
         });
@@ -1019,6 +1035,40 @@ impl View {
                     // Disabled clips, and the clips of a frozen track (its video plays instead), are dimmed.
                     let fill = if k["disabled"] == true || frozen { fill.gamma_multiply(0.35) } else { fill };
                     painter.rect_filled(cr, 3.0, if dragging { fill.gamma_multiply(0.4) } else { fill });
+                    // Filmstrips on picture clips (frames along the clip), waveforms on sound clips.
+                    let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+                    if *lane == Lane::Picture && !self.no_strips && cr.width() > 8.0 {
+                        let src = k["sources"].as_array().and_then(|xs| xs.first()).cloned().unwrap_or_default();
+                        if let Some(m) = src["media"].as_str().and_then(|mid| s.media(mid)) {
+                            let speed = k["speed"].as_f64().unwrap_or(1.0);
+                            let inn = src["in"].as_f64().unwrap_or(0.0);
+                            let strip = cr.shrink2(vec2(1.0, 4.0));
+                            let aspect = (m["width"].as_f64().unwrap_or(16.0) / m["height"].as_f64().unwrap_or(9.0).max(1.0)) as f32;
+                            let tw = (strip.height() * aspect).max(8.0);
+                            let sp = painter.with_clip_rect(strip.intersect(painter.clip_rect()));
+                            let mut x = strip.left() - ((strip.left() - x_of(start)) % tw);
+                            while x < strip.right() {
+                                let f = f_of(x + tw / 2.0).clamp(start, start + length - 1.0);
+                                let secs = inn + (f - start) / fps * speed;
+                                if let Some(tex) = thumbs.picture(ui.ctx(), m, secs) {
+                                    sp.image(tex.id(), Rect::from_min_size(pos2(x, strip.top()), vec2(tw, strip.height())), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(170));
+                                }
+                                x += tw;
+                            }
+                        }
+                    }
+                    let sound_media = match lane {
+                        Lane::Sound => k["media"].as_str(),
+                        _ => None,
+                    };
+                    if let Some(m) = sound_media.and_then(|mid| s.media(mid)).filter(|_| !self.no_waves && cr.width() > 4.0) {
+                        if let Some(w) = thumbs.wave(ui.ctx(), m) {
+                            let inn = k["in"].as_f64().unwrap_or(0.0);
+                            let speed = k["speed"].as_f64().unwrap_or(1.0);
+                            let (a, b) = (inn + (f_of(cr.left()) - start) / fps * speed, inn + (f_of(cr.right()) - start) / fps * speed);
+                            crate::thumbs::draw_wave(&painter, cr.shrink2(vec2(0.0, 2.0)), &w, a, b, Color32::from_white_alpha(120));
+                        }
+                    }
                     // A label colour: a band along the top and the outline.
                     if let Some(c) = crate::theme::label(k["color"].as_str()) {
                         painter.rect_filled(Rect::from_min_size(cr.min, vec2(cr.width(), 3.0)), 2.0, c);
@@ -1108,6 +1158,7 @@ impl View {
             "laneLeft": lane_r.left(), "ppf": ppf, "scroll": scroll, "ruler": [area.top(), area.top() + RULER],
             "clips": hits.iter().map(|h| (h.id.clone(), json!([h.rect.left(), h.rect.top(), h.rect.right(), h.rect.bottom()]))).collect::<serde_json::Map<_, _>>(),
             "tool": format!("{:?}", self.tool), "selection": multi,
+            "rows": rows.iter().zip(tops.iter()).map(|((l, i), (y, h))| json!({ "lane": l.key(), "track": lists.iter().find(|(x, _)| x == l).map(|x| x.1[*i]["id"].clone()), "top": y, "bottom": y + h })).collect::<Vec<_>>(),
         });
 
         // The grid over the lanes, faintly.
@@ -1448,6 +1499,26 @@ impl View {
         }
         if point_deleted {
             return;
+        }
+        // Drops: the picture track and frame under the pointer, for bin items dragged here and files dropped
+        // on the window (Alt inserts). A marker shows where while something is dragged over the lanes.
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|p| lane_r.contains(*p) && p.y > body.top());
+        self.drop_spot = pointer.and_then(|p| {
+            let row = tops.iter().position(|(y, h)| p.y >= *y && p.y < y + h)?;
+            let (lane, ti) = rows.get(row)?;
+            (*lane == Lane::Picture).then(|| crate::drops::Spot { track: lists[0].1[*ti]["id"].as_str().unwrap_or("").to_string(), frame: f_of(p.x).floor().max(0.0), insert: ui.input(|i| i.modifiers.alt) })
+        });
+        let dragging_item = egui::DragAndDrop::has_payload_of_type::<crate::drops::BinItem>(ui.ctx());
+        let files_over = ui.input(|i| !i.raw.hovered_files.is_empty());
+        if let (Some(spot), true) = (&self.drop_spot, dragging_item || files_over) {
+            let x = x_of(spot.frame);
+            painter.line_segment([pos2(x, body.top()), pos2(x, body.bottom())], Stroke::new(2.0, if spot.insert { T.warn } else { T.accent }));
+            painter.text(pos2(x + 4.0, body.top() + 2.0), egui::Align2::LEFT_TOP, if spot.insert { "insert" } else { "drop" }, egui::FontId::proportional(10.0), T.text);
+        }
+        if dragging_item && ui.input(|i| i.pointer.any_released()) {
+            if let (Some(item), Some(spot)) = (egui::DragAndDrop::take_payload::<crate::drops::BinItem>(ui.ctx()), self.drop_spot.clone()) {
+                actions.push(Action::DropItem((*item).clone(), spot));
+            }
         }
         let menu = self.menu.clone();
         let spot = self.spot.clone();

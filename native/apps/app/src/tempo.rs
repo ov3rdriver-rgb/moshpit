@@ -34,11 +34,15 @@ pub fn detect(s: &Snap, lib: &Arc<Library>, ctx: &egui::Context) -> Result<Detec
     let clips: Vec<&Value> = s.comp["audio"].as_array().into_iter().flatten().filter(|t| t["mute"] != true).flat_map(|t| t["clips"].as_array().into_iter().flatten()).collect();
     let clip = clips.iter().find(|k| s.selected.as_deref().is_some_and(|sel| k["id"] == sel)).or(clips.first()).copied().ok_or("Add some audio first: tempo is detected from an audio clip.")?;
     let m = clip["media"].as_str().and_then(|id| s.media(id)).ok_or("That audio clip's media is gone.")?;
+    detect_media(m, clip["start"].as_f64().unwrap_or(0.0) / fps, clip["in"].as_f64().unwrap_or(0.0), lib, ctx)
+}
+
+/// Start detecting the tempo of a media item (from the bin): the offset as if a clip of it started at `start`
+/// seconds from `clip_in` seconds into it.
+pub fn detect_media(m: &Value, start: f64, clip_in: f64, lib: &Arc<Library>, ctx: &egui::Context) -> Result<Detect, String> {
     let path = m["path"].as_str().ok_or("That audio has no file.")?.to_string();
     let hash = m["hash"].as_str().unwrap_or("").to_string();
     let name = m["name"].as_str().unwrap_or("the audio").to_string();
-    let start = clip["start"].as_f64().unwrap_or(0.0) / fps;
-    let clip_in = clip["in"].as_f64().unwrap_or(0.0);
     let (tx, rx) = channel();
     let (lib, ctx) = (lib.clone(), ctx.clone());
     std::thread::spawn(move || {

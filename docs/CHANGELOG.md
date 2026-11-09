@@ -375,6 +375,15 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: the bin, media and comp size (2026-11-09)
+
+- **Pictures of media** are made on a background thread (`apps/app/src/thumbs.rs`): bin thumbnails (a video half a second in), waveforms for sounds, **filmstrips** along picture clips and **waveforms** on sound clips. Each has a toggle in the timeline toolbar.
+- **Drag and drop**: drag a bin item or comp onto a track at the pointer (Alt inserts), or onto the rack to make it a source of the selected clip. Files dropped from the desktop land on the track under the pointer, or in the bin. **Ctrl+V** with no clips copied pastes a clipboard image into the bin and onto the timeline.
+- **WebP, BMP, TIFF and progressive JPEG** now import, through the `image` crate (`crates/session`). The import dialog also lists m4v, avi, gif, opus and aif/aiff.
+- **Bin items** show where they came from, how many clips use them, and their BPM and key once analysed. Right-click a sound for **Detect BPM & key → set project tempo**.
+- **Missing media**: a window lists the files a project can't find when it opens (also under File). Find… relinks one file, and Search a folder… relinks every missing file it finds by name.
+- **Comp tab**: a Size control (match first source, ten social, video and print presets, W × H with a shape lock) and the length in seconds beside the frames.
+- New control methods: `app.relink` and `app.input {drop}`. `app.input`'s reply now includes the bin rows and the timeline's track rows. `apps/desktop/e2e/bin-native.mjs` drives this batch.
 ## Native: the rack and the Fit handles (2026-11-09)
 
 - Settings that only matter in some modes are hidden in the others, as the TypeScript schemas' `visibleWhen` does (`apps/app/src/visible.rs`).

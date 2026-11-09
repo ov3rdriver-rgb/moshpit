@@ -12,17 +12,20 @@ use std::path::Path;
 use std::sync::Arc;
 use timeline::Provider;
 
-/// Read an image file into a frame: PNG, or baseline JPEG (the engine's codec).
+/// Read an image file into a frame: PNG and baseline JPEG through the engine's codecs (the renders the parity tests
+/// pin), anything else the `image` crate reads (progressive JPEG, WebP, BMP, TIFF, a GIF's first frame).
 pub fn load_image(path: &str) -> Result<Frame, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("reading {path}: {e}"))?;
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         return decode_png(&bytes).map_err(|e| format!("{path}: {e}"));
     }
-    if bytes.starts_with(&[0xff, 0xd8]) {
-        let d = engine::jpeg::decode(&bytes).ok_or_else(|| format!("{path}: only baseline JPEGs open so far (progressive ones follow)"))?;
+    if bytes.starts_with(&[0xff, 0xd8])
+        && let Some(d) = engine::jpeg::decode(&bytes)
+    {
         return Ok(Frame::from_data(d.width, d.height, d.rgba));
     }
-    Err(format!("{path}: not a PNG or JPEG"))
+    let img = image::load_from_memory(&bytes).map_err(|e| format!("{path}: {e}"))?.to_rgba8();
+    Ok(Frame::from_data(img.width() as usize, img.height() as usize, img.into_raw()))
 }
 
 /// Pixels for the timeline.
@@ -111,7 +114,7 @@ fn file_hash(path: &str) -> String {
     format!("{:08x}{:08x}", engine::rng::hash_str(path), engine::rng::hash_str(&format!("{size}:{stamp}")))
 }
 
-const IMAGES: [&str; 3] = ["png", "jpg", "jpeg"];
+const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"];
 
 /// Probe a file into a media item (an image, a video with or without sound, or audio), as the app imports it.
 pub fn probe(lib: &Library, path: &str) -> Result<Value, String> {

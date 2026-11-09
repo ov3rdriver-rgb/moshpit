@@ -18,6 +18,15 @@ fn kind(m: &Value) -> &'static str {
     }
 }
 
+/// How many clips (picture or sound, in every comp) use a media item.
+fn uses_of(s: &Snap, id: &str) -> usize {
+    s.project["comps"].as_array().into_iter().flatten().map(|c| {
+        let pics = c["tracks"].as_array().into_iter().flatten().flat_map(|t| t["clips"].as_array().into_iter().flatten()).filter(|k| k["sources"].as_array().is_some_and(|xs| xs.iter().any(|x| x["media"] == id))).count();
+        let snds = c["audio"].as_array().into_iter().flatten().flat_map(|t| t["clips"].as_array().into_iter().flatten()).filter(|k| k["media"] == id).count();
+        pics + snds
+    }).sum()
+}
+
 fn detail(m: &Value) -> String {
     if let Some(r) = crate::resample::describe(m) {
         return format!("resample of {r}");
@@ -30,12 +39,14 @@ fn detail(m: &Value) -> String {
     }
 }
 
-pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+/// The bin; returns its rows' rectangles ({id: [l, t, r, b]}) for the control API.
+pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, actions: &mut Vec<Action>) -> Value {
+    let mut rects = serde_json::Map::new();
     ui.horizontal(|ui| {
         theme::heading(ui, "Bin");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Import…").clicked() {
-                if let Some(files) = rfd::FileDialog::new().add_filter("Media", &["png", "jpg", "jpeg", "mp4", "mov", "mkv", "webm", "wav", "mp3", "flac", "m4a", "aac", "ogg", "ecproj"]).pick_files() {
+                if let Some(files) = rfd::FileDialog::new().add_filter("Media", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "mp4", "m4v", "mov", "mkv", "webm", "avi", "wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "aif", "aiff", "ecproj"]).pick_files() {
                     actions.push(Action::Import(files));
                 }
             }
@@ -64,7 +75,9 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                 });
             })
             .response
-            .interact(egui::Sense::click());
+            .interact(egui::Sense::click_and_drag())
+            .on_hover_text("Drag onto a track (Alt inserts) or the rack (a source of the clip); + or double-click nests it at the playhead");
+        r.dnd_set_drag_payload(crate::drops::BinItem::Comp(id.clone()));
         if r.double_clicked() {
             actions.push(Action::PlaceComp(id.clone()));
         }
@@ -82,7 +95,7 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
     let media = s.project["media"].as_array().cloned().unwrap_or_default();
     if media.is_empty() {
         ui.label(RichText::new("Drop images, videos or songs here.").color(T.dim));
-        return;
+        return Value::Object(rects);
     }
     egui::ScrollArea::vertical().id_salt("bin").max_height(ui.available_height() * 0.6).show(ui, |ui| {
         for m in &media {
@@ -102,16 +115,41 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                         actions.push(Action::Merged("source.add".into(), json!({ "clip": k["id"], "source": { "media": id } }), key));
                         actions.push(Action::EndMerge);
                     }
+                    // A thumbnail (a video's frame half a second in), or a waveform for a sound.
+                    let (thumb, _) = ui.allocate_exact_size(egui::vec2(48.0, 32.0), egui::Sense::hover());
+                    ui.painter().rect_filled(thumb, 2.0, T.bg);
+                    if let Some(tex) = thumbs.picture(ui.ctx(), m, 0.5) {
+                        let sz = tex.size_vec2();
+                        let k = (thumb.width() / sz.x).min(thumb.height() / sz.y);
+                        let r = egui::Rect::from_center_size(thumb.center(), sz * k);
+                        ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    } else if kind(m) == "audio" {
+                        if let Some(w) = thumbs.wave(ui.ctx(), m) {
+                            crate::thumbs::draw_wave(ui.painter(), thumb, &w, 0.0, w.len() as f64 / crate::thumbs::PEAKS, T.sound.gamma_multiply(2.0));
+                        }
+                    }
                     ui.vertical(|ui| {
                         let picked = s.bin_sel.as_deref() == Some(id.as_str());
                         let name = RichText::new(m["name"].as_str().unwrap_or("?"));
                         ui.label(if picked { name.color(T.accent).strong() } else { name });
-                        ui.label(RichText::new(format!("{} · {}", kind(m), detail(m))).small().color(T.dim));
+                        // Where it came from (when not a file), how many clips use it, and its tempo and key.
+                        let uses = uses_of(s, &id);
+                        let mut line = format!("{} · {}", kind(m), detail(m));
+                        if let Some(o) = m["origin"].as_str().filter(|o| *o != "file") {
+                            line += &format!(" · {o}");
+                        }
+                        line += &format!(" · used {uses}×");
+                        ui.label(RichText::new(line).small().color(T.dim));
+                        if let Some(t) = thumbs.tempo(m).filter(|_| m.get("audio").is_some_and(|a| a.is_object()) || m["video"]["hasAudio"] == true) {
+                            ui.label(RichText::new(t).small().color(T.accent));
+                        }
                     });
                 })
                 .response
-                .interact(egui::Sense::click())
-                .on_hover_text("Click to pick it for F9 insert, F10 overwrite, F11 replace, F12 on top, Shift+F12 append; double-click puts it at the playhead");
+                .interact(egui::Sense::click_and_drag())
+                .on_hover_text("Drag onto a track (Alt inserts) or the rack (a source of the clip). Click to pick it for F9 insert, F10 overwrite, F11 replace, F12 on top, Shift+F12 append; double-click puts it at the playhead");
+            rects.insert(id.clone(), json!([r.rect.left(), r.rect.top(), r.rect.right(), r.rect.bottom()]));
+            r.dnd_set_drag_payload(crate::drops::BinItem::Media(id.clone()));
             if r.clicked() {
                 actions.push(Action::BinSelect(Some(id.clone())));
             }
@@ -135,6 +173,10 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                         ui.close();
                     }
                 }
+                if (m.get("audio").is_some_and(|a| a.is_object()) || m["video"]["hasAudio"] == true) && ui.button("Detect BPM & key → set project tempo").clicked() {
+                    actions.push(Action::DetectTempoOf(id.clone()));
+                    ui.close();
+                }
                 if ui.button("Remove from the project").clicked() {
                     actions.push(Action::Run("media.remove".into(), json!({ "media": id })));
                     ui.close();
@@ -142,4 +184,5 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
             });
         }
     });
+    Value::Object(rects)
 }

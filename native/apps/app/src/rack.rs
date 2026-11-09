@@ -8,7 +8,23 @@ use eframe::egui::{self, RichText};
 use engine::params::{Kind, ParamDef};
 use serde_json::{Value, json};
 
+/// Output sizes: social, video and print (the long side sets how big effects draw), as the Electron app lists them.
+const SIZE_PRESETS: [(&str, i64, i64); 10] = [
+    ("1080 × 1080 · square", 1080, 1080),
+    ("1080 × 1350 · 4:5 portrait", 1080, 1350),
+    ("1080 × 1920 · 9:16 story", 1080, 1920),
+    ("1280 × 720 · 720p", 1280, 720),
+    ("1920 × 1080 · 1080p", 1920, 1080),
+    ("3840 × 2160 · 4K", 3840, 2160),
+    ("3600 × 3600 · 12in sleeve, 300 dpi", 3600, 3600),
+    ("2480 × 3508 · A4, 300 dpi", 2480, 3508),
+    ("3508 × 4961 · A3, 300 dpi", 3508, 4961),
+    ("3600 × 5400 · 24 × 36in poster, 150 dpi", 3600, 5400),
+];
+
 pub struct View {
+    /// Width and height set separately (the shape unlocked).
+    size_free: bool,
     /// The preset save / load row is open.
     preset_menu: bool,
     add_effect: String,
@@ -24,7 +40,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None }
+        View { size_free: false, preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None }
     }
 }
 
@@ -801,10 +817,61 @@ impl View {
                 actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "fps": fps }), "comp.fps".into()));
             }
             ui.end_row();
-            ui.label("Length (frames)");
-            if ui.add(egui::DragValue::new(&mut frames).range(1..=1_000_000)).changed() {
-                actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "frames": frames }), "comp.frames".into()));
-            }
+            ui.label("Length");
+            ui.horizontal(|ui| {
+                if ui.add(egui::DragValue::new(&mut frames).range(1..=1_000_000).suffix(" frames")).changed() {
+                    actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "frames": frames }), "comp.frames".into()));
+                }
+                // The same length in seconds (at the frame rate).
+                let mut secs = frames as f64 / fps.max(1.0);
+                if ui.add(egui::DragValue::new(&mut secs).range(0.01..=100_000.0).speed(0.05).max_decimals(2).suffix(" s")).changed() {
+                    actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "frames": (secs * fps).round().max(1.0) }), "comp.frames".into()));
+                }
+            });
+            ui.end_row();
+            // Output size: a preset, the first source's shape, or any width and height (the shape locked or not).
+            let first = c["aspect"] == "first image";
+            let (w, h) = commands::doc::comp_size(&s.project, c, c["longSide"].as_f64().unwrap_or(1024.0), 0);
+            let (w, h) = (w as i64, h as i64);
+            let current = if first { "match first source".to_string() } else { SIZE_PRESETS.iter().find(|p| p.1 == w && p.2 == h).map_or("custom".to_string(), |p| p.0.to_string()) };
+            ui.label("Size");
+            egui::ComboBox::from_id_salt("comp-size").selected_text(current).width(200.0).show_ui(ui, |ui| {
+                if ui.selectable_label(first, "match first source").clicked() {
+                    actions.push(Action::Run("comp.set".into(), json!({ "comp": cid, "aspect": "first image" })));
+                }
+                for (label, pw, ph) in SIZE_PRESETS {
+                    if ui.selectable_label(!first && pw == w && ph == h, label).clicked() {
+                        actions.push(Action::Run("comp.set".into(), json!({ "comp": cid, "longSide": pw.max(ph), "aspect": format!("{pw}:{ph}") })));
+                    }
+                }
+            });
+            ui.end_row();
+            ui.label("");
+            ui.horizontal(|ui| {
+                let (mut nw, mut nh) = (w, h);
+                let rw = ui.add(egui::DragValue::new(&mut nw).range(8..=8192).suffix(" w")).on_hover_text("Width in pixels");
+                ui.label("×");
+                let rh = ui.add(egui::DragValue::new(&mut nh).range(8..=8192).suffix(" h")).on_hover_text("Height in pixels");
+                let lock = !self.size_free;
+                if ui.selectable_label(lock, "lock").on_hover_text(if lock { "Shape locked: changing one side scales the other. Click to set them separately" } else { "Shape free: width and height are set separately. Click to lock the shape" }).clicked() {
+                    self.size_free = !self.size_free;
+                }
+                let long = c["longSide"].as_f64().unwrap_or(1024.0);
+                let typed = if rw.changed() { Some((nw, true)) } else if rh.changed() { Some((nh, false)) } else { None };
+                if let Some((v, is_w)) = typed {
+                    let args = if lock {
+                        let l = (v as f64 * long / if is_w { w } else { h } as f64).round().clamp(8.0, 8192.0);
+                        json!({ "comp": cid, "longSide": l })
+                    } else {
+                        let (a, b) = if is_w { (v, h) } else { (w, v) };
+                        json!({ "comp": cid, "longSide": a.max(b), "aspect": format!("{a}:{b}") })
+                    };
+                    actions.push(Action::Merged("comp.set".into(), args, "comp.size".into()));
+                }
+                if rw.drag_stopped() || rh.drag_stopped() || rw.lost_focus() || rh.lost_focus() {
+                    actions.push(Action::EndMerge);
+                }
+            });
             ui.end_row();
             ui.label("Long side (px)");
             if ui.add(egui::DragValue::new(&mut long).range(8..=8192)).changed() {

@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 22] = ["app.screenshot", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 23] = ["app.screenshot", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -127,6 +127,24 @@ impl Inbox {
                         Err("app.preset takes save or load (a path).".into())
                     };
                     let _ = r.reply.send(out);
+                }
+                "app.relink" => {
+                    // {media, path}: one missing item to a file; {folder}: every missing item found by name in it.
+                    let p = &r.params;
+                    let a = match (p["media"].as_str(), p["path"].as_str(), p["folder"].as_str()) {
+                        (Some(m), Some(f), _) => Some(Action::Relink(Some(m.to_string()), std::path::PathBuf::from(f))),
+                        (_, _, Some(dir)) => Some(Action::Relink(None, std::path::PathBuf::from(dir))),
+                        _ => None,
+                    };
+                    match a {
+                        Some(a) => {
+                            actions.push(a);
+                            let _ = r.reply.send(Ok(Value::Null));
+                        }
+                        None => {
+                            let _ = r.reply.send(Err("app.relink takes {media, path} or {folder}.".into()));
+                        }
+                    }
                 }
                 "app.project" => {
                     // The whole project as the document holds it (state is a summary).
@@ -256,6 +274,12 @@ impl Inbox {
                     let _ = r.reply.send(Ok(json!(recover)));
                 }
                 "app.input" => {
+                    // {drop: [paths]}: files dropped on the window where the pointer is (as the OS drops them).
+                    if let Some(paths) = r.params.get("drop").and_then(Value::as_array) {
+                        actions.push(Action::InjectDrop(paths.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect()));
+                        let _ = r.reply.send(Ok(Value::Null));
+                        continue;
+                    }
                     let res = r.params.get("events").and_then(Value::as_array).map(|evs| evs.iter().map(event).collect::<Result<Vec<_>, String>>()).unwrap_or(Ok(vec![]));
                     // With events, the answer waits for the frame that handled them (and has that frame's layout).
                     match res.map(|evs| evs.into_iter().flatten().collect::<Vec<egui::Event>>()) {

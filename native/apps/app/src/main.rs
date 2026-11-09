@@ -9,12 +9,14 @@
 mod autosave;
 mod bin;
 mod codecmosh;
+mod drops;
 mod edits;
 mod exports;
 mod gizmo;
 mod help;
 mod host;
 mod mixer;
+mod missing;
 mod monitor;
 mod nodes;
 mod panels;
@@ -25,6 +27,7 @@ mod recent;
 mod resample;
 mod tempo;
 mod theme;
+mod thumbs;
 mod timeline;
 mod variations;
 mod visible;
@@ -100,6 +103,8 @@ pub enum Action {
     PickAt(f64, f64),
     /// Input for the next frames (the control API's app.input): events with modifiers held.
     Input(Vec<egui::Event>, egui::Modifiers, host::Reply),
+    /// Files dropped on the window by the control API (app.input {drop}), in the next frame's input.
+    InjectDrop(Vec<PathBuf>),
     /// Answer the recovery offer: bring the newest snapshot back (true) or drop it (false).
     Recover(bool),
     /// Resample this frame into the target clip (a mode, or the rack's).
@@ -126,12 +131,23 @@ pub enum Action {
     CloseGap,
     /// Show the Fit handles on the monitor.
     Handles(bool),
+    /// A bin item dropped on a track.
+    DropItem(drops::BinItem, drops::Spot),
+    /// A bin item dropped on the rack: a source of the selected clip.
+    DropSource(drops::BinItem),
+    /// Paste a clipboard image into the bin and onto the timeline.
+    PasteImage,
+    /// Detect a bin item's tempo and key, and set the project's tempo from it.
+    DetectTempoOf(String),
+    /// Relink a missing media item to a file (Some(media)), or every missing item found in a folder (None).
+    Relink(Option<String>, PathBuf),
     /// Group picture tracks into a comp behind one clip (Ctrl+G with tracks selected).
     GroupTracks(Vec<String>),
     Status(String),
 }
 
 /// The document as the panels see it this frame.
+#[derive(Clone)]
 pub struct Snap {
     pub project: Value,
     pub comp: Value,
@@ -285,6 +301,14 @@ pub struct App {
     resample_mode: resample::Mode,
     /// The bin item clicked last (F9–F12 place it).
     bin_sel: Option<String>,
+    /// Thumbnails, filmstrips and waveforms.
+    thumbs: thumbs::Thumbs,
+    /// The Missing media window is open, and the project it was last checked for.
+    missing_open: bool,
+    missing_checked: Option<Option<PathBuf>>,
+    /// Files to drop on the window in the next frame (the control API), and the bin rows' rectangles last frame.
+    drop_next: Vec<PathBuf>,
+    bin_geometry: Value,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -482,6 +506,11 @@ impl App {
                     self.pick = p;
                     Ok(())
                 }
+                Action::InjectDrop(paths) => {
+                    self.drop_next = paths;
+                    wake(&self.ctx);
+                    Ok(())
+                }
                 Action::Input(evs, mods, reply) => {
                     self.inject.push_back((evs, mods, reply));
                     wake(&self.ctx);
@@ -564,6 +593,13 @@ impl App {
                     self.detect = Some(d);
                     self.status = "Detecting the tempo…".into();
                 }),
+                Action::DetectTempoOf(media) => match s.media(&media) {
+                    Some(m) => tempo::detect_media(m, 0.0, 0.0, &self.lib, &self.ctx).map(|d| {
+                        self.detect = Some(d);
+                        self.status = "Detecting the tempo and key…".into();
+                    }),
+                    None => Err("That media is gone.".into()),
+                },
                 Action::Status(m) => {
                     self.status = m;
                     Ok(())
@@ -616,6 +652,44 @@ impl App {
                     self.monitor.gizmo = h;
                     Ok(())
                 }
+                Action::Relink(media, path) => {
+                    drop(d);
+                    let items = missing::missing(s);
+                    match media {
+                        Some(id) => match s.media(&id) {
+                            Some(m) => missing::relink(&self.lib, m, &path).map(|a| self.apply(vec![a], s)),
+                            None => Err("That media is gone.".into()),
+                        },
+                        None => {
+                            let (acts, n) = missing::search(&self.lib, &items, &path);
+                            self.apply(acts, s);
+                            self.status = format!("Found {n} of {} missing file{}.", items.len(), if items.len() == 1 { "" } else { "s" });
+                            Ok(())
+                        }
+                    }
+                }
+                Action::PasteImage => {
+                    drop(d);
+                    self.paste_image(s)
+                }
+                Action::DropItem(item, spot) => {
+                    drop(d);
+                    self.drop_item(s, item, spot)
+                }
+                Action::DropSource(item) => match s.selected_clip() {
+                    Some((_, k)) => {
+                        let key = format!("tosource:{}", s.rev);
+                        let src = match &item {
+                            drops::BinItem::Media(m) => json!({ "media": m }),
+                            drops::BinItem::Comp(c) => json!({ "comp": c }),
+                        };
+                        let r = if k["kind"] == "media" { d.run_merged("clip.convert", &json!({ "clip": k["id"] }), &key).map(|_| ()) } else { Ok(()) };
+                        let r = r.and_then(|_| d.run_merged("source.add", &json!({ "clip": k["id"], "source": src }), &key).map(|_| ()));
+                        d.end_merge();
+                        r
+                    }
+                    None => Err("Select a clip to add a source to.".into()),
+                },
                 Action::GroupTracks(tracks) => {
                     if tracks.is_empty() {
                         Err("Select tracks (Shift/Ctrl-click their headers) to group them.".into())
@@ -1204,6 +1278,13 @@ impl App {
                 if ui.button("Export…  Ctrl+E").clicked() {
                     self.export_dialog = Some(exports::Dialog::new(s));
                 }
+                if ui.button("Relink missing media…").clicked() {
+                    self.missing_open = true;
+                    if missing::missing(s).is_empty() {
+                        self.status = "No media is missing.".into();
+                    }
+                    ui.close();
+                }
                 if ui.button("Save preset of the clip…").on_hover_text("The selected clip's base mix and chain, with the comp's seed and size, as a prototype-style preset file").clicked() {
                     actions.push(presets::save(s));
                     ui.close();
@@ -1305,8 +1386,25 @@ impl App {
     }
 }
 
+/// A file the control API drops on the window.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if !self.drop_next.is_empty() {
+            raw.dropped_files = self.drop_next.drain(..).map(|p| std::sync::Arc::new(Dropped(p)) as egui::DroppedFileHandle).collect();
+            ctx.request_repaint();
+        }
         if let Some((evs, mods, reply)) = self.inject.pop_front() {
             raw.events.push(egui::Event::ModifiersChanged(mods));
             raw.events.extend(evs);
@@ -1359,6 +1457,7 @@ impl eframe::App for App {
         // A tempo detection that finished sets the tempo (one undo step).
         if let Some(r) = self.detect.as_ref().and_then(|d| d.poll()) {
             self.detect = None;
+            self.thumbs.forget_tempos();
             match r {
                 Ok((args, msg)) => {
                     actions.push(Action::Run("tempo.set".into(), args));
@@ -1369,12 +1468,26 @@ impl eframe::App for App {
         }
         self.timeline.detecting = self.detect.is_some();
         // Files dropped on the window go to the bin.
+        // Files dropped on the window: on a picture track at the pointer (Alt inserts), else into the bin.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if !dropped.is_empty() {
-            actions.push(Action::Import(dropped));
+            match self.timeline.drop_spot.clone() {
+                Some(spot) => self.drop_files(&s, dropped, spot),
+                None => actions.push(Action::Import(dropped)),
+            }
         }
 
         egui::Panel::top("menus").show(ui, |ui| self.menus(ui, &s, &mut actions));
+        // A project that opens with files missing lists them (once per project).
+        if self.missing_checked.as_ref() != Some(&s.path) {
+            self.missing_checked = Some(s.path.clone());
+            let n = missing::missing(&s).len();
+            if n > 0 {
+                self.missing_open = true;
+                self.status = format!("{n} media file{} missing: relink them in the Missing media window.", if n == 1 { " is" } else { "s are" });
+            }
+        }
+        missing::show(&ctx, &s, &self.lib, &mut self.missing_open, &mut actions);
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&self.status).color(T.dim));
@@ -1388,10 +1501,16 @@ impl eframe::App for App {
                 });
             });
         });
-        egui::Panel::bottom("timeline").resizable(true).default_size(260.0).min_size(120.0).show(ui, |ui| self.timeline.show(ui, &s, &mut actions));
-        egui::Panel::left("rack").resizable(true).default_size(320.0).min_size(220.0).show(ui, |ui| self.rack.show(ui, &s, &mut actions));
+        egui::Panel::bottom("timeline").resizable(true).default_size(260.0).min_size(120.0).show(ui, |ui| self.timeline.show(ui, &s, &mut self.thumbs, &mut actions));
+        let rack = egui::Panel::left("rack").resizable(true).default_size(320.0).min_size(220.0).show(ui, |ui| self.rack.show(ui, &s, &mut actions));
+        // A bin item dropped on the rack: a source of the selected clip.
+        if egui::DragAndDrop::has_payload_of_type::<drops::BinItem>(&ctx) && ctx.input(|i| i.pointer.any_released() && i.pointer.hover_pos().is_some_and(|p| rack.response.rect.contains(p))) {
+            if let Some(item) = egui::DragAndDrop::take_payload::<drops::BinItem>(&ctx) {
+                actions.push(Action::DropSource((*item).clone()));
+            }
+        }
         egui::Panel::right("bin").resizable(true).default_size(240.0).min_size(160.0).show(ui, |ui| {
-            bin::show(ui, &s, &mut actions);
+            self.bin_geometry = bin::show(ui, &s, &mut self.thumbs, &mut actions);
             ui.separator();
             self.exports.show(ui);
         });
@@ -1522,7 +1641,7 @@ impl eframe::App for App {
         self.apply(actions, &s);
         // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
         for reply in self.injected.drain(..) {
-            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view() })));
+            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "bin": self.bin_geometry })));
         }
         if !self.inject.is_empty() {
             wake(&ctx);
@@ -1609,6 +1728,11 @@ fn main() -> eframe::Result {
             Ok(Box::new(App {
                 ctl: ctl.clone(),
                 lib: lib.clone(),
+                thumbs: thumbs::Thumbs::new(lib.clone(), cc.egui_ctx.clone()),
+                missing_open: false,
+                missing_checked: None,
+                drop_next: vec![],
+                bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,
                 monitor: monitor::Monitor::new(ctl.clone(), &cc.egui_ctx),

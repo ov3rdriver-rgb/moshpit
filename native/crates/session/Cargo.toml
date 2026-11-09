@@ -21,3 +21,5 @@ rayon.workspace = true
 media.workspace = true
 model.workspace = true
 serde_json.workspace = true
+# WebP, BMP, TIFF and GIF stills and progressive JPEGs (MIT OR Apache-2.0; already built for EffectCraft).
+image = { version = "0.25", default-features = false, features = ["webp", "bmp", "tiff", "gif", "jpeg", "png"] }

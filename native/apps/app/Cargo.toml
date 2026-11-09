@@ -28,6 +28,8 @@ platform = { workspace = true }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 rfd = "0.15"
+# Pasting images from the clipboard (MIT OR Apache-2.0).
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 # Windows installer (cargo packager, from native/scripts/package.ps1). Working names: no product name yet.
 [package.metadata.packager]

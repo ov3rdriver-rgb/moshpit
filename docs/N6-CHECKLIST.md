@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 176 YES, 19 PARTIAL, 29 NO** (plus 2 n/a). Closed since the audit (2026-11-09): visibleWhen, setting help, drag reorder, per-effect ms, the transition panel, presets, split and join stacks, the Fit handles, enum automation, bin items as sources, F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 189 YES, 13 PARTIAL, 22 NO** (plus 2 n/a). Closed since the audit (2026-11-09): bin thumbnails, filmstrips and waveforms, drag from the bin and drop files on tracks, clipboard images, WebP / BMP / TIFF, use counts and BPM, relink and the missing-media report, comp size presets and length in seconds, visibleWhen, setting help, drag reorder, per-effect ms, the transition panel, presets, split and join stacks, the Fit handles, enum automation, bin items as sources, F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -23,8 +23,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Project | Resamples, freezes, codec moshes and pasted images copied into `<name>.media/` on save (portable projects) | E:controller.ts:560-583, main/index.ts:239 | YES | control::embed_media on every save (window and API): media the app made (freezes, resamples) are copied beside the project and pointed at (2026-11-09). Native has no pasted images or codec moshes to embed yet |
 | Project | Recent projects (OS recent documents / jump list) | E:main/index.ts:46, 250 | PARTIAL | File > Open recent (2026-11-09); no OS jump list |
 | Project | Autosave every 30 s + recovery offer at next launch | E:controller.ts:676-714, main/index.ts:220-237 | YES | N:autosave.rs (2026-11-09); e2e recover-native.mjs |
-| Project | Relink missing media (dialog per item) | E:controller.ts:506, components/MediaBin.tsx:86 | NO | Only cameras relink by name (N:perform.rs `relink`) |
-| Project | Missing-media report on open | E:controller.ts:670 | PARTIAL | Timeline reports undecodable/missing media as render notes; no list on open |
+| Project | Relink missing media (dialog per item) | E:controller.ts:506, components/MediaBin.tsx:86 | YES | N:missing.rs: Missing media window (Find… per item, Search a folder…), File > Relink missing media…; app.relink (2026-11-09) |
+| Project | Missing-media report on open | E:controller.ts:670 | YES | The Missing media window opens when a project with missing files loads (2026-11-09) |
 | Project | Window title shows project name + dirty mark | E:main/index.ts:266 | YES | The OS title is the project name, with a dirty mark (2026-11-09) |
 | Project | Double-click .mosh in Explorer (file association) | apps/desktop/electron-builder.yml:13 | NO | No association in N:../Cargo.toml packager config |
 | Project | Single instance: second launch opens the file in the running app | E:main/index.ts:287-296 | NO | |
@@ -37,18 +37,18 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 |---|---|---|---|---|
 | Bin | Import dialog (images, video, audio) | E:main/index.ts:197 | YES | N:bin.rs:34, main.rs:684 (adds .ecproj) |
 | Bin | Drop files anywhere on the window | E:App.tsx:440 | YES | N:main.rs:783-786 |
-| Bin | Drop files onto a specific track at the pointer (Alt = insert) | E:components/Timeline.tsx:339-349 | NO | Drops always go to the bin |
-| Bin | Paste images from the clipboard | E:App.tsx:433 | NO | |
-| Bin | Image formats webp, bmp; video m4v, avi, gif; audio aif/aiff/opus | E:main/index.ts:23, main/video.ts:12, main/audio.ts:10 | PARTIAL | Native images are png/jpg/jpeg only (K:session/src/files.rs:114); others depend on FilmCraft or the optional ffmpeg proxy |
-| Bin | Thumbnails / filmstrips of bin items | E:components/MediaBin.tsx:72 | NO | Text rows only (N:bin.rs:49-58) |
+| Bin | Drop files onto a specific track at the pointer (Alt = insert) | E:components/Timeline.tsx:339-349 | YES | N:drops.rs: on the picture track at the pointer (Alt inserts), else into the bin; app.input {drop} (2026-11-09) |
+| Bin | Paste images from the clipboard | E:App.tsx:433 | YES | Ctrl+V with no clips copied: the clipboard image (arboard) into the bin and onto the timeline (2026-11-09); not in an e2e (it would overwrite the clipboard) |
+| Bin | Image formats webp, bmp; video m4v, avi, gif; audio aif/aiff/opus | E:main/index.ts:23, main/video.ts:12, main/audio.ts:10 | PARTIAL | WebP, BMP, TIFF and progressive JPEG through the image crate (K:session/src/files.rs) (2026-11-09); a GIF imports as its first frame (Electron plays it); m4v/avi/aif/opus depend on FilmCraft or the ffmpeg proxy |
+| Bin | Thumbnails / filmstrips of bin items | E:components/MediaBin.tsx:72 | YES | N:thumbs.rs: thumbnails (videos half a second in) and waveforms for sounds, made on a thread (2026-11-09) |
 | Bin | Double-click / button places at playhead on selected track | E:MediaBin.tsx:70 | YES | N:bin.rs:51, 61; main.rs:438 |
-| Bin | Drag bin item onto a track / onto the Clip tab | E:MediaBin.tsx:69 | NO | |
+| Bin | Drag bin item onto a track / onto the Clip tab | E:MediaBin.tsx:69 | YES | Drag onto a track at the pointer (Alt inserts) or onto the rack (a source of the clip) (2026-11-09) |
 | Bin | "→ clip": add bin item as a source of the selected clip | E:MediaBin.tsx:88-98 | YES | Bin "src" button and right-click "Add as a source of the selected clip" (a media clip becomes a mosh clip, one undo step) (2026-11-09) |
 | Bin | Video brings its sound, linked, on an audio track | E:controller.ts:421 | YES | N:main.rs:457-462 |
 | Bin | Generators: + Solid, + Gradient, + Text | E:MediaBin.tsx:47-54, controller.ts:315 | YES | Bin buttons; settings under the source on the clip rack (N:rack.rs generator_settings); `app.generator` (2026-11-09) |
 | Bin | Text generator font picker from installed fonts | E:fonts.ts, components/Params.tsx:22 | YES | Installed fonts list plus a free field (engine::fonts::families) (2026-11-09) |
-| Bin | Comps listed in the bin, draggable as sources | E:MediaBin.tsx:103-120 | PARTIAL | Listed; + / double-click nests at the playhead, right-click opens (2026-11-09); no drag from the bin |
-| Bin | Usage count / origin / BPM+key per item | E:MediaBin.tsx:77-84 | PARTIAL | Kind/size/duration/fps shown (N:bin.rs:21-27); no usage, no BPM/key |
+| Bin | Comps listed in the bin, draggable as sources | E:MediaBin.tsx:103-120 | YES | Comps drag onto tracks or the rack like media (2026-11-09) |
+| Bin | Usage count / origin / BPM+key per item | E:MediaBin.tsx:77-84 | YES | Origin, "used n×" and the analysed BPM and key under each item (2026-11-09) |
 | Bin | Remove item from project | (command only) | YES | N:bin.rs:69 (native extra) |
 | Bin | Image sequences as a source (SPEC §2) | SPEC.md:17 | NO | Not in either app's import UI; noted for completeness |
 | Bin | ffmpeg fallback for undecodable files | E: bundled ffmpeg | YES | `MOSHPIT_FFMPEG`/PATH proxy (CLAUDE.md); no Settings path (NATIVE-PLAN §5.9 says Settings) |
@@ -95,9 +95,9 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 |---|---|---|---|---|
 | Comp | Comp switcher, New comp, Duplicate comp | E:components/Timeline.tsx:672-676 | YES | Transport bar switcher with New comp and Duplicate; `app.comp` (2026-11-09) |
 | Comp | Groups: Ctrl+G tracks into a group, fold, open group, ungroup, ↑ back | E:App.tsx:355, ClipMenu.tsx:52-58, Timeline.tsx:968-974 | PARTIAL | Ctrl+G groups selected tracks, right-click Ungroup, Open comp opens it (2026-11-09); no fold or back button |
-| Comp | Output size presets (social, video, print) + "match first source" + W×H with shape lock | E:App.tsx:46-57, 241-301 | PARTIAL | Long side number + free-text aspect (N:rack.rs:491-501) |
+| Comp | Output size presets (social, video, print) + "match first source" + W×H with shape lock | E:App.tsx:46-57, 241-301 | YES | Comp tab Size: match first source, the ten presets, W × H with a shape lock (2026-11-09) |
 | Comp | Frame rate (preset list) | E:Timeline.tsx:680 | YES | Free number (N:rack.rs:481) |
-| Comp | Length in frames and in seconds | E:Timeline.tsx:685-695 | PARTIAL | Frames only (N:rack.rs:486) |
+| Comp | Length in frames and in seconds | E:Timeline.tsx:685-695 | YES | Frames and seconds side by side (2026-11-09) |
 | Comp | Background transparent / white / black | E:App.tsx:174 | YES | N:rack.rs:502-510 |
 | Comp | Project seed field + Reseed button + R key | E:App.tsx:125-147, 386-389 | YES | N:rack.rs:512-521, main.rs:612-620 |
 | Comp | Recipe dropdown (top bar) | E:App.tsx:150 | YES | Per clip on the rack (N:rack.rs:556) |
@@ -162,7 +162,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | YES | Ctrl+wheel, Fit, Shift+Z and a zoom slider (2026-11-09) |
 | Timeline | Follow playhead while playing (toggle) | E:Timeline.tsx:525 | YES | Toolbar Follow toggle (2026-11-09) |
 | Timeline | Overview strip (minimap) | E:Timeline.tsx:872-904 | NO | |
-| Timeline | Filmstrips on video clips, waveforms on audio clips (toggles) | E:Timeline.tsx:933-934, AudioTracks.tsx:144 | NO | Plain coloured blocks |
+| Timeline | Filmstrips on video clips, waveforms on audio clips (toggles) | E:Timeline.tsx:933-934, AudioTracks.tsx:144 | YES | Strips and Waves toggles in the timeline toolbar (2026-11-09) |
 | Timeline | Clip colours (16 swatches) | E:ClipMenu.tsx:73-99 | YES | Right-click > Colour on the selection; band and outline drawn (theme::LABELS) (2026-11-09) |
 | Timeline | Take strip chips on the selected clip, n/m badge | CHANGELOG "Take strip on the clip" | YES | Chips along the selected clip (click uses, right-click forgets), n/m badge elsewhere (2026-11-09) |
 | Timeline | Linked clip marker, transition marker on clips | E:Timeline.tsx:92 | YES | Text prefixes "[link]", "> type" (N:timeline.rs:477-483) |
@@ -182,14 +182,14 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Audio | Audio clip slip (Alt-drag) | E:AudioTracks.tsx:108, 134 | NO | |
 | Audio | Audio clip gain line, fade-in/out handles | E:AudioTracks.tsx:128-171 | PARTIAL | Gain and fades as sliders in the rack (2026-11-09); no line or handles on the clip |
 | Audio | Audio clip speed / reverse (tape style), follows linked picture | E:Rack.tsx:321-341 | YES | Rack (2026-11-09) |
-| Audio | Waveforms | E:AudioTracks.tsx:144 | NO | |
+| Audio | Waveforms | E:AudioTracks.tsx:144 | YES | Waveforms on sound clips (Waves toggle) and on bin items (N:thumbs.rs) (2026-11-09) |
 | Audio | Playback mixed in sync, audio clock leads, stall fallback | E:player.ts | YES | N:main.rs:552-562, K:session player |
 | Audio | Crossfades under picture transitions | CHANGELOG "Sound crosses transitions" | YES | K:media mix ports the Electron mixdown (NATIVE-PLAN N2); not separately verified |
 | Audio | Offline analysis (level, 8 bands, flux, onsets, tempo, key), cached | packages/media | YES | K:audio; `cli analyze` (C:main.rs:32) |
 | Audio | Tempo: BPM, offset, beats per bar fields | E:Timeline.tsx:623-657 | YES | N:tempo.rs in the timeline toolbar (2026-11-09) |
 | Audio | Tap tempo | E:Timeline.tsx:634-644 | YES | N:tempo.rs Tap (2026-11-09) |
 | Audio | Detect BPM (+offset) from an audio clip | E:AudioTracks.tsx:269, Timeline.tsx:645 | YES | Detect in the timeline toolbar (2026-11-09) |
-| Audio | Right-click audio: BPM & key with confidence, set project tempo | E:components/AudioMenu.tsx:41-60 | PARTIAL | Detect in the toolbar sets BPM and offset from the selected (or first) audio clip and shows the key (2026-11-09); no right-click menu with confidences |
+| Audio | Right-click audio: BPM & key with confidence, set project tempo | E:components/AudioMenu.tsx:41-60 | YES | Bin right-click "Detect BPM & key → set project tempo"; the toolbar's Detect for clips; BPM and key shown on bin items (2026-11-09) |
 
 ## 8. Automation and modulation
 

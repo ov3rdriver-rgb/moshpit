@@ -13,6 +13,15 @@ pub fn dir() -> PathBuf {
     base.join("moshpit-native").join("analysis")
 }
 
+/// The analysis kept for a hash, if one was made (nothing is analysed).
+pub fn cached(hash: &str) -> Option<Analysis> {
+    let key: String = hash.chars().take(24).collect();
+    if key.is_empty() {
+        return None;
+    }
+    serde_json::from_str(&std::fs::read_to_string(dir().join(format!("{key}.json"))).ok()?).ok()
+}
+
 /// The analysis of a file (made now and kept if there is none for its hash).
 pub fn analysis_for(lib: &Library, path: &str, hash: &str) -> Result<Analysis, String> {
     let key: String = hash.chars().take(24).collect();

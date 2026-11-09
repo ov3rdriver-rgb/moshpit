@@ -730,6 +730,35 @@ impl View {
             return;
         }
 
+        // The overview strip: every clip of the comp in miniature, and the window the lanes show; click or drag it
+        // to move the view there.
+        {
+            let width = ui.available_width();
+            let (ov, ovr) = ui.allocate_exact_size(vec2(width, 12.0), Sense::click_and_drag());
+            let p = ui.painter_at(ov);
+            p.rect_filled(ov, 2.0, T.bg);
+            let strip = Rect::from_min_max(pos2(ov.left() + HEADER, ov.top()), ov.max);
+            let k = strip.width() / frames.max(1.0) as f32;
+            let lists_all = [("tracks", T.clip), ("audio", T.sound), ("automation", T.accent.gamma_multiply(0.5))];
+            let rows: Vec<(&Value, Color32)> = lists_all.iter().flat_map(|(key, c)| s.comp[*key].as_array().into_iter().flatten().map(move |t| (t, *c))).collect();
+            let rh = (strip.height() / rows.len().max(1) as f32).max(1.0);
+            for (i, (t, c)) in rows.iter().enumerate() {
+                for k2 in t["clips"].as_array().into_iter().flatten() {
+                    let a = k2["start"].as_f64().unwrap_or(0.0) as f32;
+                    let b = a + k2["length"].as_f64().unwrap_or(0.0) as f32;
+                    p.rect_filled(Rect::from_min_max(pos2(strip.left() + a * k, strip.top() + i as f32 * rh), pos2(strip.left() + b * k, strip.top() + (i + 1) as f32 * rh)), 0.0, *c);
+                }
+            }
+            let view_w = if self.ppf > 0.0 && self.width > 0.0 { (self.width / self.ppf) as f64 } else { frames };
+            let win = Rect::from_min_max(pos2(strip.left() + self.scroll as f32 * k, ov.top()), pos2(strip.left() + (self.scroll + view_w).min(frames) as f32 * k, ov.bottom()));
+            p.rect_stroke(win, 1.0, Stroke::new(1.0, T.text.gamma_multiply(0.7)), StrokeKind::Inside);
+            p.line_segment([pos2(strip.left() + s.frame as f32 * k, ov.top()), pos2(strip.left() + s.frame as f32 * k, ov.bottom())], Stroke::new(1.0, T.playhead));
+            if let (true, Some(pt)) = (ovr.clicked() || ovr.dragged(), ovr.interact_pointer_pos()) {
+                let centre = ((pt.x - strip.left()) / k) as f64;
+                self.scroll = (centre - view_w / 2.0).clamp(0.0, (frames - view_w * 0.5).max(0.0));
+            }
+            ovr.on_hover_text("The whole comp: click or drag to move the view");
+        }
         let avail = ui.available_rect_before_wrap();
         let (resp, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
         let area = resp.rect;
@@ -973,8 +1002,8 @@ impl View {
             // Mute, solo, lock toggles.
             let tid = t["id"].clone();
             let toggles: &[(&str, &str)] = match lane {
-                Lane::Picture => &[("M", "mute"), ("S", "solo"), ("L", "locked")],
-                Lane::Sound => &[("M", "mute"), ("S", "solo")],
+                Lane::Picture => &[("A", "autoSelect"), ("M", "mute"), ("S", "solo"), ("L", "locked")],
+                Lane::Sound => &[("A", "autoSelect"), ("M", "mute"), ("S", "solo")],
                 Lane::Auto => &[("M", "mute")],
             };
             for (j, (txt, key)) in toggles.iter().enumerate() {
@@ -983,7 +1012,13 @@ impl View {
                 if !body.contains_rect(br) {
                     continue;
                 }
-                let b = ui.interact(br, egui::Id::unique(("tog", row, j)), Sense::click());
+                let tip = match *key {
+                    "autoSelect" => "Auto-select: ripple edits, inserts and the cut at the playhead act on this track too",
+                    "mute" => "Mute",
+                    "solo" => "Solo",
+                    _ => "Lock: no edits on this track",
+                };
+                let b = ui.interact(br, egui::Id::unique(("tog", row, j)), Sense::click()).on_hover_text(tip);
                 painter.rect_filled(br, 2.0, if on { T.accent } else { T.bg });
                 painter.text(br.center(), egui::Align2::CENTER_CENTER, *txt, egui::FontId::proportional(10.0), if on { Color32::BLACK } else { T.dim });
                 if b.clicked() {
@@ -1007,7 +1042,7 @@ impl View {
                         actions.push(Action::Freeze(tid.clone()));
                     }
                     if b.secondary_clicked() {
-                        actions.push(Action::Flatten(tid));
+                        actions.push(Action::AskFlatten(tid));
                     }
                 }
             }
@@ -1067,6 +1102,50 @@ impl View {
                             let speed = k["speed"].as_f64().unwrap_or(1.0);
                             let (a, b) = (inn + (f_of(cr.left()) - start) / fps * speed, inn + (f_of(cr.right()) - start) / fps * speed);
                             crate::thumbs::draw_wave(&painter, cr.shrink2(vec2(0.0, 2.0)), &w, a, b, Color32::from_white_alpha(120));
+                        }
+                    }
+                    // A sound clip's gain line (dragged up and down) and fade handles (dragged along the top).
+                    if *lane == Lane::Sound && cr.width() > 30.0 && cr.height() > 14.0 {
+                        let gain = k["gain"].as_f64().unwrap_or(1.0);
+                        let (fi, fo) = (k["fadeIn"].as_f64().unwrap_or(0.0), k["fadeOut"].as_f64().unwrap_or(0.0));
+                        let gy = |g: f64| cr.bottom() - 2.0 - (g / 2.0).clamp(0.0, 1.0) as f32 * (cr.height() - 4.0);
+                        let (xi, xo) = (x_of(start + fi), x_of(start + length - fo));
+                        let line = Stroke::new(1.5, Color32::from_rgb(255, 214, 102));
+                        painter.line_segment([pos2(cr.left(), cr.bottom()), pos2(xi, gy(gain))], line);
+                        painter.line_segment([pos2(xi, gy(gain)), pos2(xo, gy(gain))], line);
+                        painter.line_segment([pos2(xo, gy(gain)), pos2(cr.right(), cr.bottom())], line);
+                        let key = format!("sound:{id}");
+                        // The gain line: a band along it.
+                        let band = Rect::from_min_max(pos2(xi + 6.0, gy(gain) - 4.0), pos2(xo - 6.0, gy(gain) + 4.0));
+                        if band.width() > 4.0 {
+                            let g = ui.interact(band, ui.scope_id().with(("gain", &id)), Sense::drag()).on_hover_text(format!("Gain ×{gain:.2} ({:.1} dB): drag up or down", 20.0 * gain.max(1e-4).log10()));
+                            if g.hovered() || g.dragged() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                            }
+                            if let (true, Some(p)) = (g.dragged(), g.interact_pointer_pos()) {
+                                let v = (((cr.bottom() - 2.0 - p.y) / (cr.height() - 4.0)).clamp(0.0, 1.0) * 2.0) as f64;
+                                actions.push(Action::Merged("audio.setClip".into(), json!({ "clip": id, "gain": (v * 100.0).round() / 100.0 }), key.clone()));
+                            }
+                            if g.drag_stopped() {
+                                actions.push(Action::EndMerge);
+                            }
+                        }
+                        // Fade handles at the top corners of the fades.
+                        for (which, x) in [("fadeIn", xi), ("fadeOut", xo)] {
+                            let hr = Rect::from_center_size(pos2(x, cr.top() + 5.0), vec2(9.0, 9.0));
+                            painter.rect_filled(hr, 1.0, Color32::from_rgb(255, 214, 102));
+                            let h = ui.interact(hr, ui.scope_id().with((which, &id)), Sense::drag()).on_hover_text(if which == "fadeIn" { "Fade in: drag" } else { "Fade out: drag" });
+                            if h.hovered() || h.dragged() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                            }
+                            if let (true, Some(p)) = (h.dragged(), h.interact_pointer_pos()) {
+                                let f = f_of(p.x).round();
+                                let frames = if which == "fadeIn" { f - start } else { start + length - f };
+                                actions.push(Action::Merged("audio.setClip".into(), json!({ "clip": id, which: frames.clamp(0.0, length) }), key.clone()));
+                            }
+                            if h.drag_stopped() {
+                                actions.push(Action::EndMerge);
+                            }
                         }
                     }
                     // A label colour: a band along the top and the outline.
@@ -1310,6 +1389,10 @@ impl View {
                     let grab = if on_lane { edge_at(p).or_else(|| hit_at(p).map(|h| (h, DragKind::Move))) } else { None };
                     let mods = ui.input(|i| i.modifiers);
                     let grab = grab.map(|(h, kind)| {
+                        // Alt-drag on a sound clip slips its sound under it.
+                        if h.lane == Lane::Sound && kind == DragKind::Move && mods.alt {
+                            return (h, DragKind::Slip);
+                        }
                         if h.lane != Lane::Picture {
                             return (h, kind);
                         }
@@ -1389,6 +1472,13 @@ impl View {
                         if let Some(k) = clips(&lists_for[d.track]).into_iter().find(|k| k["id"] == d.clip.as_str()) {
                             actions.push(Action::Run("clip.paste".into(), json!({ "track": lists_for[d.to_track]["id"], "start": st, "clip": k })));
                         }
+                    }
+                    DragKind::Slip if df != 0.0 && d.lane == Lane::Sound => {
+                        // The sound's in-point moves against the drag (seconds), never before its start.
+                        let k = clips(&lists_for[d.track]).into_iter().find(|k| k["id"] == d.clip.as_str()).unwrap_or_default();
+                        let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+                        let inn = (k["in"].as_f64().unwrap_or(0.0) - df / fps * k["speed"].as_f64().unwrap_or(1.0)).max(0.0);
+                        actions.push(Action::Run("audio.setClip".into(), json!({ "clip": d.clip, "in": (inn * 1000.0).round() / 1000.0 })));
                     }
                     DragKind::Slip if df != 0.0 => actions.push(Action::Run("clip.slip".into(), json!({ "clip": d.clip, "delta": -df }))),
                     DragKind::Slide => {
@@ -1577,7 +1667,7 @@ impl View {
                 let nested = find_clip(s, id).and_then(|(_, _, k)| k["sources"].as_array()?.iter().find_map(|x| x["comp"].as_str().map(str::to_string)));
                 if let Some(c) = nested {
                     if ui.button("Open comp").clicked() {
-                        actions.push(Action::OpenComp(c));
+                        actions.push(Action::OpenNested(c));
                         ui.close();
                     }
                 }

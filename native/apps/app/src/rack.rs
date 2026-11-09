@@ -548,7 +548,9 @@ pub fn by_user(r: &egui::Response) -> bool {
 
 /// A slider's change as one undo step for the whole drag.
 fn merged(actions: &mut Vec<Action>, r: &egui::Response, changed: bool, name: &str, args: Value, key: String) {
-    if changed {
+    // Only what the user did: a slider re-snapping a value set elsewhere (a drag on the timeline, an undo) to its
+    // step also reports a change, which would cut the other edit's undo step.
+    if changed && by_user(r) {
         actions.push(Action::Merged(name.into(), args, key));
     }
     if r.drag_stopped() || r.lost_focus() {
@@ -1231,7 +1233,7 @@ impl View {
                 actions.push(Action::Freeze(tid.clone()));
             }
             if frozen && ui.button("Flatten").on_hover_text("The rendered video becomes the track's one clip; its clips, transitions and insert go (Ctrl+Z brings them back)").clicked() {
-                actions.push(Action::Flatten(tid.clone()));
+                actions.push(Action::AskFlatten(tid.clone()));
             }
         });
         let chain = t["chain"].as_array().cloned().unwrap_or_default();

@@ -83,12 +83,18 @@ pub enum Action {
     Freeze(String),
     /// Flatten a frozen track: its video becomes its one clip.
     Flatten(String),
+    /// Ask before flattening (the UI's right-click).
+    AskFlatten(String),
     /// Detect the tempo from the selected (or first) audio clip.
     DetectTempo,
     /// Set (or clear) the loop region.
     Loop(Option<(f64, f64)>),
     /// Edit another comp (the playhead goes to its start, the selection and the loop clear).
     OpenComp(String),
+    /// Open a nested comp or group from its clip, remembering where to come back to.
+    OpenNested(String),
+    /// Back to the comp a nested one was opened from.
+    CompBack,
     /// Codec mosh a clip: drop its keyframes (false), or splice the next clip into it (true).
     CodecMosh(String, bool),
     /// Nest a comp on the timeline at the playhead (on the selected track, or the top one).
@@ -309,6 +315,12 @@ pub struct App {
     /// Files to drop on the window in the next frame (the control API), and the bin rows' rectangles last frame.
     drop_next: Vec<PathBuf>,
     bin_geometry: Value,
+    /// A frozen track waiting for Flatten to be confirmed.
+    flatten_ask: Option<String>,
+    /// The comps nested ones were opened from (and their frames), for Back.
+    comp_stack: Vec<(String, f64)>,
+    /// The monitor and the node editor side by side.
+    stage_split: bool,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -405,6 +417,14 @@ impl App {
                 }
                 Action::TogglePlay => {
                     let on = !d.playing();
+                    // A still comp is one frame: give it 4 seconds (as the Electron app does) so animators and
+                    // feedback can play.
+                    if on && d.comp()["frames"].as_f64().unwrap_or(1.0) <= 1.0 {
+                        let (cid, fps) = (d.comp()["id"].clone(), d.comp()["fps"].as_f64().unwrap_or(30.0));
+                        if d.run("comp.set", &json!({ "comp": cid, "frames": (4.0 * fps).round() })).is_ok() {
+                            self.status = "This was a single frame: made it 4 seconds long to play it (undo to go back).".into();
+                        }
+                    }
                     d.set_playing(on);
                     Ok(())
                 }
@@ -485,6 +505,10 @@ impl App {
                     drop(d);
                     self.freeze(&track, s)
                 }
+                Action::AskFlatten(track) => {
+                    self.flatten_ask = Some(track);
+                    Ok(())
+                }
                 Action::Flatten(track) => {
                     let name = s.comp["tracks"].as_array().and_then(|ts| ts.iter().find(|t| t["id"] == track.as_str())).and_then(|t| t["name"].as_str()).unwrap_or("").to_string();
                     d.run("track.flatten", &json!({ "track": track })).map(|clip| {
@@ -531,6 +555,21 @@ impl App {
                     self.status = format!("Editing {name}.");
                     Ok(())
                 }
+                Action::OpenNested(id) => {
+                    self.comp_stack.push((d.comp().get("id").and_then(Value::as_str).unwrap_or("").to_string(), d.frame()));
+                    drop(d);
+                    self.apply(vec![Action::OpenComp(id)], s);
+                    Ok(())
+                }
+                Action::CompBack => match self.comp_stack.pop() {
+                    Some((comp, frame)) => {
+                        drop(d);
+                        self.apply(vec![Action::OpenComp(comp)], s);
+                        self.ctl.doc().set_playhead(frame, false);
+                        Ok(())
+                    }
+                    None => Ok(()),
+                },
                 Action::CodecMosh(clip, splice) => {
                     drop(d);
                     if self.moshing.iter().any(|j| j.clip == clip) {
@@ -756,7 +795,7 @@ impl App {
             from,
             to,
             size: s.comp["longSide"].as_f64(),
-            audio: false,
+            audio: session::export::Soundtrack::None,
             encoder: media::export::Encoder::Auto,
             effort: media::export::Effort::Fast,
             only_track: Some(track.to_string()),
@@ -1382,6 +1421,12 @@ impl App {
         let name = s.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
         ui.label(egui::RichText::new(format!("{name}{}", if s.dirty { " •" } else { "" })).color(T.dim));
         ui.separator();
+        if let Some((back, _)) = self.comp_stack.last() {
+            let name = s.project["comps"].as_array().and_then(|cs| cs.iter().find(|c| c["id"] == back.as_str())).and_then(|c| c["name"].as_str()).unwrap_or("the comp").to_string();
+            if ui.button(format!("< Back to {name}")).on_hover_text("Back to the comp this one was opened from").clicked() {
+                actions.push(Action::CompBack);
+            }
+        }
         comp_switcher(ui, s, actions);
     }
 }
@@ -1488,6 +1533,22 @@ impl eframe::App for App {
             }
         }
         missing::show(&ctx, &s, &self.lib, &mut self.missing_open, &mut actions);
+        // Flatten asks first: the track's clips, transitions and insert go for the frozen video.
+        if let Some(tid) = self.flatten_ask.clone() {
+            let name = s.comp["tracks"].as_array().and_then(|ts| ts.iter().find(|t| t["id"] == tid.as_str())).and_then(|t| t["name"].as_str()).unwrap_or("this track").to_string();
+            egui::Window::new("Flatten?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
+                ui.label(format!("Flatten {name}: its frozen video becomes its one clip, and its clips, transitions and insert go (they're baked in). Undo brings them back."));
+                ui.horizontal(|ui| {
+                    if ui.button("Flatten").clicked() {
+                        actions.push(Action::Flatten(tid.clone()));
+                        self.flatten_ask = None;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.flatten_ask = None;
+                    }
+                });
+            });
+        }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&self.status).color(T.dim));
@@ -1519,10 +1580,37 @@ impl eframe::App for App {
                 if ui.selectable_label(!self.stage_nodes, "Monitor").clicked() {
                     self.stage_nodes = false;
                 }
-                if ui.selectable_label(self.stage_nodes, "Nodes").on_hover_text("The selected clip's node graph (or the final chain's, on the rack's Comp tab)").clicked() {
+                if ui.selectable_label(self.stage_nodes && !self.stage_split, "Nodes").on_hover_text("The selected clip's node graph (or the final chain's, on the rack's Comp tab)").clicked() {
                     self.stage_nodes = true;
+                    self.stage_split = false;
+                }
+                if ui.selectable_label(self.stage_nodes && self.stage_split, "Both").on_hover_text("The monitor and the node editor side by side").clicked() {
+                    self.stage_nodes = true;
+                    self.stage_split = true;
                 }
             });
+            if self.stage_nodes && self.stage_split {
+                let owner = if self.rack.on_comp(&s) {
+                    Some((format!("final:{}", s.comp["id"].as_str().unwrap_or("")), s.comp.get("finalGraph").filter(|g| !g.is_null()).cloned()))
+                } else {
+                    s.selected_clip().map(|(_, k)| (k["id"].as_str().unwrap_or("").to_string(), k.get("graph").filter(|g| !g.is_null()).cloned()))
+                };
+                let full = ui.available_rect_before_wrap();
+                let half = full.width() / 2.0;
+                let left = egui::Rect::from_min_size(full.min, egui::vec2(half - 3.0, full.height()));
+                let right = egui::Rect::from_min_max(egui::pos2(full.left() + half + 3.0, full.top()), full.max);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+                    if !s.playing {
+                        let live = perform::is_live(&s, &self.perform);
+                        self.monitor.request(&ctx, &self.ctl, &s, left.size(), live);
+                    }
+                    self.monitor.show(ui, &s, self.pick.as_ref(), &mut actions);
+                });
+                ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+                    self.nodes.show(ui, &s, owner, &mut self.rack, &mut actions);
+                });
+                return;
+            }
             if self.stage_nodes {
                 // The graph: the selected clip's, or the comp's final graph on the Comp tab.
                 let owner = if self.rack.on_comp(&s) {
@@ -1732,6 +1820,9 @@ fn main() -> eframe::Result {
                 missing_open: false,
                 missing_checked: None,
                 drop_next: vec![],
+                flatten_ask: None,
+                comp_stack: vec![],
+                stage_split: false,
                 bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,

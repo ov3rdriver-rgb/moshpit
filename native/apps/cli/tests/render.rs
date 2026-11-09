@@ -251,6 +251,16 @@ fn exports_video_with_sound_and_reads_it_back() {
     c["aspect"] = json!(format!("{w}:{h}"));
     let p2_path = dir.join("from-video.mosh");
     std::fs::write(&p2_path, serde_json::to_string(&p2).unwrap()).unwrap();
+    // Its own sound as the soundtrack (--audio video): the project has no audio tracks.
+    let with_sound = dir.join("from-video-sound.mp4");
+    let (ok, log) = run(&["render", p2_path.to_str().unwrap(), "-o", with_sound.to_str().unwrap(), "--audio", "video", "--encoder", "software"]);
+    assert!(ok, "{log}");
+    let [l, _] = lib.audio(with_sound.to_str().unwrap(), 0.3, 0.1).unwrap();
+    let rms = (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt();
+    assert!((rms - 0.4 / 2f32.sqrt()).abs() < 0.05, "the video's own sound: rms {rms}");
+    let silent = dir.join("from-video-none.mp4");
+    assert!(run(&["render", p2_path.to_str().unwrap(), "-o", silent.to_str().unwrap(), "--audio", "none"]).0);
+    assert!(lib.open(silent.to_str().unwrap()).unwrap().info().audio().is_none(), "--audio none: no sound track");
     let shown = frame_png(&p2_path, 7, "from-video-7.png", true);
     let decoded = lib.video_frame(mp4.to_str().unwrap(), 7.0 / 25.0, shown.width, shown.height).unwrap();
     let r = compare(&shown, &decoded);

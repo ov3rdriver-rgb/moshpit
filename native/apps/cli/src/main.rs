@@ -26,7 +26,7 @@ use timeline::Session;
 const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
   cli render <project.mosh> -o <out.mp4 | out.mov | out.webm | out.gif | out_%05d.png> [--format h264|prores4444|vp9|gif|png-seq]
-             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none] [--encoder auto|hardware|software]
+             [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|video|none] [--encoder auto|hardware|software]
              [--effort fast|balanced|best] [--gpu] [--range <in>-<out>] [--watch]
   cli variations <project.mosh> -n <count> -o <dir> [--comp <id or name>] [--size <px>] [--frame <n>]
              one PNG per seed, variation-<seed>.png, the seeds spread from the comp's (a run repeats)
@@ -65,7 +65,7 @@ struct Args {
     to: Option<f64>,
     size: Option<f64>,
     format: Option<Format>,
-    audio: bool,
+    audio: session::export::Soundtrack,
     sources: Vec<String>,
     recipe: Option<String>,
     seed: Option<f64>,
@@ -77,7 +77,7 @@ struct Args {
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let mut a = Args { flatten: true, audio: true, ..Args::default() };
+    let mut a = Args { flatten: true, ..Args::default() };
     let mut input = None;
     let mut out = None;
     while let Some(x) = it.next() {
@@ -101,11 +101,8 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
                 a.format = Some(Format::parse(&f).ok_or_else(|| anyhow!("unknown format {f} ({})", Format::NAMES))?);
             }
             "--audio" => {
-                a.audio = match val("--audio")?.as_str() {
-                    "tracks" => true,
-                    "none" => false,
-                    v => bail!("--audio is tracks or none, not {v}"),
-                }
+                let v = val("--audio")?;
+                a.audio = session::export::Soundtrack::parse(&v).ok_or_else(|| anyhow!("--audio is tracks, video or none, not {v}"))?;
             }
             "--source" => a.sources.push(val("--source")?),
             "--recipe" => a.recipe = Some(val("--recipe")?),
@@ -225,7 +222,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         return Ok((files.errors.into_inner(), what));
     }
     let (w, h) = Session::new(&tl, &files).comp_size(comp, a.size.unwrap_or(comp.long_side), 0);
-    let audio = (a.audio && format.has_audio() && comp.audio.iter().any(|t| !t.clips.is_empty())).then(|| media::mix::mixdown(&files.lib, &tl, comp, from, to));
+    let audio = (a.audio == session::export::Soundtrack::Tracks && format.has_audio() && comp.audio.iter().any(|t| !t.clips.is_empty())).then(|| media::mix::mixdown(&files.lib, &tl, comp, from, to));
     let mut ex = Exporter::create_full(format, &a.out, w, h, comp.fps, audio, a.effort, a.encoder).map_err(|e| anyhow!(e))?;
     let encoder = ex.encoder();
     let n = (to - from) as usize;

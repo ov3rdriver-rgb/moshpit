@@ -243,7 +243,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - [x] Vision: face mesh, face glitch, AI cut-out, tracker (`crates/vision`: EffectCraft's pure-Rust MediaPipe Face Landmarker and its TensorFlow Lite interpreter, vendored and extended for the multiclass selfie segmenter; no ML runtime. Faces within 0.2 px of MediaPipe's, segmentation agreeing on 99.3% of pixels, and the six vision effect cases within the parity tolerance of the TypeScript engine running MediaPipe. The segmenter runs on the GPU where there is one (wgpu compute, about 14 ms a 720p frame on the laptop's RTX 3060, 60–90 frames a second) and on the CPU otherwise (about 100 ms).)
 
 ### N6: Switch-over, medium
-- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped: [N6-CHECKLIST.md](N6-CHECKLIST.md) (224 features: 189 yes, 13 partial, 22 no; most "no" are UI over commands the native command layer already runs).
+- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped: [N6-CHECKLIST.md](N6-CHECKLIST.md) (224 features: 199 yes, 6 partial, 18 no; most "no" are UI over commands the native command layer already runs).
 - [ ] Tester build, TESTERS.md rewritten, installers for Windows, macOS and Linux (Mac and Linux from CI).
 - [ ] The name and the look are decided and applied.
 - [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.

@@ -105,7 +105,7 @@ pub fn freeze_button(ui: &mut egui::Ui, s: &Snap, t: &Value, actions: &mut Vec<A
         actions.push(Action::Freeze(tid.clone()));
     }
     if r.secondary_clicked() {
-        actions.push(Action::Flatten(tid));
+        actions.push(Action::AskFlatten(tid));
     }
     r
 }

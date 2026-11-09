@@ -24,6 +24,21 @@ struct State {
     done: usize,
     total: usize,
     status: Status,
+    /// When it started running (for the time left).
+    started: Option<std::time::Instant>,
+}
+
+impl State {
+    /// "12 s left", from the pace so far (once a few frames are done).
+    fn eta(&self) -> String {
+        match self.started {
+            Some(t) if self.done >= 2 && self.total > self.done => {
+                let left = t.elapsed().as_secs_f64() / self.done as f64 * (self.total - self.done) as f64;
+                if left >= 90.0 { format!(" · {:.0} min left", left / 60.0) } else { format!(" · {left:.0} s left") }
+            }
+            _ => String::new(),
+        }
+    }
 }
 
 struct Entry {
@@ -49,7 +64,11 @@ impl Queue {
                     if cancel.load(Ordering::Relaxed) {
                         continue;
                     }
-                    state.lock().unwrap().status = Status::Running;
+                    {
+                        let mut s = state.lock().unwrap();
+                        s.status = Status::Running;
+                        s.started = Some(std::time::Instant::now());
+                    }
                     let t = std::time::Instant::now();
                     let r = session::export::run(&project, &job, lib, &mut |done, total| {
                         let mut s = state.lock().unwrap();
@@ -66,7 +85,7 @@ impl Queue {
             });
             tx
         });
-        let state = Arc::new(Mutex::new(State { done: 0, total: (job.to - job.from).max(0.0) as usize, status: Status::Queued }));
+        let state = Arc::new(Mutex::new(State { done: 0, total: (job.to - job.from).max(0.0) as usize, status: Status::Queued, started: None }));
         let cancel = Arc::new(AtomicBool::new(false));
         let _ = tx.send((job.clone(), project, lib, state.clone(), cancel.clone(), ctx.clone()));
         self.jobs.push(Entry { job, state, cancel });
@@ -98,7 +117,7 @@ impl Queue {
         for e in &self.jobs {
             let s = e.state.lock().unwrap();
             if let Status::Running = s.status {
-                ui.label(RichText::new(format!("exporting {}  {}/{}", name(&e.job), s.done, s.total)).color(T.dim));
+                ui.label(RichText::new(format!("exporting {}  {}/{}{}", name(&e.job), s.done, s.total, s.eta())).color(T.dim));
                 return;
             }
         }
@@ -134,7 +153,7 @@ impl Queue {
                 }
                 Status::Running => {
                     let p = if s.total > 0 { s.done as f32 / s.total as f32 } else { 0.0 };
-                    ui.add(egui::ProgressBar::new(p).text(format!("{}/{}", s.done, s.total)));
+                    ui.add(egui::ProgressBar::new(p).text(format!("{}/{}{}", s.done, s.total, s.eta())));
                 }
                 Status::Done(enc, secs) => {
                     ui.label(RichText::new(format!("done in {secs:.1} s · {enc}")).small().color(T.dim));
@@ -166,7 +185,7 @@ pub struct Dialog {
     from: f64,
     to: f64,
     size: f64,
-    audio: bool,
+    audio: session::export::Soundtrack,
     encoder: Encoder,
     comp: String,
 }
@@ -186,7 +205,7 @@ impl Dialog {
             from: s.loop_range.map_or(0.0, |l| l.0),
             to: s.loop_range.map_or(s.comp["frames"].as_f64().unwrap_or(1.0), |l| l.1),
             size: s.comp["longSide"].as_f64().unwrap_or(1024.0),
-            audio: true,
+            audio: session::export::Soundtrack::Tracks,
             encoder: Encoder::Auto,
             comp: s.comp["id"].as_str().unwrap_or("").to_string(),
         }
@@ -245,7 +264,17 @@ impl Dialog {
                 ui.end_row();
                 if self.format.has_audio() {
                     ui.label("Sound");
-                    ui.checkbox(&mut self.audio, "the comp's audio tracks");
+                    use session::export::Soundtrack;
+                    let label = |s: Soundtrack| match s {
+                        Soundtrack::Tracks => "the comp's audio tracks",
+                        Soundtrack::Video => "the first video's own sound",
+                        Soundtrack::None => "none",
+                    };
+                    egui::ComboBox::from_id_salt("soundtrack").selected_text(label(self.audio)).show_ui(ui, |ui| {
+                        for st in [Soundtrack::Tracks, Soundtrack::Video, Soundtrack::None] {
+                            ui.selectable_value(&mut self.audio, st, label(st));
+                        }
+                    });
                     ui.end_row();
                 }
                 if self.format == Format::H264 {

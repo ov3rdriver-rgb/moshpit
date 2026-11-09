@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 189 YES, 13 PARTIAL, 22 NO** (plus 2 n/a). Closed since the audit (2026-11-09): bin thumbnails, filmstrips and waveforms, drag from the bin and drop files on tracks, clipboard images, WebP / BMP / TIFF, use counts and BPM, relink and the missing-media report, comp size presets and length in seconds, visibleWhen, setting help, drag reorder, per-effect ms, the transition panel, presets, split and join stacks, the Fit handles, enum automation, bin items as sources, F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 199 YES, 6 PARTIAL, 18 NO** (plus 3 n/a). Closed since the audit (2026-11-09): still play to 4 s, auto-select toggles, flatten confirm, soundtrack choice, export ETA, preview size, the overview strip, sound slip, gain line and fades, nodes beside the monitor, Back from nested comps, bin thumbnails, filmstrips and waveforms, drag from the bin and drop files on tracks, clipboard images, WebP / BMP / TIFF, use counts and BPM, relink and the missing-media report, comp size presets and length in seconds, visibleWhen, setting help, drag reorder, per-effect ms, the transition panel, presets, split and join stacks, the Fit handles, enum automation, bin items as sources, F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -94,7 +94,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
 | Comp | Comp switcher, New comp, Duplicate comp | E:components/Timeline.tsx:672-676 | YES | Transport bar switcher with New comp and Duplicate; `app.comp` (2026-11-09) |
-| Comp | Groups: Ctrl+G tracks into a group, fold, open group, ungroup, ↑ back | E:App.tsx:355, ClipMenu.tsx:52-58, Timeline.tsx:968-974 | PARTIAL | Ctrl+G groups selected tracks, right-click Ungroup, Open comp opens it (2026-11-09); no fold or back button |
+| Comp | Groups: Ctrl+G tracks into a group, fold, open group, ungroup, ↑ back | E:App.tsx:355, ClipMenu.tsx:52-58, Timeline.tsx:968-974 | PARTIAL | Ctrl+G groups selected tracks, right-click Ungroup, Open comp opens it and Back returns (2026-11-09); no folding the group's tracks inline |
 | Comp | Output size presets (social, video, print) + "match first source" + W×H with shape lock | E:App.tsx:46-57, 241-301 | YES | Comp tab Size: match first source, the ten presets, W × H with a shape lock (2026-11-09) |
 | Comp | Frame rate (preset list) | E:Timeline.tsx:680 | YES | Free number (N:rack.rs:481) |
 | Comp | Length in frames and in seconds | E:Timeline.tsx:685-695 | YES | Frames and seconds side by side (2026-11-09) |
@@ -120,10 +120,10 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Transport | Bar/beat readout | E:Transport.tsx:28 | YES | N:main.rs transport ("bar 2.3"), 2026-11-09 |
 | Transport | J/K/L shuttle (reverse, 2×–8×) | E:App.tsx:413-415, player.ts | YES | Forward 1/2/4/8x, backwards 1-8x, K stops; shuttle has no sound (2026-11-09) |
 | Transport | Loop region: I / O, Clear loop, drag on ruler, loop plays and exports | E:App.tsx:399-400, Transport.tsx:32-34, Timeline.tsx:452 | YES | I / O, In / Out / Clear loop, the ruler band (drag its edges or move it, snapped), playback and sound loop it, Export defaults to it, app.loop (2026-11-09) |
-| Transport | Preview size selector (full/1080/720/540/360) | E:Transport.tsx:9, 36-39 | PARTIAL | Automatic from monitor size (N:monitor.rs:106-108); no user choice |
-| Transport | Render workers selector | E:Transport.tsx:40-47 | PARTIAL | Automatic thread count (N:main.rs:560); consciously droppable |
+| Transport | Preview size selector (full/1080/720/540/360) | E:Transport.tsx:9, 36-39 | YES | The monitor's preview menu: fit, full, 1080, 720, 540, 360 (2026-11-09) |
+| Transport | Render workers selector | E:Transport.tsx:40-47 | n/a | Dropped consciously (2026-11-09): the native renderer picks its threads (all cores for exports, its own pool for playback) |
 | Transport | Dropped-frame counter / playing fps | E:Transport.tsx:49 | YES | fps shown (N:main.rs:737-739) |
-| Transport | Play on a 1-frame still extends to 4 s | CHANGELOG "Animating stills" | NO | Not found in N:main.rs drive_player |
+| Transport | Play on a 1-frame still extends to 4 s | CHANGELOG "Animating stills" | YES | TogglePlay on a one-frame comp sets 4 s first (one undo step) (2026-11-09) |
 | Transport | Audio scrub snippets while scrubbing | ROADMAP M4a | NO | Not found |
 
 ## 6. Timeline editing
@@ -156,12 +156,12 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Track: rename, move up/down, delete | E:Timeline.tsx:272, 317-319 | YES | Header double-click renames; right-click moves and deletes (2026-11-09) |
 | Timeline | Track: mute, solo, lock | E:Timeline.tsx:296-306 | YES | N:timeline.rs:370-394 |
 | Timeline | Track: blend + opacity on the header | E:Timeline.tsx:298-302 | YES | Header right-click: Blend and opacity (and the mixer) (2026-11-09) |
-| Timeline | Track: auto-select (⇅) for ripple edits | E:Timeline.tsx:280, AudioTracks.tsx:193-199 | PARTIAL | Header right-click toggles it (2026-11-09); no header icon |
+| Timeline | Track: auto-select (⇅) for ripple edits | E:Timeline.tsx:280, AudioTracks.tsx:193-199 | YES | A toggle on picture and sound track headers, and the header menu (2026-11-09) |
 | Timeline | Track select (click header), Shift/Ctrl multi | E:Timeline.tsx:251-258 | YES | Shift/Ctrl-click headers selects several; Ctrl+G groups them (2026-11-09) |
 | Timeline | Track height (small/medium/large, grips) | E:Timeline.tsx:731 | YES | Toolbar rows: fit / small / medium / large (no drag grips) (2026-11-09) |
 | Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | YES | Ctrl+wheel, Fit, Shift+Z and a zoom slider (2026-11-09) |
 | Timeline | Follow playhead while playing (toggle) | E:Timeline.tsx:525 | YES | Toolbar Follow toggle (2026-11-09) |
-| Timeline | Overview strip (minimap) | E:Timeline.tsx:872-904 | NO | |
+| Timeline | Overview strip (minimap) | E:Timeline.tsx:872-904 | YES | A strip above the ruler: every clip, the view window, click or drag to move (2026-11-09) |
 | Timeline | Filmstrips on video clips, waveforms on audio clips (toggles) | E:Timeline.tsx:933-934, AudioTracks.tsx:144 | YES | Strips and Waves toggles in the timeline toolbar (2026-11-09) |
 | Timeline | Clip colours (16 swatches) | E:ClipMenu.tsx:73-99 | YES | Right-click > Colour on the selection; band and outline drawn (theme::LABELS) (2026-11-09) |
 | Timeline | Take strip chips on the selected clip, n/m badge | CHANGELOG "Take strip on the clip" | YES | Chips along the selected clip (click uses, right-click forgets), n/m badge elsewhere (2026-11-09) |
@@ -179,8 +179,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Audio | Audio track volume | E:AudioTracks.tsx:205-210 | YES | Rack, with an audio clip selected (2026-11-09); not on the track header |
 | Audio | Audio track mute / solo | E:AudioTracks.tsx:203-204 | YES | N:timeline.rs:374 |
 | Audio | Audio clip move / trim / split / delete | E:AudioTracks.tsx:121-127 | YES | N:timeline.rs:37-49 |
-| Audio | Audio clip slip (Alt-drag) | E:AudioTracks.tsx:108, 134 | NO | |
-| Audio | Audio clip gain line, fade-in/out handles | E:AudioTracks.tsx:128-171 | PARTIAL | Gain and fades as sliders in the rack (2026-11-09); no line or handles on the clip |
+| Audio | Audio clip slip (Alt-drag) | E:AudioTracks.tsx:108, 134 | YES | Alt-drag a sound clip: its in-point moves (2026-11-09) |
+| Audio | Audio clip gain line, fade-in/out handles | E:AudioTracks.tsx:128-171 | YES | Gain line dragged up and down, fade handles along the top, one undo step each (2026-11-09) |
 | Audio | Audio clip speed / reverse (tape style), follows linked picture | E:Rack.tsx:321-341 | YES | Rack (2026-11-09) |
 | Audio | Waveforms | E:AudioTracks.tsx:144 | YES | Waveforms on sound clips (Waves toggle) and on bin items (N:thumbs.rs) (2026-11-09) |
 | Audio | Playback mixed in sync, audio clock leads, stall fallback | E:player.ts | YES | N:main.rs:552-562, K:session player |
@@ -223,10 +223,10 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Mixer | + Return track | E:Mixer.tsx:70 | YES | N:mixer.rs:132 |
 | Mixer | Faders and sends automatable | CHANGELOG "Automatable sends" | YES | N:mixer.rs:83, 92 |
 | Freeze | Freeze / thaw / stale refreeze / flatten | E:exporter.ts:138-182 | YES | N:main.rs:335-419 |
-| Freeze | Flatten asks for confirmation | E:exporter.ts:176 | PARTIAL | Native flattens on right-click without asking (undo works) |
+| Freeze | Flatten asks for confirmation | E:exporter.ts:176 | YES | The UI's right-click asks first; app.freeze {flatten} stays direct (2026-11-09) |
 | Nodes | Open as nodes / Remove graph, clip and final graphs | E:Rack.tsx:144, 641-651 | YES | N:nodes.rs:160-185 |
 | Nodes | Add, wire, unwire, move, delete nodes; N panel settings | E:components/Nodes.tsx | YES | N:nodes.rs (Blender model: Shift+A, box select, cut, insert on wire) |
-| Nodes | Nodes beside the monitor (split view) | E:Stage.tsx:231-244 | PARTIAL | Tab replaces the monitor (N:main.rs:818-826) |
+| Nodes | Nodes beside the monitor (split view) | E:Stage.tsx:231-244 | YES | Monitor / Nodes / Both: side by side (2026-11-09) |
 
 ## 10. Export
 
@@ -241,9 +241,9 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Export | GIF | packages/media FORMATS | YES | K:media/src/export.rs: a NeuQuant palette per frame (gif crate), 1-bit alpha at half as paletteuse alpha_threshold=128, looping, delays carried in 1/100 s; no Bayer dither; File > Export and cli render (2026-11-09) |
 | Export | Export size presets (long side / 2K / 4K / 6K / 8K) | E:App.tsx:59, 192-204 | YES | Long-side field 64–8192 (N:exports.rs:250-252) |
 | Export | Range = loop region | E:exporter.ts:88 | YES | Export dialog defaults to the loop (2026-11-09) |
-| Export | Soundtrack: audio tracks / first video's own sound / none | E:App.tsx:218-228 | PARTIAL | Audio tracks on/off only (N:exports.rs:253-257) |
+| Export | Soundtrack: audio tracks / first video's own sound / none | E:App.tsx:218-228 | YES | K:session/src/export.rs Soundtrack (tracks, video, none): the export dialog and cli --audio tracks|video|none (2026-11-09) |
 | Export | Background queue, progress, cancel, clear | E:Stage.tsx:191-221 | YES | N:exports.rs:108-150 |
-| Export | ETA in the queue | E:Stage.tsx:198-207 | NO | done/total only |
+| Export | ETA in the queue | E:Stage.tsx:198-207 | YES | Time left from the pace so far, in the queue and the status bar (2026-11-09) |
 | Export | Hardware H.264 encoder, encoder choice | (ffmpeg h264_mf) | YES | N:exports.rs:258-271 (native extra: choice) |
 
 ## 11. Live / perform

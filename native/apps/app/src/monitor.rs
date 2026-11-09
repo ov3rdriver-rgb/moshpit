@@ -56,6 +56,8 @@ pub struct Monitor {
     gdrag: Option<crate::gizmo::Drag>,
     /// Where the picture was last drawn.
     pic: Rect,
+    /// The preview size chosen: None fits the monitor; Some(0) is the comp's full size; else a long side.
+    pub cap: Option<f64>,
 }
 
 /// A setting waiting for a click on the monitor: a colour (from the picture shown) or a point (0-1 across and down).
@@ -87,7 +89,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None }
     }
 
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
@@ -130,7 +132,11 @@ impl Monitor {
         let comp_long = s.comp["longSide"].as_f64().unwrap_or(1024.0);
         // Zoomed in, previews render bigger (up to the comp's size), so they stay sharp.
         let px = (avail.x.max(avail.y) * ctx.pixels_per_point() * self.zoom) as f64;
-        self.long = ((px / 64.0).ceil() * 64.0).clamp(128.0, comp_long.max(128.0));
+        self.long = match self.cap {
+            None => ((px / 64.0).ceil() * 64.0).clamp(128.0, comp_long.max(128.0)),
+            Some(c) if c <= 0.0 => comp_long,
+            Some(c) => c.min(comp_long),
+        };
         if live && self.pending.is_none() {
             self.tick += 1;
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
@@ -258,6 +264,22 @@ impl Monitor {
         } else if self.gizmo && !s.playing {
             crate::gizmo::show(ui, rect, s, &mut self.gdrag, actions);
         }
+        // The preview size, top right (what previews and playback render at).
+        let cb = Rect::from_min_size(pos2(area.right() - 214.0, area.top() + 6.0), vec2(134.0, 20.0));
+        let mut cap = self.cap;
+        let name = |c: Option<f64>| match c {
+            None => "preview: fit".to_string(),
+            Some(x) if x <= 0.0 => "preview: full".to_string(),
+            Some(x) => format!("preview: {x:.0}"),
+        };
+        ui.put(cb, |ui: &mut egui::Ui| {
+            egui::ComboBox::from_id_salt("preview-size").selected_text(name(cap)).width(124.0).show_ui(ui, |ui| {
+                for c in [None, Some(0.0), Some(1080.0), Some(720.0), Some(540.0), Some(360.0)] {
+                    ui.selectable_value(&mut cap, c, name(c));
+                }
+            }).response.on_hover_text("The long side previews and playback render at: fit the monitor, the comp's full size, or smaller for speed")
+        });
+        self.cap = cap;
         // The Fit handles toggle, top right.
         let tb = Rect::from_min_size(pos2(area.right() - 74.0, area.top() + 6.0), vec2(68.0, 20.0));
         let tr = ui.put(tb, egui::Button::selectable(self.gizmo, "Handles")).on_hover_text("Fit handles on the selected clip: move, scale and rotate its source on the monitor");

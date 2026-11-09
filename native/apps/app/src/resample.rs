@@ -107,7 +107,7 @@ impl App {
             from,
             to,
             size: s.comp["longSide"].as_f64(),
-            audio: false,
+            audio: session::export::Soundtrack::None,
             encoder: media::export::Encoder::Auto,
             effort: media::export::Effort::Fast,
             only_track: None,

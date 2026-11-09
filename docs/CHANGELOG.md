@@ -375,6 +375,18 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: transport and sound-clip details (2026-11-09)
+
+- **Play** on a one-frame comp first makes it 4 seconds long, in one undo step.
+- **Track headers** get an auto-select toggle (A) on picture and sound tracks.
+- **Flatten** asks before it replaces a track's clips with the frozen video.
+- **Exports** take a soundtrack: the audio tracks, the first video's own sound, or none (also `cli render --audio tracks|video|none`). The queue shows the time left.
+- **Monitor**: a preview size menu (fit, full, 1080, 720, 540, 360). Monitor / Nodes / **Both** shows the node editor beside the monitor.
+- **Timeline**: an **overview strip** above the ruler (click or drag to move the view). **Back** returns from a nested comp or group opened from its clip.
+- **Sound clips**: Alt-drag slips the sound. They also draw a gain line you drag up and down, and fade handles you drag along the top.
+- Fixed: a rack slider that rounded a value set elsewhere (a timeline drag, an undo) reported it as an edit, which split the other edit's undo step.
+- The render workers selector is dropped consciously: the native renderer picks its own threads.
+- `apps/desktop/e2e/transport-native.mjs` covers still play, the sound slip and the gain line (one undo step). The CLI's export test covers `--audio video` and `none`.
 ## Native: the bin, media and comp size (2026-11-09)
 
 - **Pictures of media** are made on a background thread (`apps/app/src/thumbs.rs`): bin thumbnails (a video half a second in), waveforms for sounds, **filmstrips** along picture clips and **waveforms** on sound clips. Each has a toggle in the timeline toolbar.

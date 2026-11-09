@@ -265,7 +265,9 @@ pub fn run_chain_with(
             if needs && !img_current {
                 img = g.download(&t);
             }
+            let t0 = crate::timing::start();
             let next = g.apply(&t, &fx.kind, &params, &mut ctx, needs.then_some(&img));
+            crate::timing::record(&fx.id, t0);
             g.release(t);
             tex = Some(next);
             img_current = false;
@@ -279,7 +281,9 @@ pub fn run_chain_with(
         if let Some(g) = gpu {
             settle(g, &mut tex, &mut img, &mut img_current);
         }
+        let t0 = crate::timing::start();
         img = (def.run)(img, &params, &mut ctx);
+        crate::timing::record(&fx.id, t0);
         if let Some(n) = ctx.note {
             notes.insert(fx.id.clone(), n);
         }

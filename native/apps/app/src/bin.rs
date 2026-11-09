@@ -92,6 +92,16 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                     if ui.small_button("+").on_hover_text("Put it on the timeline at the playhead").clicked() {
                         actions.push(Action::Place(id.clone()));
                     }
+                    if let Some((_, k)) = s.selected_clip()
+                        && ui.small_button("src").on_hover_text("Add it as a source of the selected clip (a media clip becomes a mosh clip)").clicked()
+                    {
+                        let key = format!("tosource:{}:{}", id, s.rev);
+                        if k["kind"] == "media" {
+                            actions.push(Action::Merged("clip.convert".into(), json!({ "clip": k["id"] }), key.clone()));
+                        }
+                        actions.push(Action::Merged("source.add".into(), json!({ "clip": k["id"], "source": { "media": id } }), key));
+                        actions.push(Action::EndMerge);
+                    }
                     ui.vertical(|ui| {
                         let picked = s.bin_sel.as_deref() == Some(id.as_str());
                         let name = RichText::new(m["name"].as_str().unwrap_or("?"));
@@ -112,6 +122,18 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                 if ui.button("Put on the timeline").clicked() {
                     actions.push(Action::Place(id.clone()));
                     ui.close();
+                }
+                // → clip: a source of the selected clip (a media clip becomes a mosh clip to take it).
+                if let Some((_, k)) = s.selected_clip() {
+                    if ui.button("Add as a source of the selected clip").clicked() {
+                        let key = format!("tosource:{}:{}", id, s.rev);
+                        if k["kind"] == "media" {
+                            actions.push(Action::Merged("clip.convert".into(), json!({ "clip": k["id"] }), key.clone()));
+                        }
+                        actions.push(Action::Merged("source.add".into(), json!({ "clip": k["id"], "source": { "media": id } }), key));
+                        actions.push(Action::EndMerge);
+                        ui.close();
+                    }
                 }
                 if ui.button("Remove from the project").clicked() {
                     actions.push(Action::Run("media.remove".into(), json!({ "media": id })));

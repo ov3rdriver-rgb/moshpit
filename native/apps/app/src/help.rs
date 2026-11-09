@@ -38,6 +38,23 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
     ("Look", &[("R / Shift+R", "reseed the comp / next take of the clip"), ("V", "variations"), ("S", "resample this frame into the clip's sources"), ("Wheel on the monitor", "zoom (middle-drag pans, double-click fits)"), ("Right-click a setting", "automate, LFO, macro, MIDI / OSC learn")]),
 ];
 
+/// One-line help for every effect and setting: packages/engine/src/help.ts, exported to help.json (re-export it
+/// with `node -e "import('./packages/engine/src/help.ts')…"` as CLAUDE.md says when the TypeScript text changes).
+fn table() -> &'static serde_json::Value {
+    static T: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    T.get_or_init(|| serde_json::from_str(include_str!("help.json")).unwrap_or_default())
+}
+
+/// What an effect does.
+pub fn effect(kind: &str) -> Option<&'static str> {
+    table()["effects"][kind].as_str()
+}
+
+/// What a setting does ("base" for the base mix).
+pub fn param(kind: &str, key: &str) -> Option<&'static str> {
+    table()["params"][kind][key].as_str()
+}
+
 pub fn show(ctx: &egui::Context, open: &mut Open) {
     let mut keep = true;
     match *open {

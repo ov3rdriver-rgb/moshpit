@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 21] = ["app.screenshot", "app.resample", "app.media", "app.do", "app.project", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 22] = ["app.screenshot", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -100,6 +100,33 @@ impl Inbox {
                         ctl.doc().selected = r.params.get("clip").and_then(Value::as_str).map(str::to_string);
                     }
                     let _ = r.reply.send(Ok(Value::Null));
+                }
+                "app.preset" => {
+                    // {save: path} writes the selected clip's v1 preset; {load: path, clip?} loads one into a clip.
+                    let d = ctl.doc();
+                    let clip = r.params["clip"].as_str().map(str::to_string).or_else(|| d.selected.clone());
+                    let comp = d.comp().clone();
+                    drop(d);
+                    let found = clip.as_deref().and_then(|c| comp["tracks"].as_array()?.iter().find_map(|t| t["clips"].as_array()?.iter().find(|k| k["id"] == c)).cloned());
+                    let out = if let Some(path) = r.params["save"].as_str() {
+                        match &found {
+                            Some(k) => {
+                                crate::presets::of_clip(&comp, k).and_then(|p| std::fs::write(path, serde_json::to_string_pretty(&p).unwrap_or_default()).map_err(|e| e.to_string())).map(|_| Value::Null)
+                            }
+                            None => Err("app.preset save needs a selected (or named) clip.".into()),
+                        }
+                    } else if let Some(path) = r.params["load"].as_str() {
+                        match clip {
+                            Some(c) => {
+                                actions.extend(crate::presets::load_file(&c, std::path::Path::new(path)));
+                                Ok(Value::Null)
+                            }
+                            None => Err("app.preset load needs a selected (or named) clip.".into()),
+                        }
+                    } else {
+                        Err("app.preset takes save or load (a path).".into())
+                    };
+                    let _ = r.reply.send(out);
                 }
                 "app.project" => {
                     // The whole project as the document holds it (state is a summary).
@@ -323,6 +350,9 @@ impl Inbox {
                     }
                     if let Some(n) = r.params.get("nodes").and_then(Value::as_bool) {
                         actions.push(Action::Nodes(n));
+                    }
+                    if let Some(h) = r.params.get("handles").and_then(Value::as_bool) {
+                        actions.push(Action::Handles(h));
                     }
                     let _ = r.reply.send(Ok(Value::Null));
                 }

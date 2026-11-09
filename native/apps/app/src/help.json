@@ -1,0 +1,376 @@
+{
+ "effects": {
+  "cutout": "Keys the background out to transparency, keeping the main subject.",
+  "quad": "Quadtree mosaic: big blocks where the image is flat, small ones where it has detail.",
+  "drag": "Drags edge pixels outward in stepped stairs, like melting paint.",
+  "tracker": "Computer-vision overlay: tracked points and mesh lines, or boxes around blobs.",
+  "labels": "Scatters words over the image as type labels.",
+  "face": "Finds faces and glitches just those regions.",
+  "datamosh": "Drags macroblocks along a motion field, like a broken video codec.",
+  "jpeg": "Re-encodes as a real JPEG and corrupts bytes in the compressed data.",
+  "pixelsort": "Sorts runs of pixels between two thresholds into streaks.",
+  "rgb": "Offsets the red and blue channels for chromatic aberration.",
+  "slices": "Shifts horizontal bands sideways, or splits or smears them by channel.",
+  "mirror": "Mirrors the frame, or folds it into a kaleidoscope.",
+  "echo": "Layers scaled, rotated and drifting copies of the frame over itself.",
+  "crush": "Pixelates, posterizes or turns the image black and white.",
+  "noise": "Adds film grain and CRT-style scanlines.",
+  "transform": "Moves, zooms and rotates the frame. Animate it with the wave buttons to make a still move.",
+  "wave": "Bends rows or columns along a sine wave. Animate the phase to make it ripple.",
+  "feedback": "Video feedback: lays the last output, zoomed, turned and drifted, over each new frame.",
+  "stutter": "Cuts time into windows and, by chance, holds, rewinds or slows each one: the glitch-edit stutter.",
+  "slitscan": "Each row (or column) shows a moment further back in time: the classic slit-scan smear.",
+  "flowsort": "Pixel-sorts only where things move, along the direction of motion.",
+  "vectors": "Draws the motion between frames as arrows (the block motion a codec sees).",
+  "bleed": "Temporal datamosh: the last output is dragged along the new frame's motion instead of showing the new picture.",
+  "track": "Follows a face, a colour or the brightest or darkest thing, then holds it still, centres it, punches in on it or marks it, and can pin another source (a sticker, a text) to it.",
+  "lens": "Barrel or pincushion distortion, like a bad lens or a CRT.",
+  "splitter": "Cuts the frame into strips and shoves them alternately up and down (or left and right).",
+  "smear": "Streaks the picture along a direction: light trails, or a motion blur.",
+  "stretch": "Pulls one line of the picture across the frame, the \"stretched pixels\" glitch.",
+  "melt": "Drips the picture along a noise field. Animate Phase to make it run.",
+  "shake": "Throws the whole frame by a random offset: set its seed mode to every frame for a tremor.",
+  "glitch": "Random blocks thrown sideways with their colour channels split: the classic broken-signal look.",
+  "strobe": "Flashes white, black, inverted or transparent every N frames.",
+  "ascii": "Redraws the picture as text characters.",
+  "color": "Brightness, contrast, saturation, hue and invert.",
+  "glow": "Blurred highlights added back over the picture: bloom.",
+  "blur": "Softens the picture.",
+  "solarize": "Folds the bright tones back down, like an over-exposed print.",
+  "duotone": "Maps the tones between two colours.",
+  "dither": "Ordered dither to a few levels, like old printers and screens.",
+  "edges": "Outlines, from the picture's edges."
+ },
+ "params": {
+  "track": {
+   "what": "What to follow: the nearest face to the anchor, a colour you pick, or the brightest or darkest patch.",
+   "target": "The colour to follow (Pick from image, then click it in the monitor).",
+   "tol": "How far a hue may stray and still count.",
+   "x": "The anchor: where the thing is held (hold still), and which face to prefer. Pick point, then click the monitor.",
+   "y": "The anchor, down the frame.",
+   "action": "Hold still shifts the frame so the thing stays at the anchor; centre keeps it in the middle; zoom in punches in on it; mark draws a target.",
+   "zoom": "How far to punch in.",
+   "edge": "What shows where the shifted frame leaves the edge.",
+   "pinOn": "Draw one of the clip's sources on the tracked point (make the clip a mosh clip and add a text or a sticker as a source).",
+   "pin": "Which source rides along.",
+   "pinSize": "Its width, as a fraction of the frame.",
+   "pinX": "Nudge it across.",
+   "pinY": "Nudge it up or down."
+  },
+  "lens": {
+   "amount": "Positive bulges the middle (barrel), negative pinches it (pincushion).",
+   "zoom": "Zoom to hide the edges the distortion pulls in.",
+   "edge": "What shows where the picture is pulled away from the edge."
+  },
+  "splitter": {
+   "count": "How many strips.",
+   "shift": "How far alternate strips move, as a fraction of the frame.",
+   "spread": "A gradual shift across the strips on top of the alternation.",
+   "dir": "Whether the strips stand up or lie across."
+  },
+  "smear": {
+   "length": "How far the streak reaches.",
+   "angle": "Direction of the streak.",
+   "mode": "Streak keeps the brightest along the way (light trails); blur averages (motion blur).",
+   "taps": "Samples along the streak: more is smoother and slower."
+  },
+  "stretch": {
+   "from": "Where the stretched line sits, across the frame.",
+   "amount": "How far it is stretched, as a fraction of the frame.",
+   "dir": "Which way the stretch pulls.",
+   "wave": "Wobble along the stretched line.",
+   "jag": "Random tearing of the stretched line."
+  },
+  "melt": {
+   "amount": "How far pixels drip.",
+   "scale": "Size of the drips.",
+   "phase": "Slides through the noise: animate it to make the melt run.",
+   "dir": "Which way it drips.",
+   "edge": "Wrap the far edge around, or leave it clear."
+  },
+  "shake": {
+   "amount": "How far the frame can jump.",
+   "dir": "Any way, or only across or only up and down.",
+   "edge": "Wrap around, or leave the uncovered edge clear."
+  },
+  "glitch": {
+   "count": "How many blocks are tried.",
+   "size": "The biggest block.",
+   "shift": "How far a block is thrown sideways.",
+   "split": "How far the red and blue channels split inside a block.",
+   "chance": "Chance that each block is thrown."
+  },
+  "strobe": {
+   "every": "Flash every this many frames (clip-local).",
+   "hold": "How many frames the flash lasts.",
+   "mode": "What a flash is.",
+   "amount": "How strong the flash is."
+  },
+  "ascii": {
+   "cell": "Size of each character cell.",
+   "chars": "Which characters stand for dark to light.",
+   "colorize": "Colour each character from the picture, or white.",
+   "invert": "Dark picture, light characters.",
+   "bg": "What sits behind the characters."
+  },
+  "color": {
+   "bright": "Lift or drop everything.",
+   "contrast": "Spread or flatten the tones.",
+   "sat": "Colour strength (0 is grey).",
+   "hue": "Rotate every hue.",
+   "invert": "Negative."
+  },
+  "glow": {
+   "amount": "How bright the glow is.",
+   "thr": "Only tones above this glow.",
+   "size": "How far the glow spreads.",
+   "tint": "Colour of the glow."
+  },
+  "blur": {
+   "size": "How far the blur spreads.",
+   "soft": "Gaussian-like (soft) or a plain box blur."
+  },
+  "solarize": {
+   "amount": "Blend with the original.",
+   "centre": "Tones above this fold back down.",
+   "curve": "Shape of the fold.",
+   "mono": "Solarize the brightness alone, keeping the hues."
+  },
+  "duotone": {
+   "dark": "Colour of the shadows.",
+   "light": "Colour of the highlights.",
+   "gamma": "Where the midpoint sits.",
+   "amount": "Blend with the original."
+  },
+  "dither": {
+   "cell": "Size of the dither cells.",
+   "levels": "How many levels per channel.",
+   "mono": "Black and white, or per colour channel."
+  },
+  "edges": {
+   "gain": "How strong the edges come out.",
+   "passthru": "How much of the picture stays under the lines.",
+   "line": "Colour of the lines."
+  },
+  "gen:solid": {
+   "color": "The colour of the whole frame.",
+   "alpha": "How opaque the colour is (below 1, what's under it shows through)."
+  },
+  "gen:gradient": {
+   "shape": "A straight blend at an angle, or a circular one from a point.",
+   "from": "The colour at the start (or the centre).",
+   "to": "The colour at the end (or the edge).",
+   "angle": "Direction of a linear gradient: 0° runs left to right, 90° top to bottom.",
+   "cx": "Centre of a radial gradient, across the frame.",
+   "cy": "Centre of a radial gradient, down the frame.",
+   "radius": "Reach of a radial gradient, as a fraction of the frame's long side.",
+   "mid": "Where the halfway colour sits between the two ends."
+  },
+  "gen:text": {
+   "text": "The words. Enter starts a new line.",
+   "font": "Any font installed on this machine, by name: type it, or pick from the list. Impact and Arial Black are the posters.",
+   "size": "Letter height, at 1024 px; scales with the comp size.",
+   "weight": "Regular or bold.",
+   "color": "The colour of the letters.",
+   "align": "Which side of the position the lines hang from.",
+   "x": "Position across the frame.",
+   "y": "Position down the frame.",
+   "spacing": "Line height, as a multiple of the size.",
+   "tracking": "Space between letters, as a fraction of the size.",
+   "bg": "A background colour behind the text.",
+   "bgAlpha": "How opaque the background is (0 keeps the frame transparent)."
+  },
+  "base": {
+   "mode": "How the clip's sources combine before the chain runs.",
+   "count": "How many strips, blocks or collage pieces.",
+   "snap": "Collage grid size: pieces snap to this many cells across.",
+   "zoom": "How far each collage piece crops into its source.",
+   "rot": "Chance that a collage piece is turned 90°.",
+   "dir": "Whether strips run across or down.",
+   "op": "Blend mode used to layer the sources.",
+   "alpha": "Opacity of the layers on top.",
+   "a": "The source shown (single) or keyed in (luma key).",
+   "b": "The source revealed where source A is keyed out.",
+   "thr": "Brightness where the luma key switches between sources.",
+   "inv": "Swap which side of the key level shows source B.",
+   "fit": "How each source lands in the frame: cover fills it (cropping), contain shows all of it, stretch ignores its shape.",
+   "px": "Move the source across, as a fraction of the frame width. Drag it in the monitor with Fit on.",
+   "py": "Move the source up or down, as a fraction of the frame height.",
+   "scale": "Size of the source on top of its fit: below 1 shows its edges.",
+   "turn": "Rotation of the source, in degrees."
+  },
+  "echo": {
+   "copies": "How many copies are layered.",
+   "scale": "Size change per copy, in percent (negative shrinks).",
+   "rot": "Rotation per copy, in degrees.",
+   "dx": "Horizontal drift per copy, in pixels.",
+   "dy": "Vertical drift per copy, in pixels.",
+   "op": "Blend mode for the copies.",
+   "alpha": "Opacity of the copies."
+  },
+  "labels": {
+   "text": "Comma-separated words to scatter.",
+   "count": "How many labels.",
+   "size": "Text size (at 1024 px; scales with the render).",
+   "font": "Typeface family.",
+   "color": "Text colour.",
+   "rot": "Chance that a label is turned 90°.",
+   "tag": "Draw a solid tag behind each label.",
+   "glow": "Add a soft glow around the text."
+  },
+  "face": {
+   "method": "How faces are found: auto uses the face model in the app, skin tone the colour finder; face mesh also keeps the glitch inside the face outline.",
+   "action": "What happens to each face region.",
+   "size": "How strong the action is: block size, melt length, and so on.",
+   "pad": "Grow each face box by this much, as a percentage of its size.",
+   "src": "Where swapped faces come from.",
+   "outline": "Draw the detected face boxes."
+  },
+  "tracker": {
+   "mode": "Mesh joins feature points with a triangle mesh; blobs boxes regions; points + lines links nearby points; face mesh draws the 478-point mesh of the face model.",
+   "region": "Where to look for features.",
+   "points": "How many feature points to track.",
+   "link": "Longest line drawn between points (at 1024 px).",
+   "from": "What counts as a blob.",
+   "target": "The colour to track (blobs from colour). Pick it from the image.",
+   "tol": "How far from the target hue still counts, in degrees.",
+   "groups": "How many hue groups for \"every colour\".",
+   "sat": "Ignore colours less saturated than this.",
+   "minSize": "Ignore blobs smaller than this many pixels (at 1024 px).",
+   "thr": "Brightness cut-off for bright or dark blobs.",
+   "count": "Most blobs to box.",
+   "invert": "Invert the image inside each box.",
+   "color": "Line and label colour.",
+   "width": "Line width.",
+   "labels": "Show ID, hex or coordinate labels on blobs.",
+   "trail": "Blobs: draw where each blob was over this many earlier frames, with IDs kept across them (0: off).",
+   "gate": "Blobs with trails: how far a blob may move between frames and still count as the same one.",
+   "smooth": "Blobs with trails: average each box over this many earlier positions, to steady jitter."
+  },
+  "jpeg": {
+   "quality": "JPEG quality before corruption: lower means blockier.",
+   "hits": "How many bytes are corrupted per pass.",
+   "passes": "Encode, corrupt and decode this many times."
+  },
+  "pixelsort": {
+   "dir": "Sort along columns or rows.",
+   "key": "What pixels are sorted by.",
+   "lo": "Pixels below this value aren't sorted.",
+   "hi": "Pixels above this value aren't sorted.",
+   "chunk": "Longest sorted streak, in pixels (0 for no limit).",
+   "rev": "Sort the other way."
+  },
+  "datamosh": {
+   "block": "Macroblock size in pixels (at 1024 px).",
+   "amount": "Share of blocks that get dragged.",
+   "drift": "How far blocks travel per step.",
+   "frames": "How many simulated frames of drift.",
+   "swirl": "Randomness in the motion field.",
+   "motion": "Which source the motion comes from."
+  },
+  "rgb": {
+   "rx": "Red channel horizontal offset.",
+   "ry": "Red channel vertical offset.",
+   "bx": "Blue channel horizontal offset.",
+   "by": "Blue channel vertical offset."
+  },
+  "slices": {
+   "mode": "Shift whole bands, split their channels, or smear them.",
+   "prob": "Share of bands affected.",
+   "shift": "Furthest a band moves, in pixels.",
+   "height": "Band height, in pixels."
+  },
+  "mirror": {
+   "mode": "Which half is mirrored, four-way, or a kaleidoscope.",
+   "seg": "Kaleidoscope segments.",
+   "rot": "Kaleidoscope rotation.",
+   "zoom": "Kaleidoscope zoom."
+  },
+  "crush": {
+   "block": "Pixel size: 1 leaves resolution untouched.",
+   "levels": "Colour levels per channel: fewer means harder posterization.",
+   "mono": "Convert to black and white."
+  },
+  "noise": {
+   "grain": "Grain strength.",
+   "scan": "Scanline darkness.",
+   "spacing": "Pixels between scanlines.",
+   "mono": "Grey grain instead of coloured."
+  },
+  "cutout": {
+   "key": "What gets removed. The AI keys use a segmentation model to keep a person, face, hair or clothes.",
+   "thr": "How close to the key still gets removed.",
+   "keep": "Which shapes survive the key.",
+   "holes": "Fill holes inside kept shapes.",
+   "block": "Blocky, pixel-stepped edges (1 is smooth).",
+   "inv": "Keep the background instead of the subject.",
+   "smooth": "AI keys: average the matte over this many earlier frames, so edges do not flicker."
+  },
+  "quad": {
+   "min": "Smallest block size.",
+   "max": "Largest block size.",
+   "detail": "Detail level where a block splits: lower gives more small blocks.",
+   "keepFine": "Leave the finest detail unblocked.",
+   "maskOnly": "Only mosaic the cut-out subject."
+  },
+  "drag": {
+   "dir": "Which way the pixels drip.",
+   "from": "Where drips start.",
+   "thr": "Brightness cut-off for bright or dark areas.",
+   "length": "Longest drip, in pixels (at 1024 px).",
+   "step": "Stair-step width.",
+   "chance": "Share of edge pixels that drip."
+  },
+  "transform": {
+   "x": "Moves the frame sideways, as a share of its width.",
+   "y": "Moves the frame up or down, as a share of its height.",
+   "zoom": "Scales the frame around its centre.",
+   "rot": "Turns the frame around its centre.",
+   "edge": "Wrap tiles the frame so edges never show; clear leaves them transparent."
+  },
+  "wave": {
+   "amount": "How far rows or columns are pushed.",
+   "size": "Length of one wave, at 1024 px.",
+   "phase": "Where the wave starts. Animate it with a saw to make the wave travel.",
+   "dir": "Horizontal bends rows sideways; vertical bends columns up and down."
+  },
+  "feedback": {
+   "frames": "How many earlier frames the feedback remembers. More is longer trails but slower renders.",
+   "amount": "How strongly the last output stays: higher is longer trails.",
+   "zoom": "How much the trail grows (or shrinks) each frame.",
+   "rot": "How much the trail turns each frame.",
+   "dx": "How far the trail drifts sideways each frame.",
+   "dy": "How far the trail drifts up or down each frame.",
+   "op": "How the trail combines: trails fades it in, the others blend it."
+  },
+  "bleed": {
+   "frames": "How many earlier frames the smear builds over. More is a longer bleed but slower renders.",
+   "block": "Macroblock size: the squares that move together.",
+   "search": "How far it looks for each block's motion.",
+   "refresh": "Chance a block shows the new picture instead of smearing (like a keyframe).",
+   "boost": "Multiplies the motion, so small moves smear further."
+  },
+  "stutter": {
+   "length": "How many frames each window lasts.",
+   "mode": "Hold freezes the first frame of the window; rewind plays backwards from it; slow plays it at half speed.",
+   "chance": "How likely each window is to stutter."
+  },
+  "slitscan": {
+   "frames": "How far back in time the far edge reaches. More is a longer smear but slower renders.",
+   "dir": "Which edge is now and which is the past."
+  },
+  "flowsort": {
+   "block": "Size of the blocks motion is measured in.",
+   "thr": "How much a block has to move before it gets sorted.",
+   "lo": "Darkest pixels a sorted run includes.",
+   "hi": "Brightest pixels a sorted run includes."
+  },
+  "vectors": {
+   "block": "Size of the blocks motion is measured in (one arrow each).",
+   "scale": "Arrow length per pixel of motion.",
+   "color": "Arrow colour, or colour by direction.",
+   "width": "Arrow line width.",
+   "bg": "Draw over the image, or on black."
+  }
+ }
+}

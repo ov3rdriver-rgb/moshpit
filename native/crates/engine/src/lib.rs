@@ -4,6 +4,7 @@
 pub mod basemix;
 pub mod canvas;
 pub mod compare;
+pub mod timing;
 pub mod effect;
 pub mod effects;
 pub mod fonts;

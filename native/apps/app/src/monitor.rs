@@ -51,6 +51,11 @@ pub struct Monitor {
     pan: egui::Vec2,
     /// Where the monitor was last drawn (for the control API).
     area: Rect,
+    /// The Fit handles show over the selected clip, and a handle drag in progress.
+    pub gizmo: bool,
+    gdrag: Option<crate::gizmo::Drag>,
+    /// Where the picture was last drawn.
+    pic: Rect,
 }
 
 /// A setting waiting for a click on the monitor: a colour (from the picture shown) or a point (0-1 across and down).
@@ -82,7 +87,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING }
     }
 
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
@@ -190,7 +195,7 @@ impl Monitor {
 
     /// The view, for the control API: `{rect: [x0, y0, x1, y1], zoom, pan: [x, y]}`.
     pub fn view(&self) -> serde_json::Value {
-        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y] })
+        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "picture": [self.pic.left(), self.pic.top(), self.pic.right(), self.pic.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y] })
     }
 
     /// The newest picture since the last call (only while keep is set).
@@ -216,7 +221,7 @@ impl Monitor {
         let scale = ((area.width() - 16.0) / size.x).min((area.height() - 16.0) / size.y).max(0.01);
         // Wheel zooms at the pointer, middle-drag pans, double-click fits again.
         let view = ui.interact(area, ui.scope_id().with("monitor-view"), egui::Sense::click_and_drag());
-        if let Some(p) = view.hover_pos() {
+        if let Some(p) = ui.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p)) {
             let wheel = ui.input(|i| i.smooth_scroll_delta.y);
             if wheel != 0.0 {
                 let z = (self.zoom * (wheel * 0.003).exp()).clamp(1.0, 16.0);
@@ -236,6 +241,7 @@ impl Monitor {
             self.pan = egui::Vec2::ZERO;
         }
         let rect = Rect::from_center_size(area.center() + self.pan, size * scale * self.zoom);
+        self.pic = rect;
         let painter = painter.with_clip_rect(area);
         match s.comp["background"].as_str() {
             Some("white") => {
@@ -249,6 +255,14 @@ impl Monitor {
         painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         if let Some(p) = pick {
             self.picking(ui, rect, p, actions);
+        } else if self.gizmo && !s.playing {
+            crate::gizmo::show(ui, rect, s, &mut self.gdrag, actions);
+        }
+        // The Fit handles toggle, top right.
+        let tb = Rect::from_min_size(pos2(area.right() - 74.0, area.top() + 6.0), vec2(68.0, 20.0));
+        let tr = ui.put(tb, egui::Button::selectable(self.gizmo, "Handles")).on_hover_text("Fit handles on the selected clip: move, scale and rotate its source on the monitor");
+        if tr.clicked() {
+            self.gizmo = !self.gizmo;
         }
         let note = if let Some(e) = &self.error {
             Some((e.clone(), T.warn))

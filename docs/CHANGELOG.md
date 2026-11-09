@@ -375,6 +375,19 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: the rack and the Fit handles (2026-11-09)
+
+- Settings that only matter in some modes are hidden in the others, as the TypeScript schemas' `visibleWhen` does (`apps/app/src/visible.rs`).
+- Every setting and effect name has its one-line help as a tooltip. The text is exported from `packages/engine/src/help.ts` into `apps/app/src/help.json`.
+- Drag an effect's name onto another effect to move it there.
+- Each effect shows its render time, orange over 25 ms (`crates/engine/src/timing.rs`, on only in the app).
+- A **Transition** section in the rack sets the kind, the length in frames and, for wipe and slit-scan, the direction.
+- **Presets**: File > Save preset of the clip / Load preset into the clip, or the rack's Preset… button. The file is the prototype's v1 JSON, so `cli render <preset.json>` reads it.
+- Stacks in the node editor: **Split** at an effect, and **Join with the stack it feeds**.
+- **Fit handles** on the monitor (the Handles toggle): drag to move (Shift locks an axis), drag a corner to scale, drag the top handle to rotate (Shift snaps to 15°), and double-click to reset.
+- Dropdown settings can be automated from a right-click on their label.
+- A bin item can become a source of the selected clip: the "src" button, or right-click.
+- New control methods: `app.preset` and `app.view {handles}`. `apps/desktop/e2e/rack-native.mjs` checks the preset round trip and a handle drag.
 ## Native: timeline edits (2026-11-09)
 
 - **Edits from the bin**, as on Resolve's Edit page: clicking a bin item picks it, and it shows highlighted. Then **F9** inserts it at the playhead on the current track, **F10** overwrites, **F11** replaces the clip under the playhead, **F12** places it on a new track above, and **Shift+F12** appends it after the last clip.

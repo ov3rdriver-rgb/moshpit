@@ -9,6 +9,8 @@ use engine::params::{Kind, ParamDef};
 use serde_json::{Value, json};
 
 pub struct View {
+    /// The preset save / load row is open.
+    preset_menu: bool,
     add_effect: String,
     preset: String,
     /// Cycle length in beats (None: the whole clip).
@@ -22,7 +24,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None }
+        View { preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None }
     }
 }
 
@@ -97,17 +99,21 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
         Kind::Enum { options, default } => {
             let cur = v.as_str().unwrap_or(default).to_string();
             let mut out = None;
-            let r = egui::ComboBox::from_label(label).selected_text(&cur).show_ui(ui, |ui| {
-                for o in options {
-                    if ui.selectable_label(cur == *o, *o).clicked() && cur != *o {
-                        out = Some(json!(o));
-                    }
-                }
-            });
-            // No right-click menu: a context menu on a combo shares its popup id and shuts the dropdown (and choices
-            // don't automate).
-            let _ = r;
-            edit(out, false, false)
+            // The right-click menu (automate, macro, learn) sits on the label: one on the combo itself would share
+            // its popup and shut the dropdown.
+            let r = ui
+                .horizontal(|ui| {
+                    egui::ComboBox::from_id_salt(ui.make_persistent_id(label)).selected_text(&cur).show_ui(ui, |ui| {
+                        for o in options {
+                            if ui.selectable_label(cur == *o, *o).clicked() && cur != *o {
+                                out = Some(json!(o));
+                            }
+                        }
+                    });
+                    ui.add(egui::Label::new(label).sense(egui::Sense::click())).on_hover_text("Right-click to automate this choice")
+                })
+                .inner;
+            edit(out, false, false).on(r)
         }
         Kind::Bool { default } => {
             let mut b = v.as_bool().unwrap_or(*default);
@@ -186,13 +192,24 @@ fn font_families() -> &'static [String] {
     F.get_or_init(engine::fonts::families)
 }
 
+/// A setting's one-line help (help.ts) as its tooltip.
+fn help_tip(e: &Edit, kind: &str, key: &str) {
+    if let (Some(r), Some(h)) = (&e.resp, crate::help::param(kind, key)) {
+        r.clone().on_hover_text(h);
+    }
+}
+
 /// A generator's settings (solid, gradient, text), edited in place: every clip using it follows.
 fn generator_settings(ui: &mut egui::Ui, s: &Snap, m: &Value, actions: &mut Vec<Action>) {
     let mid = m["id"].as_str().unwrap_or("").to_string();
     let Some(def) = engine::generators::generator(m["generator"]["type"].as_str().unwrap_or("")) else { return };
     ui.label(RichText::new(format!("{} · {}×{}", def.label, m["width"], m["height"])).small().color(T.dim));
     let params = &m["generator"]["params"];
+    let resolved = crate::visible::with_defaults(&def.params, params);
     for d in def.params.iter() {
+        if !crate::visible::visible(m["generator"]["type"].as_str().unwrap_or(""), d.key, &resolved) {
+            continue;
+        }
         let e = param_ui(ui, d, &params[d.key], 0);
         let lfo = m["generator"]["anim"].get(d.key).filter(|l| l.is_object());
         if let Some(r) = &e.resp {
@@ -862,10 +879,25 @@ impl View {
                 }
             });
         });
+        if self.preset_menu {
+            ui.horizontal(|ui| {
+                if ui.small_button("Save preset…").clicked() {
+                    actions.push(crate::presets::save(s));
+                    self.preset_menu = false;
+                }
+                if ui.small_button("Load preset…").clicked() {
+                    actions.extend(crate::presets::load(s));
+                    self.preset_menu = false;
+                }
+            });
+        }
         // Resample: the comp's render fed back into this clip (S: this frame; Ctrl+J: consolidate its span).
         ui.horizontal(|ui| {
             if ui.button("Resample").on_hover_text("Render this frame into the clip's sources (S)").clicked() {
                 actions.push(Action::Resample(None, None));
+            }
+            if ui.button("Preset…").on_hover_text("Save this clip's look as a preset file, or load one (also in the File menu)").clicked() {
+                self.preset_menu = !self.preset_menu;
             }
             if ui.button("Consolidate").on_hover_text("Render the clip's span (or the loop) into a video that becomes its only source, so the look is baked and the chain can start again (Ctrl+J)").clicked() {
                 actions.push(Action::Consolidate(None));
@@ -978,14 +1010,67 @@ impl View {
             time_controls(ui, clip, &kid, "clip.set", true, actions);
         }
 
+        // The transition into the next clip (a clip starting where this one ends): kind, length and direction.
+        let end = clip["start"].as_f64().unwrap_or(0.0) + clip["length"].as_f64().unwrap_or(0.0);
+        let cut = s.comp["tracks"].as_array().into_iter().flatten().find(|t| t["clips"].as_array().is_some_and(|ks| ks.iter().any(|k| k["id"] == kid.as_str()))).is_some_and(|t| {
+            t["clips"].as_array().into_iter().flatten().any(|k| k["id"] != kid.as_str() && (k["start"].as_f64().unwrap_or(-9.0) - end).abs() < 0.5)
+        });
+        let tr = clip.get("transition").filter(|t| t.is_object());
+        if cut || tr.is_some() {
+            ui.separator();
+            ui.horizontal(|ui| {
+                theme::heading(ui, "Transition");
+                ui.label(RichText::new("into the next clip (Ctrl+T)").small().color(T.dim));
+            });
+            let kind = tr.and_then(|t| t["type"].as_str()).unwrap_or("none").to_string();
+            ui.horizontal(|ui| {
+                let mut pick = kind.clone();
+                egui::ComboBox::from_id_salt(("trans", &kid)).selected_text(&pick).show_ui(ui, |ui| {
+                    for t in std::iter::once("none").chain(commands::TRANSITION_TYPES) {
+                        ui.selectable_value(&mut pick, t.to_string(), t);
+                    }
+                });
+                if pick != kind {
+                    actions.push(Action::Run("clip.transition".into(), json!({ "clip": kid, "type": pick })));
+                }
+                if let Some(t) = tr {
+                    let mut len = t["length"].as_f64().unwrap_or(15.0);
+                    let r = ui.add(egui::DragValue::new(&mut len).range(1.0..=240.0).suffix(" frames")).on_hover_text("How long it runs over the next clip's first frames");
+                    if r.changed() {
+                        actions.push(Action::Merged("clip.transition".into(), json!({ "clip": kid, "type": kind, "length": len.round() }), format!("trlen:{kid}")));
+                    }
+                    if r.drag_stopped() || r.lost_focus() {
+                        actions.push(Action::EndMerge);
+                    }
+                    if kind == "wipe" || kind == "slitscan" {
+                        let dir = t["dir"].as_str().unwrap_or("right").to_string();
+                        let mut d = dir.clone();
+                        egui::ComboBox::from_id_salt(("trdir", &kid)).selected_text(&d).width(70.0).show_ui(ui, |ui| {
+                            for x in commands::TRANSITION_DIRS {
+                                ui.selectable_value(&mut d, x.to_string(), x);
+                            }
+                        });
+                        if d != dir {
+                            actions.push(Action::Run("clip.transition".into(), json!({ "clip": kid, "type": kind, "dir": d })));
+                        }
+                    }
+                }
+            });
+        }
+
         ui.separator();
         theme::heading(ui, if mosh { "Base mix" } else { "Fit" });
         let base = &clip["base"];
+        let resolved = crate::visible::with_defaults(engine::basemix::base_params(), base);
         for d in engine::basemix::base_params().iter() {
             if !mosh && !FIT_KEYS.contains(&d.key) {
                 continue;
             }
+            if !crate::visible::visible("base", d.key, &resolved) {
+                continue;
+            }
             let e = param_ui(ui, d, &base[d.key], sources.len());
+            help_tip(&e, "base", d.key);
             let lfo = clip["baseAnim"].get(d.key).filter(|l| l.is_object());
             if let Some(r) = &e.resp {
                 automate_menu(r, s, json!({ "base": kid, "param": d.key }), d.animatable.then_some(lfo.is_some()), actions);
@@ -1112,9 +1197,12 @@ impl View {
     pub fn node_settings(&mut self, ui: &mut egui::Ui, s: &Snap, node: &Value, sources: usize, actions: &mut Vec<Action>) {
         let nid = node["id"].as_str().unwrap_or("").to_string();
         let linked = node["linked"] == true;
+        if node["kind"] == "stack" && ui.small_button("Join with the stack it feeds").on_hover_text("One stack from this one and the stack wired after it (only that one, on its image port)").clicked() {
+            actions.push(Action::Run("node.join".into(), json!({ "node": nid })));
+        }
         match node["kind"].as_str().unwrap_or("") {
             "stack" if linked => {
-                ui.label(RichText::new("The clip's own chain: edit it on the rack's Clip tab.").small().color(T.dim));
+                ui.label(RichText::new("The clip's own chain: edit it on the rack's Clip tab (Split there cuts it in two).").small().color(T.dim));
             }
             "stack" => {
                 let chain = node["chain"].as_array().cloned().unwrap_or_default();
@@ -1125,8 +1213,13 @@ impl View {
             }
             "mix" => {
                 let base = &node["base"];
+                let resolved = crate::visible::with_defaults(engine::basemix::base_params(), base);
                 for d in engine::basemix::base_params().iter() {
+                    if !crate::visible::visible("base", d.key, &resolved) {
+                        continue;
+                    }
                     let e = param_ui(ui, d, &base[d.key], sources);
+                    help_tip(&e, "base", d.key);
                     if let Some(r) = &e.resp {
                         automate_menu(r, s, json!({ "base": nid, "param": d.key }), None, actions);
                     }
@@ -1138,6 +1231,11 @@ impl View {
     }
 
     fn chain(&mut self, ui: &mut egui::Ui, s: &Snap, chain: &[Value], target: &str, sources: usize, actions: &mut Vec<Action>) {
+        // A stack node's chain (a graph's own stack, or a graph clip's linked one) splits in two at an effect.
+        let stack_node: Option<String> = target.strip_prefix("node:").map(str::to_string).or_else(|| {
+            let k = s.comp["tracks"].as_array()?.iter().find_map(|t| t["clips"].as_array()?.iter().find(|k| k["id"] == target))?;
+            k["graph"]["nodes"].as_array()?.iter().find(|n| n["kind"] == "stack" && n["linked"] == true)?["id"].as_str().map(str::to_string)
+        });
         for (i, fx) in chain.iter().enumerate() {
             let fid = fx["id"].as_str().unwrap_or("").to_string();
             let Some(def) = engine::effects::effect(fx["type"].as_str().unwrap_or("")) else {
@@ -1153,7 +1251,28 @@ impl View {
                     if ui.checkbox(&mut on, "").on_hover_text("On / off").changed() {
                         actions.push(Action::Run("effect.set".into(), json!({ "effect": fid, "on": on })));
                     }
-                    ui.label(RichText::new(def.label).strong().color(if on { T.text } else { T.dim }));
+                    // The name: drag it onto another effect's name to move it there.
+                    let l = ui.add(egui::Label::new(RichText::new(def.label).strong().color(if on { T.text } else { T.dim })).sense(egui::Sense::drag()));
+                    l.dnd_set_drag_payload((target.to_string(), i));
+                    if l.dragged() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    } else if l.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    }
+                    if let Some(p) = l.dnd_hover_payload::<(String, usize)>().filter(|p| p.0 == target && p.1 != i) {
+                        let y = if p.1 < i { l.rect.bottom() } else { l.rect.top() };
+                        ui.painter().hline(l.rect.left()..=ui.max_rect().right(), y, egui::Stroke::new(2.0, T.accent));
+                    }
+                    if let Some(p) = l.dnd_release_payload::<(String, usize)>().filter(|p| p.0 == target && p.1 != i) {
+                        let moved = chain[p.1]["id"].clone();
+                        actions.push(Action::Run("effect.move".into(), json!({ "effect": moved, "delta": i as i64 - p.1 as i64 })));
+                    }
+                    let tip = crate::help::effect(fx["type"].as_str().unwrap_or("")).unwrap_or("");
+                    l.on_hover_text(format!("{tip}{}Drag onto another effect to move it.", if tip.is_empty() { "" } else { " " }));
+                    // Its render time (the last frames, smoothed); orange over 25 ms, as in the Electron rack.
+                    if let Some(ms) = engine::timing::ms(&fid).filter(|_| on) {
+                        ui.label(RichText::new(format!("{ms:.0} ms")).small().color(if ms > 25.0 { T.warn } else { T.dim })).on_hover_text("How long this effect took on the last frames");
+                    }
                     if lfos > 0 {
                         ui.label(RichText::new(format!("LFO {lfos}")).small().color(T.accent)).on_hover_text("Settings swept by an LFO");
                     }
@@ -1167,6 +1286,11 @@ impl View {
                         if i > 0 && ui.small_button("^").clicked() {
                             actions.push(Action::Run("effect.move".into(), json!({ "effect": fid, "delta": -1 })));
                         }
+                        if let Some(n) = stack_node.as_ref().filter(|_| i > 0)
+                            && ui.small_button("Split").on_hover_text("Split the stack here: this effect and the ones after it go to a new stack wired after it").clicked()
+                        {
+                            actions.push(Action::Run("node.split".into(), json!({ "node": n, "at": i })));
+                        }
                         if ui.small_button("Dup").on_hover_text("Duplicate").clicked() {
                             actions.push(Action::Run("effect.duplicate".into(), json!({ "effect": fid })));
                         }
@@ -1177,8 +1301,14 @@ impl View {
                 })
                 .body(|ui| {
                     seed_mode(ui, fx, &fid, actions);
+                    let resolved = crate::visible::with_defaults(&def.params, &fx["params"]);
+                    let kind = fx["type"].as_str().unwrap_or("");
                     for d in &def.params {
+                        if !crate::visible::visible(kind, d.key, &resolved) {
+                            continue;
+                        }
                         let e = param_ui(ui, d, &fx["params"][d.key], sources);
+                        help_tip(&e, kind, d.key);
                         let lfo = fx["anim"].get(d.key).filter(|l| l.is_object());
                         let can = d.animatable && matches!(d.kind, Kind::Number { .. } | Kind::Enum { .. } | Kind::Bool { .. });
                         if let Some(r) = &e.resp {

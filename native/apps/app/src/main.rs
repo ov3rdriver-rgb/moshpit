@@ -11,6 +11,7 @@ mod bin;
 mod codecmosh;
 mod edits;
 mod exports;
+mod gizmo;
 mod help;
 mod host;
 mod mixer;
@@ -18,6 +19,7 @@ mod monitor;
 mod nodes;
 mod panels;
 mod perform;
+mod presets;
 mod rack;
 mod recent;
 mod resample;
@@ -25,6 +27,7 @@ mod tempo;
 mod theme;
 mod timeline;
 mod variations;
+mod visible;
 
 // Frames are large and render threads allocate them at once: Windows' default heap serialises that.
 #[global_allocator]
@@ -121,6 +124,8 @@ pub enum Action {
     AddMosh,
     /// Close the gap at the playhead on the current track.
     CloseGap,
+    /// Show the Fit handles on the monitor.
+    Handles(bool),
     /// Group picture tracks into a comp behind one clip (Ctrl+G with tracks selected).
     GroupTracks(Vec<String>),
     Status(String),
@@ -606,6 +611,10 @@ impl App {
                 Action::CloseGap => {
                     drop(d);
                     self.close_gap(s)
+                }
+                Action::Handles(h) => {
+                    self.monitor.gizmo = h;
+                    Ok(())
                 }
                 Action::GroupTracks(tracks) => {
                     if tracks.is_empty() {
@@ -1195,6 +1204,14 @@ impl App {
                 if ui.button("Export…  Ctrl+E").clicked() {
                     self.export_dialog = Some(exports::Dialog::new(s));
                 }
+                if ui.button("Save preset of the clip…").on_hover_text("The selected clip's base mix and chain, with the comp's seed and size, as a prototype-style preset file").clicked() {
+                    actions.push(presets::save(s));
+                    ui.close();
+                }
+                if ui.button("Load preset into the clip…").clicked() {
+                    actions.extend(presets::load(s));
+                    ui.close();
+                }
                 ui.menu_button("Export this frame as PNG", |ui| {
                     let comp_long = s.comp["longSide"].as_f64().unwrap_or(1024.0);
                     for (label, long) in [(format!("Comp size ({comp_long:.0})"), comp_long), ("2K (2048)".into(), 2048.0), ("4K (4096)".into(), 4096.0), ("8K (8192)".into(), 8192.0)] {
@@ -1587,6 +1604,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
+            // The rack shows each effect's render time.
+            engine::timing::enable(true);
             Ok(Box::new(App {
                 ctl: ctl.clone(),
                 lib: lib.clone(),

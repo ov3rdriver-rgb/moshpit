@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 164 YES, 23 PARTIAL, 37 NO** (plus 2 n/a). Closed since the audit (2026-11-09): F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 176 YES, 19 PARTIAL, 29 NO** (plus 2 n/a). Closed since the audit (2026-11-09): visibleWhen, setting help, drag reorder, per-effect ms, the transition panel, presets, split and join stacks, the Fit handles, enum automation, bin items as sources, F9-F12, Ctrl+K with auto-select, Ctrl+T, Ctrl+L, close gap, + Mosh, markers and sections, clip colours, take chips, track multi-select and groups, track height, zoom slider, follow toggle, break apart, resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -28,8 +28,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Project | Window title shows project name + dirty mark | E:main/index.ts:266 | YES | The OS title is the project name, with a dirty mark (2026-11-09) |
 | Project | Double-click .mosh in Explorer (file association) | apps/desktop/electron-builder.yml:13 | NO | No association in N:../Cargo.toml packager config |
 | Project | Single instance: second launch opens the file in the running app | E:main/index.ts:287-296 | NO | |
-| Project | Preset save (v1 JSON from the selected clip) | E:controller.ts:536, App.tsx:186 | NO | |
-| Project | Preset load into the selected clip | E:controller.ts:545, App.tsx:189 | NO | `preset.import` command exists (API only); CLI renders presets over sources (C:main.rs:29) |
+| Project | Preset save (v1 JSON from the selected clip) | E:controller.ts:536, App.tsx:186 | YES | N:presets.rs: File menu and the rack's Preset… (app.preset for scripts) (2026-11-09) |
+| Project | Preset load into the selected clip | E:controller.ts:545, App.tsx:189 | YES | N:presets.rs through preset.import; rack-native.mjs round-trips one (2026-11-09) |
 
 ## 2. Bin and import
 
@@ -43,7 +43,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Bin | Thumbnails / filmstrips of bin items | E:components/MediaBin.tsx:72 | NO | Text rows only (N:bin.rs:49-58) |
 | Bin | Double-click / button places at playhead on selected track | E:MediaBin.tsx:70 | YES | N:bin.rs:51, 61; main.rs:438 |
 | Bin | Drag bin item onto a track / onto the Clip tab | E:MediaBin.tsx:69 | NO | |
-| Bin | "→ clip": add bin item as a source of the selected clip | E:MediaBin.tsx:88-98 | PARTIAL | Rack "Add source…" for mosh clips only (N:rack.rs:633-643) |
+| Bin | "→ clip": add bin item as a source of the selected clip | E:MediaBin.tsx:88-98 | YES | Bin "src" button and right-click "Add as a source of the selected clip" (a media clip becomes a mosh clip, one undo step) (2026-11-09) |
 | Bin | Video brings its sound, linked, on an audio track | E:controller.ts:421 | YES | N:main.rs:457-462 |
 | Bin | Generators: + Solid, + Gradient, + Text | E:MediaBin.tsx:47-54, controller.ts:315 | YES | Bin buttons; settings under the source on the clip rack (N:rack.rs generator_settings); `app.generator` (2026-11-09) |
 | Bin | Text generator font picker from installed fonts | E:fonts.ts, components/Params.tsx:22 | YES | Installed fonts list plus a free field (engine::fonts::families) (2026-11-09) |
@@ -59,8 +59,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 |---|---|---|---|---|
 | Rack | Clip / Comp tabs | E:components/Rack.tsx | YES | N:rack.rs:335-351 (also Track, Automation) |
 | Rack | Controls generated from effect schemas | E:components/Params.tsx | YES | N:rack.rs:53-121 |
-| Rack | `visibleWhen`: params hidden when irrelevant | E:Params.tsx:207 | NO | Native ParamDef has no visibility rule (K:engine/src/params.rs); every param always shows |
-| Rack | Per-param help tooltips (paramHelp) | E:Params.tsx:48, 209 | NO | Labels only |
+| Rack | `visibleWhen`: params hidden when irrelevant | E:Params.tsx:207 | YES | N:visible.rs: the TypeScript rules (32, by effect type and the base mix) applied in the rack, node panel and generator settings (2026-11-09) |
+| Rack | Per-param help tooltips (paramHelp) | E:Params.tsx:48, 209 | YES | N:help.rs + help.json (exported from packages/engine/src/help.ts): settings and effect names (2026-11-09) |
 | Rack | Sources list, reorder, remove | E:Rack.tsx:98-100 | YES | N:rack.rs:602-618 |
 | Rack | Source in-point slider | E:Rack.tsx:118 | YES | N:rack.rs:619-629 |
 | Rack | Add "Tracks below" as source | E:Rack.tsx:133 | YES | N:rack.rs:640 |
@@ -68,9 +68,9 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Make mosh clip | E:Rack.tsx:128, ClipMenu.tsx:68 | YES | N:rack.rs:553 |
 | Rack | Break apart (mosh clip → media clips on stacked tracks) | E:Rack.tsx:138, ClipMenu.tsx:69 | YES | Clip menu Break apart on mosh clips with several sources (2026-11-09) |
 | Rack | Base mix params / Fit panel | E:Rack.tsx:457 | YES | N:rack.rs:646-658 |
-| Rack | Fit handles on the monitor (move/scale/rotate gizmo) | E:components/Gizmo.tsx | NO | |
+| Rack | Fit handles on the monitor (move/scale/rotate gizmo) | E:components/Gizmo.tsx | YES | N:gizmo.rs: the monitor's Handles toggle; move (Shift: axis), corners scale, top handle rotates (Shift: 15°), double-click resets; app.view {handles} (2026-11-09) |
 | Rack | Clip Time panel: speed, reverse, at-the-end (hold/loop/ping-pong) | E:Rack.tsx:242-259 | YES | N:rack.rs time_controls (2026-11-09) |
-| Rack | Transition panel: kind, direction, length | E:Rack.tsx:279-302 | PARTIAL | Kind via timeline right-click (N:timeline.rs:718-725); no direction, no length, no band drag |
+| Rack | Transition panel: kind, direction, length | E:Rack.tsx:279-302 | YES | Rack Transition section: kind, length (frames), direction for wipe and slit-scan (2026-11-09); no band drag on the timeline |
 | Rack | Audio clip panel: gain, speed, reverse | E:Rack.tsx:321-341 | YES | N:rack.rs audio_clip (2026-11-09), with fades and its track |
 | Rack | Takes: New, Audition (variations for the clip), use comp seed, prev/next | E:Rack.tsx:355-364 | YES | N:rack.rs:565-597 |
 | Rack | Takes: pick a specific take, forget a take (right-click) | E:Rack.tsx:364 | YES | Clip menu Takes (use, forget, comp seed) and the take chips (2026-11-09) |
@@ -78,14 +78,14 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Resample mode (add / replace all / replace #1) | E:Rack.tsx:24-44 | YES | N:rack.rs: the select on mosh clips, beside Resample and Consolidate buttons on every clip (2026-11-09) |
 | Rack | Add effect to chain | E:Rack.tsx:564 | YES | N:rack.rs:792-806 |
 | Rack | Effect on/off, remove, duplicate, reseed | E:Rack.tsx:537-550 | YES | N:rack.rs:758-778 |
-| Rack | Reorder effects by drag | E:Rack.tsx:502, 536 | PARTIAL | Up/down buttons only (N:rack.rs:767-772) |
+| Rack | Reorder effects by drag | E:Rack.tsx:502, 536 | YES | Drag an effect's name onto another (rack.rs, egui drag and drop), beside the up/down buttons (2026-11-09) |
 | Rack | Seed mode per effect (fixed, every frame, every N, beat, bar, onset, every loop) | E:Rack.tsx:410-440 | YES | N:rack.rs:248-283 |
-| Rack | Per-effect render time (ms, orange over 25) | E:Rack.tsx:542 | NO | Monitor shows whole-frame ms only (N:monitor.rs:165) |
+| Rack | Per-effect render time (ms, orange over 25) | E:Rack.tsx:542 | YES | K:engine/src/timing.rs (opt-in, the app turns it on); the rack shows each effect's ms, orange over 25 (2026-11-09) |
 | Rack | Pick colour from image (colour params) | E:Params.tsx:103-123, Stage.tsx:88 | YES | Pick button on every colour; click the monitor (N:monitor.rs Pick); `app.pick` (2026-11-09) |
 | Rack | Pick point on the monitor (Track effect anchor) | E:Params.tsx:68-78, Stage.tsx:79-86 | YES | Pick button on Anchor X sets X and Y from a click, one undo step (2026-11-09) |
 | Rack | Track insert chain on the rack (Track tab) | E:Rack.tsx (insert), Timeline.tsx:288 | YES | N:rack.rs:672-716 |
 | Rack | Sends panel | E:Rack.tsx:182-196 | YES | N:rack.rs:698-711 |
-| Rack | Split stack here / Join stacks (graphs) | E:Rack.tsx:517-528, 628-661 | NO | `node.split`/`node.join` API only |
+| Rack | Split stack here / Join stacks (graphs) | E:Rack.tsx:517-528, 628-661 | YES | Split on each effect (from the second) of a stack's chain, Join on a stack node's panel (2026-11-09) |
 | Rack | Comp tab: macros, triggers, MIDI/OSC, final chain | E:Rack.tsx:577+, Macros/Triggers/Controls.tsx | YES | N:rack.rs:524-534 |
 | Rack | Comp rename, Make main, Delete comp | E:Rack.tsx:579-594 | YES | Rack Comp tab (2026-11-09) |
 
@@ -137,7 +137,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Delete / ripple delete (Shift+Delete) | E:App.tsx:362, 406 | YES | N:timeline.rs:158-165 |
 | Timeline | Duplicate (Ctrl+D) | E:App.tsx:355 | YES | N:timeline.rs:166-172 |
 | Timeline | Disable / enable clip (D) | E:App.tsx:425, edits.ts:82 | YES | D, and right-click (2026-11-09) |
-| Timeline | Transitions (dissolve, wipe, bleed, stutter, slit-scan) | E:edits.ts:95, ClipMenu.tsx:59-64 | PARTIAL | Right-click type and Ctrl+T toggles a dissolve (2026-11-09); no direction/length panel yet |
+| Timeline | Transitions (dissolve, wipe, bleed, stutter, slit-scan) | E:edits.ts:95, ClipMenu.tsx:59-64 | YES | Right-click type, Ctrl+T, and the rack's Transition panel (kind, length, direction) (2026-11-09) |
 | Timeline | Multi-select (Shift/Ctrl-click), select forward (Y, Alt+Y) | E:App.tsx:375, 424; edits.ts:73 | YES | Shift/Ctrl-click, Y and Alt+Y; drag, delete, nudge, D and Ctrl+G act on the selection (2026-11-09) |
 | Timeline | Copy / paste clips (Ctrl+C/V), Ctrl-drag copy | E:App.tsx:429-438, CHANGELOG "Navigation" | YES | Ctrl+C / Ctrl+V at the playhead, spacing kept; Ctrl-drag drops a copy (2026-11-09) |
 | Timeline | Combine selected into a mosh clip (Ctrl+G) | E:App.tsx:355, ClipMenu.tsx:72 | YES | Ctrl+G on the selected picture clips (2026-11-09) |
@@ -196,7 +196,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
 | Automation | Right-click slider: Automate with a curve / from audio / Learn MIDI-OSC / macro map / select its automation | E:components/AutoPanel.tsx:13-65 | YES | N:rack.rs:177-220 |
-| Automation | Right-click on enum (dropdown) params to automate | E:Params.tsx:149, 174 | NO | Deliberately skipped (N:rack.rs:76-79); bools and numbers work |
+| Automation | Right-click on enum (dropdown) params to automate | E:Params.tsx:149, 174 | YES | The menu sits on the setting's label beside the dropdown (rack.rs) (2026-11-09) |
 | Automation | Curve clips on lanes: move, trim, split, delete, linked/independent copies | E:AutoTracks.tsx | YES | N:timeline.rs:44-47, 698-707 |
 | Automation | Inline curve editor: add/drag/delete points | E:AutoTracks.tsx:177 | YES | N:timeline.rs:534-674 |
 | Automation | Curve segment shapes (linear/curve/hold), tension drag | CHANGELOG "Inline automation editing" | NO | New points are always linear (N:timeline.rs:641) |

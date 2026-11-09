@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 147 YES, 26 PARTIAL, 51 NO** (plus 2 n/a). Closed since the audit (2026-11-09): CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 150 YES, 26 PARTIAL, 48 NO** (plus 2 n/a). Closed since the audit (2026-11-09): resample (S), resample range and consolidate (Ctrl+J) with the rack's mode, CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -75,7 +75,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Rack | Takes: New, Audition (variations for the clip), use comp seed, prev/next | E:Rack.tsx:355-364 | YES | N:rack.rs:565-597 |
 | Rack | Takes: pick a specific take, forget a take (right-click) | E:Rack.tsx:364 | NO | Prev/Next only |
 | Rack | Recipe apply to clip | E:App.tsx:150-170 | YES | N:rack.rs:556-560 |
-| Rack | Resample mode (add / replace all / replace #1) | E:Rack.tsx:24-44 | NO | |
+| Rack | Resample mode (add / replace all / replace #1) | E:Rack.tsx:24-44 | YES | N:rack.rs: the select on mosh clips, beside Resample and Consolidate buttons on every clip (2026-11-09) |
 | Rack | Add effect to chain | E:Rack.tsx:564 | YES | N:rack.rs:792-806 |
 | Rack | Effect on/off, remove, duplicate, reseed | E:Rack.tsx:537-550 | YES | N:rack.rs:758-778 |
 | Rack | Reorder effects by drag | E:Rack.tsx:502, 536 | PARTIAL | Up/down buttons only (N:rack.rs:767-772) |
@@ -103,8 +103,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Comp | Recipe dropdown (top bar) | E:App.tsx:150 | YES | Per clip on the rack (N:rack.rs:556) |
 | Comp | Variations grid (6 seeds, roll again, keep as take or comp seed), V | E:components/Stage.tsx:115-189 | YES | N:variations.rs, main.rs:609, 705 |
 | Comp | Shift+R next take | E:App.tsx:388 | YES | N:main.rs:613-617 |
-| Comp | Resample current frame into sources (S) | E:controller.ts:254, App.tsx:390 | NO | S is Split in native (N:timeline.rs:154). `resample.apply` API only |
-| Comp | Resample range / Consolidate (Ctrl+J) | E:exporter.ts:95-131, Transport.tsx:35 | NO | |
+| Comp | Resample current frame into sources (S) | E:controller.ts:254, App.tsx:390 | YES | N:resample.rs: S (split moved to Ctrl+K / Ctrl+B, as Electron), PNG in the resamples folder, media.add + resample.apply one undo step; app.resample (2026-11-09) |
+| Comp | Resample range / Consolidate (Ctrl+J) | E:exporter.ts:95-131, Transport.tsx:35 | YES | N:resample.rs: Resample range in the transport (the loop or the comp) and Ctrl+J (the clip's span or the loop, replace), ProRes 4444 in the export queue with the resample record; resample-native.mjs (2026-11-09) |
 | Comp | Recipe count and set | packages/engine RECIPES | YES | 12 recipes (K:engine still::recipes; NATIVE-PLAN N1) |
 
 ## 5. Monitor and transport
@@ -334,7 +334,7 @@ Ordered by how much they block switching for live sets, music videos and posters
 9. **Generators (solid, gradient, text) with font picker** (E:MediaBin.tsx:47, controller.ts:315, fonts.ts). Type on posters and lyric visuals.
 10. **Pick colour / pick point on the monitor + Fit gizmo + monitor zoom** (E:Params.tsx:68-123, Gizmo.tsx, Stage.tsx:17). Track and colour-blob tracker setup and poster composition depend on them.
 11. ~~**Export: PNG still at up to 8K, GIF, VP9 with alpha**~~ (done 2026-11-09) (E:controller.ts:521, packages/media FORMATS). Poster and social deliverables.
-12. **Resample (S) and Resample range / Consolidate (Ctrl+J)** (E:controller.ts:254, exporter.ts:95-131). The prototype's signature feedback loop.
+12. ~~**Resample (S) and Resample range / Consolidate (Ctrl+J)**~~ (done 2026-11-09) (E:controller.ts:254, exporter.ts:95-131). The prototype's signature feedback loop.
 13. **Codec datamosh** (E:ClipMenu.tsx:70-71, moshes.ts). The headline glitch; native's live version is still spike-only.
 14. **Editing speed tools: multi-select, copy/paste, slip/roll/slide, blade, nudge, F9–F12, close gap, J/K/L** (E:App.tsx:353-427, edits.ts, Timeline.tsx:35-49).
 15. **Comp switcher, nested comps from the bin, groups (Ctrl+G)** (E:Timeline.tsx:672-676, MediaBin.tsx:103, ClipMenu.tsx:52-58).

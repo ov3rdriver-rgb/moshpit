@@ -460,7 +460,8 @@ impl View {
         }
         ctx.input(|i| {
             let plain = i.modifiers.is_none();
-            let split = (i.key_pressed(Key::S) && plain) || ((i.key_pressed(Key::B) || i.key_pressed(Key::K)) && i.modifiers.command);
+            // S resamples (the Electron app's key); Ctrl+K and Ctrl+B split.
+            let split = (i.key_pressed(Key::B) || i.key_pressed(Key::K)) && i.modifiers.command;
             if split {
                 actions.push(Action::Run(lane.cmd("split"), json!({ "clip": primary, "frame": s.frame })));
             }
@@ -556,7 +557,7 @@ impl View {
             let sel = s.selected.clone();
             let lane = sel_lane.unwrap_or(Lane::Picture);
             let on = sel.is_some();
-            if ui.add_enabled(on, egui::Button::new("Split (S)")).clicked() {
+            if ui.add_enabled(on, egui::Button::new("Split")).on_hover_text("Split at the playhead (Ctrl+K)").clicked() {
                 actions.push(Action::Run(lane.cmd("split"), json!({ "clip": sel, "frame": s.frame })));
             }
             if ui.add_enabled(on, egui::Button::new("Delete")).clicked() {

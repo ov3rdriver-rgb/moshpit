@@ -862,6 +862,22 @@ impl View {
                 }
             });
         });
+        // Resample: the comp's render fed back into this clip (S: this frame; Ctrl+J: consolidate its span).
+        ui.horizontal(|ui| {
+            if ui.button("Resample").on_hover_text("Render this frame into the clip's sources (S)").clicked() {
+                actions.push(Action::Resample(None, None));
+            }
+            if ui.button("Consolidate").on_hover_text("Render the clip's span (or the loop) into a video that becomes its only source, so the look is baked and the chain can start again (Ctrl+J)").clicked() {
+                actions.push(Action::Consolidate(None));
+            }
+            if mosh {
+                let mut mode = s.resample_mode;
+                crate::resample::mode_select(ui, &mut mode);
+                if mode != s.resample_mode {
+                    actions.push(Action::ResampleMode(mode));
+                }
+            }
+        });
         // The clip's seed: the comp's, or its own (a take), which only this clip's effects follow.
         ui.horizontal(|ui| {
             let comp_seed = s.comp["seed"].as_i64().unwrap_or(0);

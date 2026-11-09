@@ -19,6 +19,7 @@ mod panels;
 mod perform;
 mod rack;
 mod recent;
+mod resample;
 mod tempo;
 mod theme;
 mod timeline;
@@ -97,6 +98,14 @@ pub enum Action {
     Input(Vec<egui::Event>, egui::Modifiers, host::Reply),
     /// Answer the recovery offer: bring the newest snapshot back (true) or drop it (false).
     Recover(bool),
+    /// Resample this frame into the target clip (a mode, or the rack's).
+    Resample(Option<resample::Mode>, Option<String>),
+    /// Resample a range (default: the loop, else the comp) into a clip (default: the target clip).
+    ResampleRange(Option<(f64, f64)>, Option<resample::Mode>, Option<String>),
+    /// Consolidate a clip (default: the target clip; Ctrl+J).
+    Consolidate(Option<String>),
+    /// The rack's resample mode.
+    ResampleMode(resample::Mode),
     Status(String),
 }
 
@@ -120,6 +129,8 @@ pub struct Snap {
     pub last_control: Option<String>,
     /// The loop region (in, out: frames, out exclusive), if one is set: playback loops it and export renders it.
     pub loop_range: Option<(f64, f64)>,
+    /// What Resample (S) does with the render in a clip.
+    pub resample_mode: resample::Mode,
 }
 
 impl Snap {
@@ -245,6 +256,9 @@ pub struct App {
     inject: std::collections::VecDeque<(Vec<egui::Event>, egui::Modifiers, host::Reply)>,
     /// Answers for injected input handled this frame (sent once it's drawn).
     injected: Vec<host::Reply>,
+    /// Resamples rendering, and what Resample does with the render (the rack's setting).
+    resampling: Vec<resample::Job>,
+    resample_mode: resample::Mode,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -315,6 +329,7 @@ impl App {
             learning: self.live.learn.clone(),
             last_control: self.live.last.clone(),
             loop_range: self.timeline.loop_range,
+            resample_mode: self.resample_mode,
         }
     }
 
@@ -524,6 +539,22 @@ impl App {
                 }),
                 Action::Status(m) => {
                     self.status = m;
+                    Ok(())
+                }
+                Action::Resample(mode, clip) => {
+                    drop(d);
+                    self.resample_frame(s, mode, clip)
+                }
+                Action::ResampleRange(range, mode, clip) => {
+                    drop(d);
+                    self.resample_range(s, range, mode, clip)
+                }
+                Action::Consolidate(clip) => {
+                    drop(d);
+                    self.consolidate(s, clip)
+                }
+                Action::ResampleMode(m) => {
+                    self.resample_mode = m;
                     Ok(())
                 }
             };
@@ -959,6 +990,12 @@ impl App {
             if i.key_pressed(Key::V) && i.modifiers.is_none() {
                 actions.push(Action::Variations);
             }
+            if i.key_pressed(Key::S) && i.modifiers.is_none() {
+                actions.push(Action::Resample(None, None));
+            }
+            if i.key_pressed(Key::J) && i.modifiers.command && !i.modifiers.shift {
+                actions.push(Action::Consolidate(None));
+            }
             if i.key_pressed(Key::R) && !i.modifiers.command {
                 if i.modifiers.shift {
                     match variations::target_clip(s) {
@@ -1157,6 +1194,9 @@ impl App {
                 self.timeline.set_loop(s, "clear");
             }
         }
+        if ui.small_button("Resample range").on_hover_text("Render the loop (or the comp) into a new video source of the selected clip (Ctrl+J consolidates the clip; S resamples this frame)").clicked() {
+            actions.push(Action::ResampleRange(None, None, None));
+        }
         if s.playing {
             ui.monospace(egui::RichText::new(format!("{:.1} fps", self.rate.2)).color(T.dim));
         }
@@ -1291,6 +1331,7 @@ impl eframe::App for App {
             }
         }
         self.poll_freezes();
+        self.poll_resamples();
         self.poll_moshes();
         // Recent projects follow the document; the window title shows its name and unsaved changes.
         self.recent.follow(s.path.as_deref());
@@ -1499,6 +1540,8 @@ fn main() -> eframe::Result {
                 shuttle: (0.0, 0.0, std::time::Instant::now()),
                 inject: Default::default(),
                 injected: vec![],
+                resampling: vec![],
+                resample_mode: resample::Mode::Add,
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

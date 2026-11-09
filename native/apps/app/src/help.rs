@@ -19,7 +19,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
         "Editing",
         &[
             ("A / T / B", "Selection / Trim / Blade tool"),
-            ("S, Ctrl+B, Ctrl+K", "split at the playhead"),
+            ("Ctrl+K, Ctrl+B", "split at the playhead"),
             ("Delete (Shift: ripple)", "remove the selection"),
             ("Shift/Ctrl-click", "select more"),
             ("Y / Alt+Y", "select forward on the track / every track"),
@@ -27,6 +27,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+C / Ctrl+V", "copy / paste clips"),
             ("Ctrl+D", "duplicate"),
             ("Ctrl+G", "combine into a mosh clip"),
+            ("Ctrl+J", "consolidate: render the clip into its only source"),
             ("D", "disable / enable"),
             ("Alt-drag", "slip (Trim tool: Alt on an edge rolls)"),
             ("Ctrl-drag", "drop a copy"),
@@ -34,7 +35,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Shift+Z", "fit the timeline"),
         ],
     ),
-    ("Look", &[("R / Shift+R", "reseed the comp / next take of the clip"), ("V", "variations"), ("Wheel on the monitor", "zoom (middle-drag pans, double-click fits)"), ("Right-click a setting", "automate, LFO, macro, MIDI / OSC learn")]),
+    ("Look", &[("R / Shift+R", "reseed the comp / next take of the clip"), ("V", "variations"), ("S", "resample this frame into the clip's sources"), ("Wheel on the monitor", "zoom (middle-drag pans, double-click fits)"), ("Right-click a setting", "automate, LFO, macro, MIDI / OSC learn")]),
 ];
 
 pub fn show(ctx: &egui::Context, open: &mut Open) {

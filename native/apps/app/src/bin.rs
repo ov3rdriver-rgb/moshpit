@@ -19,6 +19,9 @@ fn kind(m: &Value) -> &'static str {
 }
 
 fn detail(m: &Value) -> String {
+    if let Some(r) = crate::resample::describe(m) {
+        return format!("resample of {r}");
+    }
     let (w, h) = (m["width"].as_f64().unwrap_or(0.0), m["height"].as_f64().unwrap_or(0.0));
     match kind(m) {
         "video" => format!("{w}×{h} · {:.1} s · {:.2} fps{}", m["video"]["duration"].as_f64().unwrap_or(0.0), m["video"]["fps"].as_f64().unwrap_or(0.0), if m["video"]["hasAudio"] == true { " · sound" } else { "" }),

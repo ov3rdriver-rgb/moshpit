@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 17] = ["app.screenshot", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 19] = ["app.screenshot", "app.resample", "app.media", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -120,6 +120,41 @@ impl Inbox {
                             let _ = r.reply.send(Err("app.freeze needs a track.".into()));
                             continue;
                         }
+                    }
+                    let _ = r.reply.send(Ok(Value::Null));
+                }
+                "app.media" => {
+                    // The bin's items in full (state lists only id, name and kind): {id?} picks one.
+                    let all = ctl.doc().project["media"].as_array().cloned().unwrap_or_default();
+                    let r_ = match r.params["id"].as_str() {
+                        Some(id) => all.into_iter().find(|m| m["id"] == id).ok_or_else(|| format!("No media {id}.")),
+                        None => Ok(Value::Array(all)),
+                    };
+                    let _ = r.reply.send(r_);
+                }
+                "app.resample" => {
+                    // {clip?, mode?: add|replace|first, range?: true | [in, out], consolidate?: true}: S, Resample
+                    // range or Ctrl+J. The media item lands when the render finishes (poll state).
+                    let clip = r.params["clip"].as_str().map(str::to_string);
+                    let mode = match r.params["mode"].as_str() {
+                        None => None,
+                        Some(m) => match crate::resample::Mode::parse(m) {
+                            Some(m) => Some(m),
+                            None => {
+                                let _ = r.reply.send(Err(format!("app.resample mode is add, replace or first, not {m}.")));
+                                continue;
+                            }
+                        },
+                    };
+                    if r.params["consolidate"] == true {
+                        actions.push(Action::Consolidate(clip));
+                    } else if let Some(a) = r.params["range"].as_array() {
+                        let (i, o) = (a.first().and_then(Value::as_f64).unwrap_or(0.0), a.get(1).and_then(Value::as_f64).unwrap_or(0.0));
+                        actions.push(Action::ResampleRange(Some((i, o)), mode, clip));
+                    } else if r.params["range"] == true {
+                        actions.push(Action::ResampleRange(None, mode, clip));
+                    } else {
+                        actions.push(Action::Resample(mode, clip));
                     }
                     let _ = r.reply.send(Ok(Value::Null));
                 }

@@ -375,6 +375,13 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: resample and consolidate (2026-11-09)
+
+- **S** resamples this frame into the clip's sources: the selected clip, or else the top clip under the playhead. A media clip that gains a source becomes a mosh clip. Split moved to Ctrl+K and Ctrl+B, as in the Electron app.
+- **Resample range** in the transport renders the loop (or the whole comp) to ProRes 4444 with alpha in the export queue. The result goes in the clip, and its media item records the comp, frames and seed (the bin shows them).
+- **Consolidate** (Ctrl+J, or the rack's button) renders the clip's span, or the loop, into a video that becomes the clip's only source.
+- The rack's **Resample** select on mosh clips sets what a resample does: add to the sources, replace them all, or replace source 1. Each resample is one undo step. The files live in the resamples folder and are copied beside the project on save.
+- New control methods: `app.resample` and `app.media` (bin items in full). `apps/desktop/e2e/resample-native.mjs` drives the window through S and Ctrl+J and checks undo and the save copies.
 ## Native: CLI variations, batch, watch, and the MCP server (2026-11-09)
 
 - `cli variations <project.mosh> -n <count> -o <dir>` writes `variation-<seed>.png`. The seeds spread from the comp's own (+7919 each, as the Electron CLI does), so a run repeats and the first is the project as saved.

@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.pick {effect, key, u, v, color?}` picks an effect's colour (or its anchor, x and y) from the monitor at (u, v) as the rack's Pick and a click do, `app.generator {type}` adds a solid, gradient or text generator as the bin's buttons do, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.input {events, shift?, alt?, command?}` feeds keys, copy / paste and pointer presses and moves to the next frame (see `event`), with those modifiers held, and answers the timeline's layout (`{timeline: {laneLeft, ppf, scroll, ruler, clips: {id: [x0, y0, x1, y1]}, tool, selection}}`), `app.pick {effect, key, u, v, color?}` picks an effect's colour (or its anchor, x and y) from the monitor at (u, v) as the rack's Pick and a click do, `app.generator {type}` adds a solid, gradient or text generator as the bin's buttons do, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-type Reply = Sender<Result<Value, String>>;
+pub type Reply = Sender<Result<Value, String>>;
 
 struct Req {
     method: String,
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 13] = ["app.screenshot", "app.generator", "app.pick", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 14] = ["app.screenshot", "app.generator", "app.pick", "app.input", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -49,9 +49,40 @@ impl control::Host for Host {
     }
 }
 
+/// Modifiers held: `{shift, alt, command}`.
+fn modifiers(v: &Value) -> egui::Modifiers {
+    egui::Modifiers { shift: v["shift"] == true, alt: v["alt"] == true, ctrl: v["command"] == true, command: v["command"] == true, mac_cmd: false }
+}
+
+/// One input event for app.input: `{key, shift?, alt?, command?}` (pressed and released), `{copy: true}`,
+/// `{paste: text}`, or the pointer: `{move: [x, y]}`, `{down: [x, y]}`, `{up: [x, y]}` (points, primary button).
+fn event(v: &Value) -> Result<Vec<egui::Event>, String> {
+    let m = modifiers(v);
+    let pos = |k: &str| v[k].as_array().and_then(|a| Some(egui::pos2(a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32)));
+    if let Some(name) = v["key"].as_str() {
+        let key = egui::Key::from_name(name).ok_or_else(|| format!("app.input: no key {name}."))?;
+        return Ok([true, false].into_iter().map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: m }).collect());
+    }
+    if v["copy"] == true {
+        return Ok(vec![egui::Event::Copy]);
+    }
+    if let Some(t) = v["paste"].as_str() {
+        return Ok(vec![egui::Event::Paste(t.to_string())]);
+    }
+    if let Some(p) = pos("move") {
+        return Ok(vec![egui::Event::PointerMoved(p)]);
+    }
+    for (k, pressed) in [("down", true), ("up", false)] {
+        if let Some(p) = pos(k) {
+            return Ok(vec![egui::Event::PointerMoved(p), egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: m }]);
+        }
+    }
+    Err(format!("app.input: not an event: {v}"))
+}
+
 impl Inbox {
     /// Answer what the API asked since the last frame.
-    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>, perform: &crate::perform::Perform, recover: &[Value]) {
+    pub fn serve(&mut self, ctx: &egui::Context, ctl: &Control, actions: &mut Vec<Action>, perform: &crate::perform::Perform, recover: &[Value], geometry: &Value) {
         while let Ok(r) = self.rx.try_recv() {
             match r.method.as_str() {
                 "app.select" => {
@@ -114,6 +145,19 @@ impl Inbox {
                         actions.push(Action::Recover(b));
                     }
                     let _ = r.reply.send(Ok(json!(recover)));
+                }
+                "app.input" => {
+                    let res = r.params.get("events").and_then(Value::as_array).map(|evs| evs.iter().map(event).collect::<Result<Vec<_>, String>>()).unwrap_or(Ok(vec![]));
+                    // With events, the answer waits for the frame that handled them (and has that frame's layout).
+                    match res.map(|evs| evs.into_iter().flatten().collect::<Vec<egui::Event>>()) {
+                        Ok(evs) if !evs.is_empty() => actions.push(Action::Input(evs, modifiers(&r.params), r.reply)),
+                        Ok(_) => {
+                            let _ = r.reply.send(Ok(json!({ "timeline": geometry })));
+                        }
+                        Err(e) => {
+                            let _ = r.reply.send(Err(e));
+                        }
+                    }
                 }
                 "app.pick" => {
                     // As the rack's Pick and a click on the monitor: an effect's colour (or anchor x and y) from (u, v).

@@ -375,6 +375,14 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: editing tools (2026-11-09)
+
+- **Tools** (A, T, B, and buttons in the timeline bar), as in Resolve and the Electron app. Selection: drag moves, edges trim, Alt-drag slips the content under the clip, Ctrl-drag drops a copy. Trim: edges ripple-trim (the clips after follow), Alt on an edge rolls the edit point with the neighbour, the top half slips, the bottom half slides the clip between its neighbours. Blade: click a clip to cut it there (snapped). Picture clips; sound and automation clips keep move and trim.
+- **Multi-select**: Shift- or Ctrl-click adds or removes a clip; Y selects the selected clip's track from the playhead on, Alt+Y every track. Dragging a selected clip moves the whole selection; Delete (Shift: ripple), D (disable / enable), **, .** (nudge a frame, Shift 5) and Ctrl+G (combine into a mosh clip) work on all of it, each one undo step.
+- **Ctrl+C / Ctrl+V**: copy picture clips, paste them at the playhead from the selected track down, spacing kept. **Up / Down** jump to the previous / next edit point. **Ctrl+K** splits too, **Shift+Z** fits the view.
+- **J / K / L**: L plays (again: 2×, 4×, 8×), J runs backwards (again: faster), K stops. Shuttling moves the playhead and the monitor shows what it can render, without sound.
+- `app.input {events}` feeds keys, copy / paste and the mouse to the window (through egui, as real input) and answers the timeline's layout, so scripts drive the UI; `apps/desktop/e2e/editing-native.mjs` uses it for all of the above.
+
 ## Native: pick from the monitor (2026-11-09)
 
 - Every colour setting (effects, base mix, generators) has a **Pick** button, and so has an anchor (Track's Anchor X with its Y): the monitor gets a crosshair and an accent border, shows what a click would set (the colour swatch and hex, or the point as 0–1), and a click sets it, one undo step (x and y together). Esc cancels. The colour comes from the picture shown. `app.pick {effect, key, u, v, color?}` does the same from the control API; `apps/desktop/e2e/pick-native.mjs` checks both.

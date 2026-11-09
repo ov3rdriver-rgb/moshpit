@@ -80,6 +80,8 @@ pub enum Action {
     Pick(Option<monitor::Pick>),
     /// Click the monitor at (u, v) (0-1) for the waiting pick (the control API's app.pick).
     PickAt(f64, f64),
+    /// Input for the next frames (the control API's app.input): events with modifiers held.
+    Input(Vec<egui::Event>, egui::Modifiers, host::Reply),
     /// Answer the recovery offer: bring the newest snapshot back (true) or drop it (false).
     Recover(bool),
     Status(String),
@@ -215,6 +217,13 @@ pub struct App {
     recover: Vec<autosave::Snapshot>,
     /// A setting waiting for a click on the monitor.
     pick: Option<monitor::Pick>,
+    /// J/K/L shuttle: frames of comp time per frame of real time (negative: backwards; 0: off), where the playhead
+    /// is between frames, and when it last moved.
+    shuttle: (f64, f64, std::time::Instant),
+    /// Injected input waiting for its frame, one batch a frame.
+    inject: std::collections::VecDeque<(Vec<egui::Event>, egui::Modifiers, host::Reply)>,
+    /// Answers for injected input handled this frame (sent once it's drawn).
+    injected: Vec<host::Reply>,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -226,6 +235,16 @@ struct Freezing {
     from: f64,
     to: f64,
     again: bool,
+}
+
+/// Wake the next frame from outside this one (a repaint asked for inside a pass can wait for other input when the
+/// window is in the background).
+fn wake(ctx: &egui::Context) {
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        ctx.request_repaint();
+    });
 }
 
 fn project_of(v: &Value) -> Result<model::Project, String> {
@@ -373,6 +392,11 @@ impl App {
                         None => self.status.clone(),
                     };
                     self.pick = p;
+                    Ok(())
+                }
+                Action::Input(evs, mods, reply) => {
+                    self.inject.push_back((evs, mods, reply));
+                    wake(&self.ctx);
                     Ok(())
                 }
                 Action::PickAt(u, v) => {
@@ -662,6 +686,50 @@ impl App {
     }
 
     /// Keep the player in step with the document: start, restart after an edit, stop.
+    /// J/K/L (player.ts shuttle): J plays backwards (again: faster, to 8×), L forwards (from playing: 2×, 4×, 8×), K
+    /// stops. Shuttling moves the playhead and the monitor renders what it can (no sound); 1× forwards is plain play.
+    fn shuttle_key(&mut self, dir: i32, s: &Snap, actions: &mut Vec<Action>) {
+        let rate = self.shuttle.0;
+        let next = match dir {
+            0 => 0.0,
+            1 if rate > 0.0 => (rate * 2.0).min(8.0),
+            1 if s.playing => 2.0,
+            1 => 1.0,
+            _ if rate < 0.0 => (rate * 2.0).max(-8.0),
+            _ => -1.0,
+        };
+        if s.playing && next != 1.0 {
+            actions.push(Action::TogglePlay);
+        }
+        if next == 1.0 && !s.playing {
+            actions.push(Action::TogglePlay);
+            self.shuttle.0 = 0.0;
+            return;
+        }
+        self.shuttle = (next, s.frame, std::time::Instant::now());
+        wake(&self.ctx);
+        self.status = if next == 0.0 { "Stopped.".into() } else { format!("Shuttle {}{}×", if next < 0.0 { "back " } else { "" }, next.abs()) };
+    }
+
+    fn drive_shuttle(&mut self, ctx: &egui::Context, s: &Snap) {
+        let (rate, at, since) = self.shuttle;
+        if rate == 0.0 {
+            return;
+        }
+        if s.playing {
+            self.shuttle.0 = 0.0;
+            return;
+        }
+        let now = std::time::Instant::now();
+        let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+        let last = (s.comp["frames"].as_f64().unwrap_or(1.0) - 1.0).max(0.0);
+        let pos = (at + rate * fps * now.duration_since(since).as_secs_f64()).clamp(0.0, last);
+        self.ctl.doc().set_playhead(pos.round(), false);
+        self.shuttle = if pos <= 0.0 || pos >= last { (0.0, pos, now) } else { (rate, pos, now) };
+        ctx.request_repaint();
+        wake(ctx);
+    }
+
     fn drive_player(&mut self, s: &Snap) {
         let want = s.playing;
         let range = s.play_range();
@@ -727,6 +795,7 @@ impl App {
             return;
         }
         let last = (s.comp["frames"].as_f64().unwrap_or(1.0) - 1.0).max(0.0);
+        let mut shuttle = None;
         ctx.input(|i| {
             if i.key_pressed(Key::Space) {
                 actions.push(Action::TogglePlay);
@@ -764,6 +833,11 @@ impl App {
             if i.key_pressed(Key::M) && i.modifiers.is_none() {
                 actions.push(Action::Run("marker.add".into(), json!({ "frame": s.frame.round() })));
             }
+            for (k, dir) in [(Key::J, -1), (Key::K, 0), (Key::L, 1)] {
+                if i.key_pressed(k) && i.modifiers.is_none() {
+                    shuttle = Some(dir);
+                }
+            }
             if i.key_pressed(Key::Home) {
                 actions.push(Action::Seek(0.0));
             }
@@ -771,6 +845,9 @@ impl App {
                 actions.push(Action::Seek(last));
             }
         });
+        if let Some(dir) = shuttle {
+            self.shuttle_key(dir, s, actions);
+        }
         // Performing: keys 1–6 load a recipe onto the selected clip (or the first one).
         if self.perform.output {
             let recipes = engine::still::recipes();
@@ -901,13 +978,23 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some((evs, mods, reply)) = self.inject.pop_front() {
+            raw.events.push(egui::Event::ModifiersChanged(mods));
+            raw.events.extend(evs);
+            self.injected.push(reply);
+            ctx.request_repaint();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let s = self.snap();
         let mut actions = vec![];
         let pending: Vec<serde_json::Value> = self.recover.iter().map(|r| json!({ "name": r.name(), "path": r.path, "time": r.time })).collect();
-        self.host.serve(&ctx, &self.ctl, &mut actions, &self.perform, &pending);
+        self.host.serve(&ctx, &self.ctl, &mut actions, &self.perform, &pending, &self.timeline.geometry);
         self.drive_player(&s);
+        self.drive_shuttle(&ctx, &s);
         // While playing, the player's frames go to the monitor and set the playhead.
         if let Some(p) = &mut self.playing {
             if let Some((f, img)) = p.player.take() {
@@ -1082,6 +1169,13 @@ impl eframe::App for App {
         }
 
         self.apply(actions, &s);
+        // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
+        for reply in self.injected.drain(..) {
+            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry })));
+        }
+        if !self.inject.is_empty() {
+            wake(&ctx);
+        }
         // The document's playhead runs round the same loop as the player between its frames (synced after this
         // frame's actions, so a loop set by the API holds before the next play).
         {
@@ -1185,6 +1279,9 @@ fn main() -> eframe::Result {
                 autosave: autosave::Autosave::default(),
                 recover,
                 pick: None,
+                shuttle: (0.0, 0.0, std::time::Instant::now()),
+                inject: Default::default(),
+                injected: vec![],
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

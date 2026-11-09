@@ -38,7 +38,7 @@ impl Snapping {
 fn placed(d: &Drag, snap: &dyn Fn(f64, &str) -> f64) -> (f64, f64) {
     let delta = d.now - d.grab;
     match d.kind {
-        DragKind::Move => {
+        DragKind::Move | DragKind::Copy => {
             let raw = (d.start + delta).max(0.0);
             let a = snap(raw, &d.clip);
             let b = snap(raw + d.length, &d.clip) - d.length;
@@ -107,6 +107,52 @@ enum DragKind {
     LoopMove,
     /// A curve point: its index in the pattern.
     Point(usize),
+    /// Picture clips only: the content under the clip (Alt-drag, or the Trim tool's top half), the clip between its
+    /// neighbours (the Trim tool's bottom half), an edge that ripples the clips after it (Trim tool), an edit point
+    /// rolled with the neighbour (Alt on an edge with the Trim tool), and a copy (Ctrl-drag).
+    Slip,
+    Slide,
+    RippleStart,
+    RippleEnd,
+    RollStart,
+    RollEnd,
+    Copy,
+}
+
+/// What a Trim-tool drag (or a slip) will do, shown by the pointer while dragging.
+fn trim_tool_label(d: &Drag) -> Option<String> {
+    let df = (d.now - d.grab).round();
+    let what = match d.kind {
+        DragKind::Slip => "slip",
+        DragKind::Slide => "slide",
+        DragKind::RippleStart | DragKind::RippleEnd => "ripple",
+        DragKind::RollStart | DragKind::RollEnd => "roll",
+        _ => return None,
+    };
+    Some(format!("{what} {df:+}"))
+}
+
+/// The timeline's tools (as in Resolve): Selection (A) moves and trims, Trim (T) ripples, rolls, slips and slides,
+/// Blade (B) cuts where you click.
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+pub enum Tool {
+    #[default]
+    Select,
+    Trim,
+    Blade,
+}
+
+/// What a drag on a picture clip does, by tool, modifiers and where it was grabbed (Timeline.tsx dragKind).
+fn picture_drag(tool: Tool, edge: Option<DragKind>, top_half: bool, alt: bool, copy: bool) -> DragKind {
+    match (tool, edge) {
+        (Tool::Trim, Some(DragKind::TrimStart)) => if alt { DragKind::RollStart } else { DragKind::RippleStart },
+        (Tool::Trim, Some(_)) => if alt { DragKind::RollEnd } else { DragKind::RippleEnd },
+        (Tool::Trim, None) => if top_half { DragKind::Slip } else { DragKind::Slide },
+        (_, Some(e)) => e,
+        (_, None) if alt => DragKind::Slip,
+        (_, None) if copy => DragKind::Copy,
+        _ => DragKind::Move,
+    }
 }
 
 struct Drag {
@@ -147,6 +193,13 @@ pub struct View {
     /// The comp length and lane width the view was fitted to, while it stays fitted (no zoom since): a change
     /// refits it.
     fitted: Option<(f64, f32)>,
+    pub tool: Tool,
+    /// Clips selected along with the document's selection (Shift/Ctrl-click, Y).
+    pub also: Vec<String>,
+    /// Copied picture clips: frames after the first one's start, tracks below the first one's, and the clip.
+    clipboard: Vec<(f64, usize, Value)>,
+    /// The last frame's layout (clip rectangles, frame to x), for the control API.
+    pub geometry: Value,
 }
 
 impl View {
@@ -219,32 +272,179 @@ fn pattern_x(k: &Value, len: f64, f: f64) -> f64 {
     if k["loop"] == true { x.rem_euclid(len) } else { x }
 }
 
+/// A clip of the comp in any lane, with its lane and track index.
+fn find_clip<'a>(s: &'a Snap, id: &str) -> Option<(Lane, usize, &'a Value)> {
+    [Lane::Picture, Lane::Sound, Lane::Auto].into_iter().find_map(|l| {
+        s.comp[l.key()].as_array()?.iter().enumerate().find_map(|(ti, t)| t["clips"].as_array()?.iter().find(|k| k["id"] == id).map(|k| (l, ti, k)))
+    })
+}
+
+/// Every edit point of the comp (picture and sound clips' starts and ends, 0 and the end), sorted.
+fn edit_points(s: &Snap) -> Vec<f64> {
+    let mut v = vec![0.0, s.comp["frames"].as_f64().unwrap_or(1.0)];
+    for l in [Lane::Picture, Lane::Sound] {
+        for t in s.comp[l.key()].as_array().into_iter().flatten() {
+            for k in clips(t) {
+                let st = k["start"].as_f64().unwrap_or(0.0);
+                v.push(st);
+                v.push(st + k["length"].as_f64().unwrap_or(0.0));
+            }
+        }
+    }
+    v.sort_by(f64::total_cmp);
+    v.dedup();
+    v
+}
+
+/// The next edit point after `f` (dir 1) or before it (dir -1).
+pub fn jump(points: &[f64], f: f64, dir: i32) -> Option<f64> {
+    if dir > 0 { points.iter().copied().find(|p| *p > f + 0.5) } else { points.iter().rev().copied().find(|p| *p < f - 0.5) }
+}
+
 impl View {
+    /// The selected clips: the document's selection first, then the ones selected with it.
+    pub fn selection(&self, s: &Snap) -> Vec<String> {
+        let mut v: Vec<String> = s.selected.iter().filter(|x| find_clip(s, x).is_some()).cloned().collect();
+        for a in &self.also {
+            if !v.contains(a) && find_clip(s, a).is_some() {
+                v.push(a.clone());
+            }
+        }
+        v
+    }
+
+    /// Select clips: the first as the document's selection, the rest with it.
+    fn select_all(&mut self, ids: Vec<String>, actions: &mut Vec<Action>) {
+        actions.push(Action::Select(ids.first().cloned()));
+        self.also = ids.into_iter().skip(1).collect();
+    }
+
     pub fn shortcuts(&mut self, ctx: &egui::Context, s: &Snap, actions: &mut Vec<Action>) {
-        let Some(sel) = s.selected.clone() else { return };
-        let lane = lane_of(s, &sel);
+        let key = format!("keys:{}", s.rev);
+        let one_step = |actions: &mut Vec<Action>, runs: Vec<(String, Value)>| {
+            for (name, args) in runs {
+                actions.push(Action::Merged(name, args, key.clone()));
+            }
+            actions.push(Action::EndMerge);
+        };
+        // Copy and paste come as events (Ctrl+C / Ctrl+V), not key presses.
+        let (copy, paste) = ctx.input(|i| (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))));
+        let sel = self.selection(s);
         ctx.input(|i| {
-            let split = (i.key_pressed(Key::S) && i.modifiers.is_none()) || (i.key_pressed(Key::B) && i.modifiers.command);
+            let plain = i.modifiers.is_none();
+            for (k, tool, name) in [(Key::A, Tool::Select, "Selection: drag moves, edges trim, Alt slips, Ctrl copies"), (Key::T, Tool::Trim, "Trim: edges ripple (Alt rolls), the top half slips, the bottom half slides"), (Key::B, Tool::Blade, "Blade: click a clip to cut it there")] {
+                if plain && i.key_pressed(k) {
+                    self.tool = tool;
+                    actions.push(Action::Status(format!("Tool: {name}.")));
+                }
+            }
+            // Up / down: the previous or next edit point.
+            for (k, dir) in [(Key::ArrowUp, -1), (Key::ArrowDown, 1)] {
+                if plain && i.key_pressed(k) {
+                    if let Some(f) = jump(&edit_points(s), s.frame, dir) {
+                        actions.push(Action::Seek(f));
+                    }
+                }
+            }
+            if i.key_pressed(Key::Z) && i.modifiers.shift && !i.modifiers.command {
+                self.ppf = 0.0;
+                self.scroll = 0.0;
+            }
+            // Y: the selected clip's track from the playhead on; Alt+Y: every track.
+            if i.key_pressed(Key::Y) && !i.modifiers.command {
+                let track = s.selected_track().and_then(|t| t["id"].as_str()).map(str::to_string);
+                let mut found: Vec<(f64, String)> = vec![];
+                for t in s.comp["tracks"].as_array().into_iter().flatten() {
+                    if !i.modifiers.alt && track.as_deref().is_some_and(|tid| t["id"] != tid) {
+                        continue;
+                    }
+                    for k in clips(t) {
+                        let (st, len) = (k["start"].as_f64().unwrap_or(0.0), k["length"].as_f64().unwrap_or(0.0));
+                        if st + len > s.frame {
+                            found.push((st, k["id"].as_str().unwrap_or("").to_string()));
+                        }
+                    }
+                }
+                found.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let n = found.len();
+                self.select_all(found.into_iter().map(|x| x.1).collect(), actions);
+                actions.push(Action::Status(format!("Selected {n} clip{} from the playhead on.", if n == 1 { "" } else { "s" })));
+            }
+        });
+        // Paste: the copied clips at the playhead, from the selected track down (one undo step).
+        if paste && !self.clipboard.is_empty() {
+            let tracks = s.comp["tracks"].as_array().cloned().unwrap_or_default();
+            let top = s.selected_track().and_then(|t| tracks.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
+            let runs = self
+                .clipboard
+                .iter()
+                .filter_map(|(off, dt, k)| tracks.get(top + dt).map(|t| ("clip.paste".to_string(), json!({ "track": t["id"], "start": (s.frame + off).round(), "clip": k }))))
+                .collect();
+            one_step(actions, runs);
+        }
+        if sel.is_empty() {
+            return;
+        }
+        let primary = sel[0].clone();
+        let lane = lane_of(s, &primary);
+        if copy {
+            let picked: Vec<(usize, &Value)> = sel.iter().filter_map(|id| find_clip(s, id)).filter(|(l, _, _)| *l == Lane::Picture).map(|(_, ti, k)| (ti, k)).collect();
+            let first = picked.iter().map(|(_, k)| k["start"].as_f64().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
+            let top = picked.iter().map(|(ti, _)| *ti).min().unwrap_or(0);
+            self.clipboard = picked.iter().map(|(ti, k)| (k["start"].as_f64().unwrap_or(0.0) - first, ti - top, (*k).clone())).collect();
+            actions.push(Action::Status(format!("Copied {} clip{} (Ctrl+V pastes at the playhead).", self.clipboard.len(), if self.clipboard.len() == 1 { "" } else { "s" })));
+        }
+        ctx.input(|i| {
+            let plain = i.modifiers.is_none();
+            let split = (i.key_pressed(Key::S) && plain) || ((i.key_pressed(Key::B) || i.key_pressed(Key::K)) && i.modifiers.command);
             if split {
-                actions.push(Action::Run(lane.cmd("split"), json!({ "clip": sel, "frame": s.frame })));
+                actions.push(Action::Run(lane.cmd("split"), json!({ "clip": primary, "frame": s.frame })));
             }
             if i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace) {
-                if i.modifiers.shift && lane == Lane::Picture {
-                    actions.push(Action::Run("clip.rippleDelete".into(), json!({ "clip": sel })));
-                } else {
-                    actions.push(Action::Run(lane.cmd("remove"), json!({ "clip": sel })));
-                }
-                actions.push(Action::Select(None));
+                let runs = sel
+                    .iter()
+                    .map(|id| {
+                        let l = lane_of(s, id);
+                        if i.modifiers.shift && l == Lane::Picture { ("clip.rippleDelete".to_string(), json!({ "clip": id })) } else { (l.cmd("remove"), json!({ "clip": id })) }
+                    })
+                    .collect();
+                one_step(actions, runs);
+                self.select_all(vec![], actions);
             }
             if i.key_pressed(Key::D) && i.modifiers.command {
                 match lane {
-                    Lane::Picture => actions.push(Action::Run("clip.duplicate".into(), json!({ "clip": sel }))),
-                    Lane::Auto => actions.push(Action::Run("auto.duplicateClip".into(), json!({ "clip": sel }))),
+                    Lane::Picture => actions.push(Action::Run("clip.duplicate".into(), json!({ "clip": primary }))),
+                    Lane::Auto => actions.push(Action::Run("auto.duplicateClip".into(), json!({ "clip": primary }))),
                     Lane::Sound => {}
                 }
             }
+            // D: disable (or enable) the selected picture clips.
+            if i.key_pressed(Key::D) && plain {
+                let on = find_clip(s, &primary).is_some_and(|(_, _, k)| k["disabled"] == true);
+                let runs = sel.iter().filter(|id| lane_of(s, id) == Lane::Picture).map(|id| ("clip.set".to_string(), json!({ "clip": id, "disabled": !on }))).collect();
+                one_step(actions, runs);
+            }
+            // , and . nudge the selected clips a frame (Shift: 5).
+            let n = if i.modifiers.shift { 5.0 } else { 1.0 };
+            for (k, dir) in [(Key::Comma, -1.0), (Key::Period, 1.0)] {
+                if i.key_pressed(k) && !i.modifiers.command && !i.modifiers.alt {
+                    let runs = sel
+                        .iter()
+                        .filter_map(|id| find_clip(s, id))
+                        .map(|(l, _, k)| (l.cmd("move"), json!({ "clip": k["id"], "start": (k["start"].as_f64().unwrap_or(0.0) + dir * n).max(0.0) })))
+                        .collect();
+                    one_step(actions, runs);
+                }
+            }
+            // Ctrl+G: the selected picture clips combined into one mosh clip.
+            if i.key_pressed(Key::G) && i.modifiers.command && !i.modifiers.shift {
+                let ids: Vec<&String> = sel.iter().filter(|id| lane_of(s, id) == Lane::Picture).collect();
+                if !ids.is_empty() {
+                    actions.push(Action::Run("clip.combine".into(), json!({ "clips": ids })));
+                }
+            }
             if i.key_pressed(Key::Escape) {
-                actions.push(Action::Select(None));
+                self.select_all(vec![], actions);
             }
         });
     }
@@ -255,12 +455,28 @@ impl View {
         let frames = comp["frames"].as_f64().unwrap_or(1.0).max(1.0);
         let lists: Vec<(Lane, Vec<Value>)> = [Lane::Picture, Lane::Sound, Lane::Auto].into_iter().map(|l| (l, comp[l.key()].as_array().cloned().unwrap_or_default())).collect();
         let sel_lane = s.selected.as_deref().map(|x| lane_of(s, x));
+        // The clips selected with the document's selection: none once it's cleared, never the selection itself.
+        if s.selected.is_none() {
+            self.also.clear();
+        }
+        self.also.retain(|a| Some(a) != s.selected.as_ref() && find_clip(s, a).is_some());
+        let multi = self.selection(s);
 
         // Toolbar.
         let mut mixer = self.mixer;
         ui.horizontal(|ui| {
             if ui.selectable_label(mixer, "Mixer").on_hover_text("Show the tracks as mixer strips (blend, sends, opacity, mute, solo) in place of the lanes").clicked() {
                 mixer = !mixer;
+            }
+            ui.separator();
+            for (tool, name, tip) in [
+                (Tool::Select, "A", "Selection (A): drag moves, edges trim, Alt-drag slips, Ctrl-drag copies, Shift/Ctrl-click selects more"),
+                (Tool::Trim, "T", "Trim (T): edges ripple (Alt rolls the edit point), the top half slips, the bottom half slides"),
+                (Tool::Blade, "B", "Blade (B): click a clip to cut it there"),
+            ] {
+                if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
+                    self.tool = tool;
+                }
             }
             ui.separator();
             if ui.button("+ Track").clicked() {
@@ -306,7 +522,7 @@ impl View {
                 self.ppf = 0.0;
                 self.scroll = 0.0;
             }
-            ui.label(egui::RichText::new("wheel or middle-drag: scroll · Ctrl+wheel: zoom · drag a clip edge: trim").small().color(T.dim));
+            ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
         });
         self.mixer = mixer;
         if mixer {
@@ -543,8 +759,8 @@ impl View {
                 let (start, length) = (k["start"].as_f64().unwrap_or(0.0), k["length"].as_f64().unwrap_or(1.0));
                 let cr = Rect::from_min_max(pos2(x_of(start).max(lane_r.left()), r.top() + 1.0), pos2(x_of(start + length).min(lane_r.right()), r.bottom() - 1.0));
                 let id = k["id"].as_str().unwrap_or("").to_string();
-                let selected = s.selected.as_deref() == Some(id.as_str());
-                let dragging = self.drag.as_ref().is_some_and(|d| d.clip == id && matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd));
+                let selected = multi.contains(&id);
+                let dragging = self.drag.as_ref().is_some_and(|d| (d.clip == id || (d.kind == DragKind::Move && selected && multi.contains(&d.clip))) && matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd));
                 if cr.width() > 0.0 {
                     let fill = match lane {
                         Lane::Sound => T.sound,
@@ -610,6 +826,12 @@ impl View {
                 hits.push(Hit { rect: cr.intersect(body), id, lane: *lane, track: *ti, start, length });
             }
         }
+        // Where things are, for scripts (app.input answers it): each clip's rectangle, and frame to x.
+        self.geometry = json!({
+            "laneLeft": lane_r.left(), "ppf": ppf, "scroll": scroll, "ruler": [area.top(), area.top() + RULER],
+            "clips": hits.iter().map(|h| (h.id.clone(), json!([h.rect.left(), h.rect.top(), h.rect.right(), h.rect.bottom()]))).collect::<serde_json::Map<_, _>>(),
+            "tool": format!("{:?}", self.tool), "selection": multi,
+        });
 
         // The grid over the lanes, faintly.
         for (gf, b) in &grid {
@@ -637,14 +859,27 @@ impl View {
             timing::snap(f, &timing::Snap { mode, fps, frames, tempo, markers: &markers, playhead: s.frame, edges: &others, tolerance: 8.0 / ppf as f64 })
         };
 
-        // The ghost of a clip being moved or trimmed.
+        // The ghost of a clip being moved, copied or trimmed (and of the clips moving with it); what the Trim tool's
+        // drags will do, by the pointer.
         if let Some(d) = &self.drag {
-            if matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd) {
+            if matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd | DragKind::Copy) {
                 let (st, len) = placed(d, &snap_to);
                 let r = row_rect(row_index(d.lane, d.to_track));
                 let g = Rect::from_min_max(pos2(x_of(st), r.top() + 1.0), pos2(x_of(st + len), r.bottom() - 1.0));
                 painter.rect_stroke(g, 3.0, Stroke::new(2.0, T.accent), StrokeKind::Inside);
-                painter.text(g.left_top() + vec2(4.0, 2.0), egui::Align2::LEFT_TOP, format!("{st:.0} · {len:.0}"), egui::FontId::proportional(10.0), T.accent);
+                let what = if d.kind == DragKind::Copy { "copy " } else { "" };
+                painter.text(g.left_top() + vec2(4.0, 2.0), egui::Align2::LEFT_TOP, format!("{what}{st:.0} · {len:.0}"), egui::FontId::proportional(10.0), T.accent);
+                if d.kind == DragKind::Move {
+                    for h in hits.iter().filter(|h| h.id != d.clip && h.lane == d.lane && multi.contains(&h.id)) {
+                        let r = row_rect(row_index(h.lane, h.track));
+                        let g = Rect::from_min_max(pos2(x_of(h.start + st - d.start), r.top() + 1.0), pos2(x_of(h.start + st - d.start + h.length), r.bottom() - 1.0));
+                        painter.rect_stroke(g, 3.0, Stroke::new(2.0, T.accent), StrokeKind::Inside);
+                    }
+                }
+            } else if let Some(text) = trim_tool_label(d) {
+                let r = row_rect(row_index(d.lane, d.track));
+                painter.text(pos2(x_of(d.now), r.top() - 2.0), egui::Align2::CENTER_BOTTOM, text, egui::FontId::proportional(11.0), T.accent);
+                painter.line_segment([pos2(x_of(d.now), r.top()), pos2(x_of(d.now), r.bottom())], Stroke::new(1.5, T.accent));
             }
         }
 
@@ -703,6 +938,9 @@ impl View {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             } else if edge_at(p).is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            } else if hit_at(p).is_some() && self.tool == Tool::Blade {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                painter.line_segment([pos2(p.x, body.top()), pos2(p.x, body.bottom())], Stroke::new(1.0, T.accent));
             } else if hit_at(p).is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
@@ -742,9 +980,22 @@ impl View {
                     Some(Drag { start: a, length: b - a, ..blank(kind, f) })
                 } else {
                     let grab = if on_lane { edge_at(p).or_else(|| hit_at(p).map(|h| (h, DragKind::Move))) } else { None };
+                    let mods = ui.input(|i| i.modifiers);
+                    let grab = grab.map(|(h, kind)| {
+                        if h.lane != Lane::Picture {
+                            return (h, kind);
+                        }
+                        let edge = matches!(kind, DragKind::TrimStart | DragKind::TrimEnd).then_some(kind);
+                        (h, picture_drag(self.tool, edge, p.y < h.rect.center().y, mods.alt, mods.command))
+                    });
                     match grab {
+                        Some(_) if self.tool == Tool::Blade => None,
                         Some((h, kind)) => {
-                            actions.push(Action::Select(Some(h.id.clone())));
+                            // A drag on a clip of the selection moves the selection; on another, selects that one.
+                            if !multi.contains(&h.id) || kind != DragKind::Move {
+                                self.also.clear();
+                                actions.push(Action::Select(Some(h.id.clone())));
+                            }
                             Some(Drag { kind, clip: h.id.clone(), lane: h.lane, start: h.start, length: h.length, track: h.track, grab: f, now: f, to_track: h.track, points: vec![] })
                         }
                         None => Some(blank(DragKind::Scrub, f)),
@@ -765,7 +1016,7 @@ impl View {
                         let na = snap_to(a + df, "").clamp(0.0, (frames - d.length).max(0.0));
                         new_loop = Some((na, na + d.length));
                     }
-                    DragKind::Move => d.to_track = row_of(p.y, d.lane),
+                    DragKind::Move | DragKind::Copy => d.to_track = row_of(p.y, d.lane),
                     DragKind::Scrub => actions.push(Action::Seek(d.now.clamp(0.0, frames - 1.0))),
                     DragKind::Point(i) => {
                         if let Some((t, v)) = point_tv(p) {
@@ -790,13 +1041,48 @@ impl View {
             if let Some(d) = self.drag.take() {
                 let (st, len) = placed(&d, &snap_to);
                 let lists_for = &lists.iter().find(|(l, _)| *l == d.lane).unwrap().1;
+                let df = (d.now - d.grab).round();
+                let key = format!("drag:{}:{}", d.clip, s.rev);
+                let at = |e: f64| snap_to(e + d.now - d.grab, &d.clip);
                 match d.kind {
                     DragKind::Move if st != d.start || d.to_track != d.track => {
                         let mut args = json!({ "clip": d.clip, "start": st });
                         if d.to_track != d.track {
                             args["track"] = lists_for[d.to_track]["id"].clone();
                         }
-                        actions.push(Action::Run(d.lane.cmd("move"), args));
+                        // The rest of the selection in the same lane moves by as much, on its own tracks: one step.
+                        actions.push(Action::Merged(d.lane.cmd("move"), args, key.clone()));
+                        for h in hits.iter().filter(|h| h.id != d.clip && h.lane == d.lane && multi.contains(&h.id)) {
+                            actions.push(Action::Merged(d.lane.cmd("move"), json!({ "clip": h.id, "start": (h.start + st - d.start).max(0.0) }), key.clone()));
+                        }
+                        actions.push(Action::EndMerge);
+                    }
+                    DragKind::Copy => {
+                        if let Some(k) = clips(&lists_for[d.track]).into_iter().find(|k| k["id"] == d.clip.as_str()) {
+                            actions.push(Action::Run("clip.paste".into(), json!({ "track": lists_for[d.to_track]["id"], "start": st, "clip": k })));
+                        }
+                    }
+                    DragKind::Slip if df != 0.0 => actions.push(Action::Run("clip.slip".into(), json!({ "clip": d.clip, "delta": -df }))),
+                    DragKind::Slide => {
+                        let fr = (at(d.start) - d.start).round();
+                        if fr != 0.0 {
+                            actions.push(Action::Run("clip.slide".into(), json!({ "clip": d.clip, "frames": fr })));
+                        }
+                    }
+                    DragKind::RippleStart if df != 0.0 => actions.push(Action::Run("clip.rippleTrim".into(), json!({ "clip": d.clip, "edge": "start", "frames": df }))),
+                    DragKind::RippleEnd => {
+                        let end = d.start + d.length;
+                        let to = at(end).max(d.start + 1.0);
+                        if to != end {
+                            actions.push(Action::Run("clip.rippleTrim".into(), json!({ "clip": d.clip, "edge": "end", "frames": end - to })));
+                        }
+                    }
+                    DragKind::RollStart | DragKind::RollEnd => {
+                        let e = if d.kind == DragKind::RollEnd { d.start + d.length } else { d.start };
+                        let fr = (at(e) - e).round();
+                        if fr != 0.0 {
+                            actions.push(Action::Run("clip.roll".into(), json!({ "clip": d.clip, "edge": if d.kind == DragKind::RollEnd { "end" } else { "start" }, "frames": fr })));
+                        }
                     }
                     DragKind::TrimStart if st != d.start => {
                         actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "start", "frame": st })));
@@ -818,8 +1104,30 @@ impl View {
                         actions.push(Action::Run("auto.setPoints".into(), json!({ "clip": k["id"], "points": pts })));
                     }
                 } else if point_at(p).is_none() {
+                    let mods = ui.input(|i| i.modifiers);
                     match hit_at(p) {
-                        Some(h) if p.y >= body.top() => actions.push(Action::Select(Some(h.id.clone()))),
+                        // Blade: cut the clip where clicked.
+                        Some(h) if p.y >= body.top() && self.tool == Tool::Blade => {
+                            let at = snap_to(f_of(p.x), "").round();
+                            if at > h.start && at < h.start + h.length {
+                                actions.push(Action::Run(h.lane.cmd("split"), json!({ "clip": h.id, "frame": at })));
+                            }
+                        }
+                        // Shift/Ctrl-click: add the clip to the selection, or take it out.
+                        Some(h) if p.y >= body.top() && (mods.shift || mods.command) => {
+                            let mut ids = multi.clone();
+                            match ids.iter().position(|x| *x == h.id) {
+                                Some(i) => {
+                                    ids.remove(i);
+                                }
+                                None => ids.push(h.id.clone()),
+                            }
+                            self.select_all(ids, actions);
+                        }
+                        Some(h) if p.y >= body.top() => {
+                            self.also.clear();
+                            actions.push(Action::Select(Some(h.id.clone())));
+                        }
                         _ => {
                             if p.y >= body.top() {
                                 actions.push(Action::Select(None));

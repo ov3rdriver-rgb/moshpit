@@ -118,7 +118,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Transport | Play/pause (Space), Home/End, timecode | E:components/Transport.tsx, App.tsx:347, 398, 407 | YES | N:main.rs:599-627, 723-742 |
 | Transport | Step frames ←/→ (Shift ×10) | E:App.tsx:396 | YES | N:main.rs:602-608 (no on-screen buttons) |
 | Transport | Bar/beat readout | E:Transport.tsx:28 | YES | N:main.rs transport ("bar 2.3"), 2026-11-09 |
-| Transport | J/K/L shuttle (reverse, 2×–8×) | E:App.tsx:413-415, player.ts | NO | |
+| Transport | J/K/L shuttle (reverse, 2×–8×) | E:App.tsx:413-415, player.ts | YES | Forward 1/2/4/8x, backwards 1-8x, K stops; shuttle has no sound (2026-11-09) |
 | Transport | Loop region: I / O, Clear loop, drag on ruler, loop plays and exports | E:App.tsx:399-400, Transport.tsx:32-34, Timeline.tsx:452 | YES | I / O, In / Out / Clear loop, the ruler band (drag its edges or move it, snapped), playback and sound loop it, Export defaults to it, app.loop (2026-11-09) |
 | Transport | Preview size selector (full/1080/720/540/360) | E:Transport.tsx:9, 36-39 | PARTIAL | Automatic from monitor size (N:monitor.rs:106-108); no user choice |
 | Transport | Render workers selector | E:Transport.tsx:40-47 | PARTIAL | Automatic thread count (N:main.rs:560); consciously droppable |
@@ -133,19 +133,19 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Picture, audio and automation rows | E:components/Timeline.tsx, AudioTracks.tsx, AutoTracks.tsx | YES | N:timeline.rs:272-290 |
 | Timeline | Move clip (also across tracks) | E:Timeline.tsx:134+ | YES | N:timeline.rs:618-624 |
 | Timeline | Trim edges | E:Timeline.tsx:47 | YES | N:timeline.rs:625-630 |
-| Timeline | Split at playhead (Ctrl+K in Electron) | E:App.tsx:355, Timeline.tsx:718 | PARTIAL | S or Ctrl+B and a button (N:timeline.rs:154-157, 206); Ctrl+K missing; doesn't cut auto-selected tracks |
+| Timeline | Split at playhead (Ctrl+K in Electron) | E:App.tsx:355, Timeline.tsx:718 | PARTIAL | S, Ctrl+B, Ctrl+K and a button; the Blade tool; doesn't cut auto-selected tracks |
 | Timeline | Delete / ripple delete (Shift+Delete) | E:App.tsx:362, 406 | YES | N:timeline.rs:158-165 |
 | Timeline | Duplicate (Ctrl+D) | E:App.tsx:355 | YES | N:timeline.rs:166-172 |
-| Timeline | Disable / enable clip (D) | E:App.tsx:425, edits.ts:82 | PARTIAL | Right-click only (N:timeline.rs:713-717); no D key |
+| Timeline | Disable / enable clip (D) | E:App.tsx:425, edits.ts:82 | YES | D, and right-click (2026-11-09) |
 | Timeline | Transitions (dissolve, wipe, bleed, stutter, slit-scan) | E:edits.ts:95, ClipMenu.tsx:59-64 | PARTIAL | Right-click type (N:timeline.rs:718-725); no Ctrl+T, no direction/length |
-| Timeline | Multi-select (Shift/Ctrl-click), select forward (Y, Alt+Y) | E:App.tsx:375, 424; edits.ts:73 | NO | Single selection (N:main.rs:43) |
-| Timeline | Copy / paste clips (Ctrl+C/V), Ctrl-drag copy | E:App.tsx:429-438, CHANGELOG "Navigation" | NO | |
-| Timeline | Combine selected into a mosh clip (Ctrl+G) | E:App.tsx:355, ClipMenu.tsx:72 | NO | |
+| Timeline | Multi-select (Shift/Ctrl-click), select forward (Y, Alt+Y) | E:App.tsx:375, 424; edits.ts:73 | YES | Shift/Ctrl-click, Y and Alt+Y; drag, delete, nudge, D and Ctrl+G act on the selection (2026-11-09) |
+| Timeline | Copy / paste clips (Ctrl+C/V), Ctrl-drag copy | E:App.tsx:429-438, CHANGELOG "Navigation" | YES | Ctrl+C / Ctrl+V at the playhead, spacing kept; Ctrl-drag drops a copy (2026-11-09) |
+| Timeline | Combine selected into a mosh clip (Ctrl+G) | E:App.tsx:355, ClipMenu.tsx:72 | YES | Ctrl+G on the selected picture clips (2026-11-09) |
 | Timeline | "+ Mosh": adjustment-layer mosh clip over the tracks below | E:Timeline.tsx:603-613, 724 | NO | Possible by hand (Make mosh clip + Tracks below) |
-| Timeline | Tools: Selection (A), Trim (T), Blade (B), Pencil (P) | E:App.tsx:409-412, Timeline.tsx:699-711 | NO | |
-| Timeline | Slip (Alt-drag), slide, roll, ripple trim | E:Timeline.tsx:35-49, 170-181 | NO | API only (`clip.slip`, `clip.slide`, `clip.roll`, `clip.rippleTrim`) |
-| Timeline | Nudge , / . (Shift ×5) | E:App.tsx:416-417, edits.ts:57 | NO | |
-| Timeline | Jump to edit points ↑/↓ | E:App.tsx:418-423, edits.ts:63 | NO | |
+| Timeline | Tools: Selection (A), Trim (T), Blade (B), Pencil (P) | E:App.tsx:409-412, Timeline.tsx:699-711 | PARTIAL | Selection, Trim and Blade (A/T/B and buttons); no Pencil (2026-11-09) |
+| Timeline | Slip (Alt-drag), slide, roll, ripple trim | E:Timeline.tsx:35-49, 170-181 | YES | Alt-drag slips; Trim tool ripples, rolls (Alt), slips (top half) and slides (bottom half) (2026-11-09) |
+| Timeline | Nudge , / . (Shift ×5) | E:App.tsx:416-417, edits.ts:57 | YES | The selection, one undo step (2026-11-09) |
+| Timeline | Jump to edit points ↑/↓ | E:App.tsx:418-423, edits.ts:63 | YES | Up / Down (2026-11-09) |
 | Timeline | F9 insert, F10 overwrite, F11 replace, F12 place on top, Shift+F12 append | E:App.tsx:367-374, edits.ts:20-54 | NO | |
 | Timeline | Close gap | E:Timeline.tsx:596, 730 | NO | |
 | Timeline | Snapping to frames/beats/bars/markers (N cycles) | E:App.tsx:402-405, Timeline.tsx:714-717 | YES | N:timeline.rs Snapping + commands::timing::snap (2026-11-09) |
@@ -159,7 +159,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Track: auto-select (⇅) for ripple edits | E:Timeline.tsx:280, AudioTracks.tsx:193-199 | NO | |
 | Timeline | Track select (click header), Shift/Ctrl multi | E:Timeline.tsx:251-258 | PARTIAL | Single click select (N:timeline.rs:355-361) |
 | Timeline | Track height (small/medium/large, grips) | E:Timeline.tsx:731 | NO | Rows auto-size (N:timeline.rs:279) |
-| Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | PARTIAL | Ctrl+wheel and Fit button (N:timeline.rs:218-252); no Shift+Z, no slider |
+| Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | PARTIAL | Ctrl+wheel, Fit button and Shift+Z (2026-11-09); no slider |
 | Timeline | Follow playhead while playing (toggle) | E:Timeline.tsx:525 | PARTIAL | Always follows (N:timeline.rs:261-266); no toggle |
 | Timeline | Overview strip (minimap) | E:Timeline.tsx:872-904 | NO | |
 | Timeline | Filmstrips on video clips, waveforms on audio clips (toggles) | E:Timeline.tsx:933-934, AudioTracks.tsx:144 | NO | Plain coloured blocks |

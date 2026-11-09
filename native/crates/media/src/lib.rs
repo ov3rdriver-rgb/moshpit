@@ -6,6 +6,7 @@ pub mod camera;
 pub mod export;
 pub mod hwenc;
 pub mod mix;
+pub mod mosh;
 pub mod yuv;
 
 use engine::Frame;

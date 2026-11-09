@@ -8,6 +8,7 @@
 
 mod autosave;
 mod bin;
+mod codecmosh;
 mod exports;
 mod host;
 mod mixer;
@@ -78,6 +79,8 @@ pub enum Action {
     Loop(Option<(f64, f64)>),
     /// Edit another comp (the playhead goes to its start, the selection and the loop clear).
     OpenComp(String),
+    /// Codec mosh a clip: drop its keyframes (false), or splice the next clip into it (true).
+    CodecMosh(String, bool),
     /// Nest a comp on the timeline at the playhead (on the selected track, or the top one).
     PlaceComp(String),
     /// A new empty comp, or a duplicate of this one, opened.
@@ -216,6 +219,8 @@ pub struct App {
     stage_nodes: bool,
     /// Freezes rendering in the export queue.
     freezing: Vec<Freezing>,
+    /// Codec moshes rendering.
+    moshing: Vec<codecmosh::Job>,
     /// A tempo detection on its way.
     detect: Option<tempo::Detect>,
     autosave: autosave::Autosave,
@@ -445,6 +450,17 @@ impl App {
                     self.status = format!("Editing {name}.");
                     Ok(())
                 }
+                Action::CodecMosh(clip, splice) => {
+                    drop(d);
+                    if self.moshing.iter().any(|j| j.clip == clip) {
+                        Err("That clip is already moshing.".to_string())
+                    } else {
+                        codecmosh::Job::start(s, &clip, splice, &self.ctx).map(|j| {
+                            self.status = format!("Codec moshing {}{}…", j.name, if splice { " into the next clip" } else { "" });
+                            self.moshing.push(j);
+                        })
+                    }
+                }
                 Action::PlaceComp(id) => {
                     let ti = s.selected_track().and_then(|t| s.comp["tracks"].as_array()?.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
                     let track = s.comp["tracks"][ti]["id"].clone();
@@ -575,6 +591,48 @@ impl App {
             self.status = match done {
                 Ok(()) => format!("{} {}: its video plays instead of its clips (F on the header thaws it; right-click flattens).", if f.again { "Refroze" } else { "Froze" }, f.name),
                 Err(e) => format!("Freezing {} failed: {e}", f.name),
+            };
+        }
+    }
+
+    /// Codec moshes whose render finished: the video goes in the bin and into the clip (a splice covers the
+    /// next clip too), one undo step.
+    fn poll_moshes(&mut self) {
+        let mut i = 0;
+        while i < self.moshing.len() {
+            let Some(r) = self.moshing[i].poll() else {
+                self.status = format!("Codec moshing {}: {:.0}%", self.moshing[i].name, self.moshing[i].progress() * 100.0);
+                i += 1;
+                continue;
+            };
+            let j = self.moshing.remove(i);
+            let done = r.and_then(|_| {
+                let mut item = session::files::probe(&self.lib, &j.out)?;
+                item["name"] = json!(format!("{} (mosh)", j.name));
+                item["origin"] = json!("mosh");
+                item["codecMosh"] = json!({ "pieces": j.pieces });
+                let key = format!("mosh:{}", j.out);
+                let mut d = self.ctl.doc();
+                if d.comp()["id"] != j.comp.as_str() {
+                    return Err(format!("{} moshed in another comp: open it to see it.", j.name));
+                }
+                let media = d.run_merged("media.add", &json!({ "item": item }), &key)?;
+                let r = (|| {
+                    if let Some(n) = &j.next {
+                        d.run_merged("clip.remove", &json!({ "clip": n }), &key)?;
+                    }
+                    d.run_merged("clip.replace", &json!({ "clip": j.clip, "source": { "media": media, "in": 0 } }), &key)?;
+                    if j.next.is_some() {
+                        d.run_merged("clip.trim", &json!({ "clip": j.clip, "edge": "end", "frame": j.end }), &key)?;
+                    }
+                    Ok::<(), String>(())
+                })();
+                d.end_merge();
+                r
+            });
+            self.status = match done {
+                Ok(()) => format!("Codec moshed {}: the moshed video is in the clip and the bin (undo puts the clip back).", j.name),
+                Err(e) => format!("Codec mosh of {} failed: {e}", j.name),
             };
         }
     }
@@ -1164,6 +1222,7 @@ impl eframe::App for App {
             }
         }
         self.poll_freezes();
+        self.poll_moshes();
         if let Some(m) = self.perform.poll(&self.ctl) {
             self.status = m;
         }
@@ -1338,6 +1397,7 @@ fn main() -> eframe::Result {
                 nodes: nodes::View::default(),
                 stage_nodes: false,
                 freezing: vec![],
+                moshing: vec![],
                 detect: None,
                 autosave: autosave::Autosave::default(),
                 recover,

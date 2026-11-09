@@ -375,6 +375,11 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: codec mosh (2026-11-09)
+
+- **Codec mosh** is in the app, in process (no ffmpeg): right-click a clip whose source is an H.264 video for **Codec mosh: drop keyframes** (the clip re-rendered with its keyframes left out, so each new shot smears the last one's pixels) or **Codec mosh: into next clip** (the touching video clip after it spliced in without its keyframe: its motion moves this clip's last picture). The render runs on a thread with progress in the status line; the result (an H.264 MP4, at most 1920 on the long side) goes in the bin as "name (mosh)" with its pieces recorded, and into the clip (a splice covers both clips), one undo step. Saving copies it beside the project. `media::mosh` (the N0 spike's feed, made a library; `crates/media/tests/mosh.rs` checks a spliced clip's motion carries the old picture), `app.mosh {clip, next?}`, `apps/desktop/e2e/mosh-native.mjs`.
+- Not yet: the Electron app's extra cuts at markers (it re-encodes with keyframes there first), other codecs than H.264, and the live mosh effect NATIVE-PLAN §5.3 aims for.
+
 ## Native: comps (2026-11-09)
 
 - The transport bar has a **comp switcher**: every comp (the main one marked), New comp and Duplicate. Switching edits that comp: the playhead goes to its start, the selection and loop clear. The rack's Comp tab names the comp, and (when it isn't the main one) **Make main** and **Delete comp** (refused while another comp uses it).

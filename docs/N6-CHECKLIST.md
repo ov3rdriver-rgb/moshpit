@@ -167,7 +167,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Take strip chips on the selected clip, n/m badge | CHANGELOG "Take strip on the clip" | NO | |
 | Timeline | Linked clip marker, transition marker on clips | E:Timeline.tsx:92 | YES | Text prefixes "[link]", "> type" (N:timeline.rs:477-483) |
 | Timeline | Link / unlink picture and sound (Ctrl+L) | E:edits.ts:126, ClipMenu.tsx:49-51 | NO | Auto-link on place only (N:main.rs:460) |
-| Timeline | Codec mosh: drop keyframes / into next clip | E:ClipMenu.tsx:70-71, moshes.ts | NO | The native in-process datamosh (NATIVE-PLAN §5.3) exists only in `native/apps/spike` |
+| Timeline | Codec mosh: drop keyframes / into next clip | E:ClipMenu.tsx:70-71, moshes.ts | YES | Right-click: drop keyframes / into next clip, rendered in process (media::mosh), H.264 sources only; no marker cuts (2026-11-09) |
 | Timeline | Frozen tracks dimmed, freeze/stale indicator on header | E:Timeline.tsx (❄) | YES | N:timeline.rs:395-410 |
 
 ## 7. Audio

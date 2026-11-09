@@ -19,6 +19,8 @@ filmcraft-h264enc.workspace = true
 filmcraft-prores.workspace = true
 filmcraft-aac.workspace = true
 filmcraft-isobmff.workspace = true
+# Codec datamosh (mosh.rs): the decoder fed access units with keyframes left out.
+filmcraft-h264.workspace = true
 [target.'cfg(windows)'.dependencies]
 # The OS's hardware H.264 encoder (Media Foundation), as the Electron app exports with.
 windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant", "Win32_System_Ole", "Win32_Foundation"] }

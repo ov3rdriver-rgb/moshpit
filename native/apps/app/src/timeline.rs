@@ -1199,6 +1199,18 @@ impl View {
                         ui.close();
                     }
                 }
+                // Codec mosh: the video's keyframes dropped, or the next clip spliced in without its keyframe.
+                if find_clip(s, id).is_some_and(|(_, _, k)| crate::codecmosh::can(s, k)) {
+                    if ui.button("Codec mosh: drop keyframes").on_hover_text("Render the clip with its keyframes left out: each new shot smears the last one's pixels").clicked() {
+                        actions.push(Action::CodecMosh(id.clone(), false));
+                        ui.close();
+                    }
+                    let next = crate::codecmosh::next_of(s, id).is_some();
+                    if ui.add_enabled(next, egui::Button::new("Codec mosh: into next clip")).on_hover_text("The next clip's motion moves this clip's last picture (needs a video clip right after it)").clicked() {
+                        actions.push(Action::CodecMosh(id.clone(), true));
+                        ui.close();
+                    }
+                }
                 if ui.button("Duplicate (Ctrl+D)").clicked() {
                     actions.push(Action::Run("clip.duplicate".into(), clip.clone()));
                     ui.close();

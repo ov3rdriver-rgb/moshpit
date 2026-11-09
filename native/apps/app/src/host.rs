@@ -1,5 +1,5 @@
 //! The app's own control-API methods, answered on the UI thread: `app.screenshot {out}` writes the window as a
-//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.input {events, shift?, alt?, command?}` feeds keys, copy / paste and pointer presses and moves to the next frame (see `event`), with those modifiers held, and answers the timeline's layout (`{timeline: {laneLeft, ppf, scroll, ruler, clips: {id: [x0, y0, x1, y1]}, tool, selection}}`), `app.comp {open?, new?, duplicate?, nest?}` opens a comp, makes a new one or a duplicate of this one (and opens it), or nests one on the timeline at the playhead, `app.pick {effect, key, u, v, color?}` picks an effect's colour (or its anchor, x and y) from the monitor at (u, v) as the rack's Pick and a click do, `app.generator {type}` adds a solid, gradient or text generator as the bin's buttons do, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
+//! PNG, `app.select {clip}` selects a clip (null clears), `app.view {mixer?, nodes?}` shows the mixer or the lanes, the node editor or the monitor, `app.control {event}` handles a MIDI or OSC message as if it arrived (live::Event::from_json), `app.learn {target}` starts MIDI / OSC learn (null stops), `app.live {camera?, output?, spout?}` adds a camera to the bin, opens / closes the output window or starts / stops Spout output, and answers the Live state before the change (`{output, spout: {name, frames, dropped, width, height, error} | null, senders}`), `app.variations {}` opens the variations grid, `app.freeze {track, flatten?}` freezes, thaws or refreezes a track as its F does (the render runs in the export queue) or flattens it, `app.input {events, shift?, alt?, command?}` feeds keys, copy / paste and pointer presses and moves to the next frame (see `event`), with those modifiers held, and answers the timeline's layout (`{timeline: {laneLeft, ppf, scroll, ruler, clips: {id: [x0, y0, x1, y1]}, tool, selection}}`), `app.mosh {clip, next?}` codec moshes a clip as its right-click menu does (the render runs on a thread; the status line follows it), `app.comp {open?, new?, duplicate?, nest?}` opens a comp, makes a new one or a duplicate of this one (and opens it), or nests one on the timeline at the playhead, `app.pick {effect, key, u, v, color?}` picks an effect's colour (or its anchor, x and y) from the monitor at (u, v) as the rack's Pick and a click do, `app.generator {type}` adds a solid, gradient or text generator as the bin's buttons do, `app.import {paths}` imports files into the bin as the Import dialog does (the status line says what failed), `app.loop {in, out}` sets the loop region (frames, out exclusive; `{}` clears it), `app.recover {recover?}` answers the snapshots waiting to be recovered (`[{name, path, time}]`, newest first) and, with `recover`, recovers the newest (true) or discards it (false). Scripts and e2e tests use them to see and steer the UI.
 
 use crate::Action;
 use control::Control;
@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 15] = ["app.screenshot", "app.generator", "app.pick", "app.input", "app.comp", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 16] = ["app.screenshot", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -158,6 +158,16 @@ impl Inbox {
                             let _ = r.reply.send(Err(e));
                         }
                     }
+                }
+                "app.mosh" => {
+                    let res = match r.params["clip"].as_str() {
+                        Some(c) => {
+                            actions.push(Action::CodecMosh(c.to_string(), r.params["next"] == true));
+                            Ok(Value::Null)
+                        }
+                        None => Err("app.mosh takes clip (and next: true to splice the next clip in).".into()),
+                    };
+                    let _ = r.reply.send(res);
                 }
                 "app.comp" => {
                     // Open a comp (as the switcher does), make a new one or duplicate this one, or nest one here.

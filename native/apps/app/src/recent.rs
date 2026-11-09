@@ -45,6 +45,10 @@ impl Recent {
         self.paths.insert(0, p.to_path_buf());
         self.paths.truncate(MAX);
         self.write();
+        // The OS's recent documents too (the taskbar's jump list, Explorer's Recent), outside test runs.
+        if file().is_some() {
+            os_recent(p);
+        }
     }
 
     /// Forget one (it's gone).
@@ -62,6 +66,18 @@ impl Recent {
         }
     }
 }
+
+/// Add a file to Windows' recent documents (SHAddToRecentDocs; the jump list shows the ones of its type).
+#[cfg(windows)]
+fn os_recent(p: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: a NUL-terminated wide path that outlives the call, as SHARD_PATHW asks.
+    unsafe { windows::Win32::UI::Shell::SHAddToRecentDocs(windows::Win32::UI::Shell::SHARD_PATHW.0 as u32, Some(wide.as_ptr() as *const core::ffi::c_void)) };
+}
+
+#[cfg(not(windows))]
+fn os_recent(_: &Path) {}
 
 #[cfg(test)]
 mod tests {

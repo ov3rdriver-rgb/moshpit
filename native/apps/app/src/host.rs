@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 24] = ["app.screenshot", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 25] = ["app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -158,6 +158,11 @@ impl Inbox {
                         }
                     }
                 }
+                "app.focus" => {
+                    // A second launch: this window comes forward, opening its project if it named one.
+                    actions.push(Action::Focus(r.params["path"].as_str().map(std::path::PathBuf::from)));
+                    let _ = r.reply.send(Ok(Value::Null));
+                }
                 "app.project" => {
                     // The whole project as the document holds it (state is a summary).
                     let _ = r.reply.send(Ok(ctl.doc().project.clone()));
@@ -200,6 +205,9 @@ impl Inbox {
                 "app.live" => {
                     if let Some(c) = r.params.get("camera").and_then(Value::as_str) {
                         actions.push(Action::Perform(crate::perform::Do::AddCamera(c.to_string())));
+                    }
+                    if let Some(rec) = r.params.get("record").and_then(Value::as_bool) {
+                        actions.push(Action::RecordHits(rec));
                     }
                     if let Some(o) = r.params.get("output").and_then(Value::as_bool) {
                         actions.push(Action::Perform(crate::perform::Do::Output(o)));

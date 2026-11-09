@@ -208,6 +208,8 @@ pub struct View {
     renaming: Option<(String, Lane, String)>,
     /// The last frame's layout (clip rectangles, frame to x), for the control API.
     pub geometry: Value,
+    /// Group clips unfolded on the timeline (their tracks shown inside them).
+    pub unfolded: Vec<String>,
     /// Automation lanes at the bottom, rather than under the tracks they drive.
     pub lanes_bottom: bool,
     /// The Pencil's steps drawn in this drag (step index, value).
@@ -232,6 +234,11 @@ pub struct View {
 }
 
 impl View {
+    /// Whether the playhead is being dragged (scrubbing).
+    pub fn scrubbing(&self) -> bool {
+        self.drag.as_ref().is_some_and(|d| d.kind == DragKind::Scrub)
+    }
+
     /// The tracks Ctrl+G groups: the ones Shift/Ctrl-clicked, else the selected track (top first).
     fn grouped(&self, s: &Snap) -> Vec<String> {
         let mut ids: Vec<String> = self.tracks.clone();
@@ -666,6 +673,8 @@ impl View {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, actions: &mut Vec<Action>) {
+        // The toolbar wraps within the panel (a row that grew the panel would push the lanes past the window).
+        ui.set_max_width(ui.available_width());
         let comp = &s.comp;
         let cid = comp["id"].clone();
         let frames = comp["frames"].as_f64().unwrap_or(1.0).max(1.0);
@@ -747,7 +756,7 @@ impl View {
             }
             // Zoom: pixels per frame, on a log scale.
             let mut z = self.ppf.max(0.02).log2();
-            if ui.add(egui::Slider::new(&mut z, -5.6..=5.9).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)").changed() {
+            if ui.add_sized([90.0, 18.0], egui::Slider::new(&mut z, -5.6..=5.9).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)").changed() {
                 let mid = self.scroll + (self.width / self.ppf.max(0.02) / 2.0) as f64;
                 self.ppf = 2f32.powf(z);
                 self.fitted = None;
@@ -883,13 +892,34 @@ impl View {
         rows.extend(homes.iter().enumerate().filter(|(_, h)| h.is_none()).map(|(ai, _)| (Lane::Auto, ai)));
         let base_h = if self.row_h > 0.0 { self.row_h } else { (body.height() / rows.len().max(1) as f32).clamp(18.0, 40.0) };
         let open_h = (base_h * 4.0).clamp(90.0, 160.0);
-        let total: f32 = rows.iter().map(|(l, i)| if *l == Lane::Auto && Some(*i) == open_auto { open_h } else { base_h }).sum();
+        // An unfolded group clip makes its track taller: a strip for each of the group's tracks.
+        let unfolded_rows: Vec<usize> = lists[0]
+            .1
+            .iter()
+            .map(|t| {
+                clips(t)
+                    .iter()
+                    .filter(|k| self.unfolded.iter().any(|u| k["id"] == u.as_str()))
+                    .filter_map(|k| commands::group_of(&s.project, k["id"].as_str().unwrap_or("")).ok().flatten())
+                    .filter_map(|inner| s.project["comps"].as_array()?.iter().find(|c| c["id"] == inner.as_str()).map(|c| c["tracks"].as_array().map_or(0, Vec::len)))
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let row_height = |l: &Lane, i: &usize| -> f32 {
+            match l {
+                Lane::Auto if Some(*i) == open_auto => open_h,
+                Lane::Picture if unfolded_rows.get(*i).is_some_and(|n| *n > 0) => base_h + unfolded_rows[*i].min(8) as f32 * (base_h * 0.5).max(10.0),
+                _ => base_h,
+            }
+        };
+        let total: f32 = rows.iter().map(|(l, i)| row_height(l, i)).sum();
         self.overflow = (total - body.height()).max(0.0);
         self.vscroll = self.vscroll.clamp(0.0, self.overflow);
         let mut tops = vec![];
         let mut y = body.top() - self.vscroll;
         for (l, i) in &rows {
-            let h = if *l == Lane::Auto && Some(*i) == open_auto { open_h } else { base_h };
+            let h = row_height(l, i);
             tops.push((y, h));
             y += h;
         }
@@ -1156,6 +1186,43 @@ impl View {
                                     sp.image(tex.id(), Rect::from_min_size(pos2(x, strip.top()), vec2(tw, strip.height())), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(170));
                                 }
                                 x += tw;
+                            }
+                        }
+                    }
+                    // A group: + / - unfolds it, showing the group's tracks and their clips inside it (Electron's fold).
+                    if *lane == Lane::Picture
+                        && let Some(inner) = commands::group_of(&s.project, &id).ok().flatten()
+                        && let Some(ic) = s.project["comps"].as_array().and_then(|cs| cs.iter().find(|c| c["id"] == inner.as_str()))
+                    {
+                        let open = self.unfolded.contains(&id);
+                        let br = Rect::from_min_size(pos2(cr.right() - 18.0, cr.top() + 3.0), vec2(14.0, 14.0));
+                        if cr.width() > 40.0 {
+                            painter.rect_filled(br, 2.0, Color32::from_black_alpha(150));
+                            painter.text(br.center(), egui::Align2::CENTER_CENTER, if open { "-" } else { "+" }, egui::FontId::monospace(11.0), Color32::WHITE);
+                            if ui.interact(br, ui.scope_id().with(("fold", &id)), Sense::click()).on_hover_text(if open { "Fold the group" } else { "Unfold the group: its tracks inside it (right-click > Open comp to edit them)" }).clicked() {
+                                if open {
+                                    self.unfolded.retain(|u| *u != id);
+                                } else {
+                                    self.unfolded.push(id.clone());
+                                }
+                            }
+                        }
+                        if open {
+                            let inner_tracks = ic["tracks"].as_array().cloned().unwrap_or_default();
+                            let sub = ((cr.height() - base_h) / inner_tracks.len().max(1) as f32).max(4.0);
+                            let offset = k["sources"][0]["in"].as_f64().unwrap_or(0.0);
+                            let ip = painter.with_clip_rect(cr);
+                            for (j, it) in inner_tracks.iter().enumerate() {
+                                let y = cr.top() + base_h + j as f32 * sub;
+                                ip.text(pos2(cr.left() + 3.0, y + sub / 2.0), egui::Align2::LEFT_CENTER, it["name"].as_str().unwrap_or(""), egui::FontId::proportional(9.0), T.text.gamma_multiply(0.7));
+                                for ik in it["clips"].as_array().into_iter().flatten() {
+                                    let a = start + ik["start"].as_f64().unwrap_or(0.0) - offset;
+                                    let b = a + ik["length"].as_f64().unwrap_or(0.0);
+                                    let r2 = Rect::from_min_max(pos2(x_of(a).max(cr.left() + 60.0), y + 1.0), pos2(x_of(b).min(cr.right()), y + sub - 1.0));
+                                    if r2.width() > 0.0 {
+                                        ip.rect_filled(r2, 2.0, if ik["kind"] == "mosh" { T.mosh } else { T.clip }.gamma_multiply(0.8));
+                                    }
+                                }
                             }
                         }
                     }

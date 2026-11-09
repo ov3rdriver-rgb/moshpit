@@ -154,6 +154,22 @@ try {
   st = await rpc('state');
   assert.equal(comp(st).tracks.length, 1, 'grouped into one track');
   assert.ok(comp(st).tracks[0].clips[0].sources[0].comp, 'its clip is a comp');
+  // + on the group clip unfolds it: its track grows to show the group's two tracks.
+  {
+    const gid = comp(st).tracks[0].clips[0].id;
+    let geo = await rpc('app.input', { events: [{ move: [2, 2] }] });
+    const rowH = (g) => { const r = g.timeline.rows.find((x) => x.lane === 'tracks'); return r.bottom - r.top; };
+    const h0 = rowH(geo);
+    const [, gt, gr] = geo.timeline.clips[gid];
+    const [fx, fy] = [gr - 11, gt + 10];
+    await rpc('app.input', { events: [{ move: [fx, fy] }] });
+    await rpc('app.input', { events: [{ down: [fx, fy] }, { up: [fx, fy] }] });
+    await frame();
+    geo = await rpc('app.input', { events: [{ move: [2, 2] }] });
+    await rpc('app.screenshot', { out: join(repo, 'native/target/group-window.png') });
+    assert.ok(rowH(geo) > h0 + 15, `unfolded: the track grew (${h0} → ${rowH(geo)})`);
+    await rpc('app.screenshot', { out: join(repo, 'native/target/group-window.png') });
+  }
   await rpc('run', { name: 'track.ungroup', args: { clip: comp(st).tracks[0].clips[0].id } });
   assert.equal(comp(await rpc('state')).tracks.length, 2, 'ungrouped');
 

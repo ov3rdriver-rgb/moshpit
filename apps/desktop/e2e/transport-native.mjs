@@ -94,6 +94,17 @@ try {
   const after = await sound();
   assert.ok(!(after.gain > 1.01), `one undo step: gain ${after.gain}, in ${after.in}`);
 
+  // Scrubbing over the sound (snippets play on the output device): the playhead follows the drag.
+  g = await frames();
+  const ry = (g.timeline.ruler[0] + g.timeline.ruler[1]) / 2 + 4;
+  const rx = (f) => g.timeline.laneLeft + (f - g.timeline.scroll) * g.timeline.ppf;
+  await move(rx(12), ry);
+  await rpc('app.input', { events: [{ down: [rx(12), ry] }] });
+  for (let f = 14; f <= 30; f += 2) { await move(rx(f), ry); await sleep(30); }
+  await rpc('app.input', { events: [{ up: [rx(30), ry] }] });
+  await frames();
+  assert.ok(Math.abs((await rpc('state')).frame - 30) <= 1, 'scrubbed to 30');
+
   await frames(6);
   const shot = await rpc('app.screenshot', { out: join(repo, 'native/target/transport-window.png') });
   console.log(`transport e2e: still play, sound slip, gain line; window ${shot.path}`);

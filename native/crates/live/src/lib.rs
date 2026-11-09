@@ -221,6 +221,8 @@ pub struct Outcome {
     pub status: Option<String>,
     /// Triggers fired.
     pub fired: usize,
+    /// Markers recorded (Record hits as markers).
+    pub marked: usize,
 }
 
 /// Live state: what's learning, the last message, hit counts, gates waiting to close, knob turns to settle.
@@ -234,6 +236,9 @@ pub struct Live {
     gates: Vec<(Instant, String, String)>,
     moved: Option<Instant>,
     rng: u64,
+    /// Record hits as markers: while the comp plays, each live hit (an onset, a note-on, an OSC message) drops a
+    /// marker at the playhead, named for it.
+    pub record: bool,
 }
 
 impl Live {
@@ -251,6 +256,13 @@ impl Live {
     /// Handle one message: learn, mappings, then live triggers.
     pub fn handle(&mut self, d: &mut Doc, e: &Event) -> Outcome {
         let mut out = Outcome::default();
+        let hit = matches!(e, Event::LiveOnset | Event::Note { on: true, .. } | Event::Osc { .. });
+        if self.record && hit && d.playing() && self.learn.is_none() {
+            let name = if *e == Event::LiveOnset { "onset".to_string() } else { commands::source_label(&e.source()) };
+            if d.run("marker.add", &json!({ "frame": d.frame().round(), "name": name })).is_ok() {
+                out.marked += 1;
+            }
+        }
         if *e == Event::LiveOnset {
             let triggers = d.comp()["triggers"].as_array().cloned().unwrap_or_default();
             for tr in triggers.iter().filter(|t| t["source"] == "onset" && t["track"] == "live") {

@@ -139,6 +139,7 @@ dependencies = [
  "session",
  "timeline",
  "vision",
+ "windows 0.62.2",
 ]
 
 [[package]]

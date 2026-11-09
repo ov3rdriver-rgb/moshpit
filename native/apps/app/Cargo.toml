@@ -28,8 +28,15 @@ platform = { workspace = true }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 rfd = "0.15"
+[target.'cfg(windows)'.dependencies]
+# The OS's recent documents (SHAddToRecentDocs).
+windows = { version = "0.62", features = ["Win32_UI_Shell"] }
+
+[dependencies.arboard]
 # Pasting images from the clipboard (MIT OR Apache-2.0).
-arboard = { version = "3", default-features = false, features = ["image-data"] }
+version = "3"
+default-features = false
+features = ["image-data"]
 
 # Windows installer (cargo packager, from native/scripts/package.ps1). Working names: no product name yet.
 [package.metadata.packager]
@@ -38,6 +45,12 @@ identifier = "dev.moshpit.native.app"
 before-packaging-command = "cargo build --release -p app -p cli"
 binaries = [{ path = "app", main = true }, { path = "cli" }]
 out-dir = "../../target/package"
+
+# Double-clicking a .mosh opens it (a running app takes it: one window).
+[[package.metadata.packager.file-associations]]
+extensions = ["mosh"]
+description = "Moshpit project"
+mime-type = "application/x-moshpit"
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"

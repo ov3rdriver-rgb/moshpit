@@ -26,6 +26,7 @@ mod rack;
 mod recent;
 mod report;
 mod resample;
+mod scrub;
 mod settings;
 mod tempo;
 mod theme;
@@ -141,6 +142,10 @@ pub enum Action {
     Handles(bool),
     /// Write a bug report into a folder (the control API's app.report).
     Report(PathBuf),
+    /// Another launch: come to the front, and open its project (asking about unsaved changes first).
+    Focus(Option<PathBuf>),
+    /// Record live hits as markers (on / off).
+    RecordHits(bool),
     /// A bin item dropped on a track.
     DropItem(drops::BinItem, drops::Spot),
     /// A bin item dropped on the rack: a source of the selected clip.
@@ -333,6 +338,8 @@ pub struct App {
     tour: Option<usize>,
     /// Recent status messages (for bug reports).
     status_log: Vec<String>,
+    /// Sound snippets while the playhead is dragged.
+    scrub: scrub::Scrub,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -698,6 +705,20 @@ impl App {
                 Action::CloseGap => {
                     drop(d);
                     self.close_gap(s)
+                }
+                Action::RecordHits(on) => {
+                    self.live.record = on;
+                    self.status = if on { "Recording hits: play, and each live hit drops a marker.".into() } else { "Stopped recording hits.".into() };
+                    Ok(())
+                }
+                Action::Focus(path) => {
+                    drop(d);
+                    self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    if let Some(p) = path {
+                        self.confirm_then(Pending::Open(Some(p)), s);
+                    }
+                    Ok(())
                 }
                 Action::Report(dir) => {
                     drop(d);
@@ -1386,7 +1407,7 @@ impl App {
                     }
                 }
             });
-            self.perform.menu(ui, actions);
+            self.perform.menu(ui, actions, self.live.record);
             ui.menu_button("Help", |ui| {
                 if ui.button("Quick guide  F1").clicked() {
                     self.help = help::Open::Guide;
@@ -1766,6 +1787,11 @@ impl eframe::App for App {
         if help::tour(&ctx, &mut self.tour, &mut actions) {
             self.settings.toured = true;
         }
+        // Scrubbing: a snippet of the sound under the playhead.
+        if self.timeline.scrubbing() && !s.playing {
+            let f = self.ctl.doc().frame();
+            self.scrub.at(&s.project, s.comp["id"].as_str().unwrap_or(""), f);
+        }
         // Recent messages, for bug reports.
         if !self.status.is_empty() && self.status_log.last() != Some(&self.status) {
             self.status_log.push(self.status.clone());
@@ -1855,6 +1881,15 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     let path = std::env::args().nth(1).map(PathBuf::from);
+    // One window: a second launch (double-clicking a project, say) hands its file to the running app and stops.
+    // Only a native app answers app.focus (the Electron app shares the connection file but not that method).
+    if std::env::var_os("MOSHPIT_MULTI").is_none() {
+        let mut probe = control::mcp::Client::with_timeout(std::time::Duration::from_secs(5));
+        let abs = path.as_ref().map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()).to_string_lossy().trim_start_matches(r"\\?\").to_string());
+        if probe.call("app.focus", &json!({ "path": abs })).is_ok() {
+            return Ok(());
+        }
+    }
     let lib = Arc::new(Library::new());
     let (doc, status) = match &path {
         Some(p) => match control::open_project(p) {
@@ -1909,6 +1944,7 @@ fn main() -> eframe::Result {
                 settings_open: false,
                 tour: (!prefs.toured).then_some(0),
                 status_log: vec![],
+                scrub: scrub::Scrub::new(lib.clone()),
                 bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,

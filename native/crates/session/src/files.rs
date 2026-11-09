@@ -123,6 +123,17 @@ pub fn probe(lib: &Library, path: &str) -> Result<Value, String> {
     let ext = Path::new(&abs).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let id = model::ids::uid("media");
     let hash = file_hash(&abs);
+    // A GIF plays as a video when it can (through the ffmpeg proxy, as the Electron app reads GIFs); without an
+    // ffmpeg it comes in as its first frame.
+    if ext == "gif"
+        && let Ok(src) = lib.open(&abs)
+        && let Some(v) = &src.info().video
+    {
+        let duration = src.info().duration.seconds();
+        let fps = v.frame_rate.num as f64 / v.frame_rate.den.max(1) as f64;
+        let video = json!({ "fps": engine::params::num_value(fps), "duration": duration, "frames": (duration * fps).round() as i64, "hasAudio": false });
+        return Ok(json!({ "id": id, "name": name, "hash": hash, "width": v.width, "height": v.height, "origin": "file", "path": abs, "video": video }));
+    }
     if IMAGES.contains(&ext.as_str()) {
         let img = load_image(&abs)?;
         return Ok(json!({ "id": id, "name": name, "hash": hash, "width": img.width, "height": img.height, "origin": "file", "path": abs }));

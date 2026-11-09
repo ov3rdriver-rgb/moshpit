@@ -375,6 +375,16 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: the N6 checklist closed (2026-11-09)
+
+- **One window**: a second launch (a double-clicked project, say) asks the running app to open its file and come forward over the control API (`app.focus`), then exits. `MOSHPIT_MULTI=1` allows two.
+- **Windows integration**: opened and saved projects go to the OS recent documents, for the jump list. The installer registers `.mosh` (checked in the generated NSIS script; not installed here).
+- **Live > Record hits as markers**: while playing, each mic onset, MIDI note-on or OSC hit drops a marker at the playhead, named for it.
+- **Audio scrub**: dragging the playhead plays about 80 ms of the mix under it.
+- **GIFs play as video** (FilmCraft decodes them). M4V, AIF/AIFF and Opus also decode natively. AVI opens through the ffmpeg proxy once an ffmpeg is set.
+- **Groups fold**: + / − on a group clip shows its tracks and their clips inside it.
+- Fixed: the timeline toolbar could widen its panel past the window, pushing the lanes and the comp's end off screen.
+- `docs/N6-CHECKLIST.md`: 221 of 224 rows present and 5 consciously out of scope: image sequences (in neither app), Syphon (waits for the macOS build), the workers selector, and the 2 rows that were n/a from the start. `apps/desktop/e2e/instance-native.mjs` covers single instance and recorded hits; `crates/session/tests/gif.rs` covers GIF import.
 ## Native: help and settings (2026-11-09)
 
 - **Help > Quick guide** (now on F1) explains how the app fits together, written for the native controls. The keyboard shortcuts moved to their own menu item.

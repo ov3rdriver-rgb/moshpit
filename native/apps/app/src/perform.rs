@@ -55,8 +55,12 @@ pub fn is_live(s: &Snap, p: &Perform) -> bool {
 }
 
 impl Perform {
-    pub fn menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    pub fn menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, recording: bool) {
         ui.menu_button("Live", |ui| {
+            if ui.selectable_label(recording, "Record hits as markers").on_hover_text("While playing, each live hit (a mic onset, a MIDI note, an OSC message) drops a marker at the playhead, named for it").clicked() {
+                actions.push(Action::RecordHits(!recording));
+                ui.close();
+            }
             ui.menu_button("Add camera", |ui| {
                 let list = self.cameras.get_or_insert_with(media::camera::list).clone();
                 match list {

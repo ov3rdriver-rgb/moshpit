@@ -17,6 +17,8 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 pub struct Client {
     ws: Option<WebSocket<TcpStream>>,
     next: u64,
+    /// How long a reply may take (None: as long as it takes, for renders).
+    timeout: Option<std::time::Duration>,
 }
 
 impl Default for Client {
@@ -27,7 +29,12 @@ impl Default for Client {
 
 impl Client {
     pub fn new() -> Client {
-        Client { ws: None, next: 1 }
+        Client { ws: None, next: 1, timeout: None }
+    }
+
+    /// A client that gives up on a reply after `t` (a quick probe, as a second launch makes).
+    pub fn with_timeout(t: std::time::Duration) -> Client {
+        Client { ws: None, next: 1, timeout: Some(t) }
     }
 
     fn connect(&mut self) -> Result<&mut WebSocket<TcpStream>, String> {
@@ -36,7 +43,12 @@ impl Client {
             let info: Value = serde_json::from_str(&text).map_err(|_| NOT_RUNNING.to_string())?;
             let port = info["port"].as_u64().ok_or(NOT_RUNNING)?;
             let token = info["token"].as_str().ok_or(NOT_RUNNING)?;
-            let stream = TcpStream::connect(("127.0.0.1", port as u16)).map_err(|_| NOT_RUNNING.to_string())?;
+            let stream = match self.timeout {
+                Some(t) => TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port as u16)), t),
+                None => TcpStream::connect(("127.0.0.1", port as u16)),
+            }
+            .map_err(|_| NOT_RUNNING.to_string())?;
+            let _ = stream.set_read_timeout(self.timeout);
             let (ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/?token={token}"), stream).map_err(|_| NOT_RUNNING.to_string())?;
             self.ws = Some(ws);
         }

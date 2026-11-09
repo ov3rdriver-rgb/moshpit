@@ -24,7 +24,9 @@ mod perform;
 mod presets;
 mod rack;
 mod recent;
+mod report;
 mod resample;
+mod settings;
 mod tempo;
 mod theme;
 mod thumbs;
@@ -137,6 +139,8 @@ pub enum Action {
     CloseGap,
     /// Show the Fit handles on the monitor.
     Handles(bool),
+    /// Write a bug report into a folder (the control API's app.report).
+    Report(PathBuf),
     /// A bin item dropped on a track.
     DropItem(drops::BinItem, drops::Spot),
     /// A bin item dropped on the rack: a source of the selected clip.
@@ -321,6 +325,14 @@ pub struct App {
     comp_stack: Vec<(String, f64)>,
     /// The monitor and the node editor side by side.
     stage_split: bool,
+    /// The settings in effect, as last saved, and the Settings window.
+    settings: settings::Settings,
+    saved_settings: settings::Settings,
+    settings_open: bool,
+    /// The walkthrough's step, while it shows.
+    tour: Option<usize>,
+    /// Recent status messages (for bug reports).
+    status_log: Vec<String>,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -686,6 +698,11 @@ impl App {
                 Action::CloseGap => {
                     drop(d);
                     self.close_gap(s)
+                }
+                Action::Report(dir) => {
+                    drop(d);
+                    let ctx = self.ctx.clone();
+                    self.report_bug(&ctx, dir, false).map(|_| ())
                 }
                 Action::Handles(h) => {
                     self.monitor.gizmo = h;
@@ -1371,8 +1388,32 @@ impl App {
             });
             self.perform.menu(ui, actions);
             ui.menu_button("Help", |ui| {
-                if ui.button("Keyboard shortcuts  F1").clicked() {
+                if ui.button("Quick guide  F1").clicked() {
+                    self.help = help::Open::Guide;
+                    ui.close();
+                }
+                if ui.button("Keyboard shortcuts").clicked() {
                     self.help = help::Open::Keys;
+                    ui.close();
+                }
+                if ui.selectable_label(self.settings.info, "Info view  ?").on_hover_text("Explain the control under the pointer at once (its tooltip shows without waiting)").clicked() {
+                    self.settings.info = !self.settings.info;
+                    ui.close();
+                }
+                if ui.button("Walkthrough").clicked() {
+                    self.tour = Some(0);
+                    ui.close();
+                }
+                if ui.button("Report a bug…").on_hover_text("Save a screenshot, this frame, the project, recent messages and versions to a folder in Documents (nothing is sent)").clicked() {
+                    let r = self.report_bug(&ui.ctx().clone(), report::folder(), true);
+                    self.status = match r {
+                        Ok(d) => format!("Saved a bug report in {}: attach that folder to a message.", d.display()),
+                        Err(e) => format!("Couldn't save the report: {e}"),
+                    };
+                    ui.close();
+                }
+                if ui.button("Settings…").clicked() {
+                    self.settings_open = true;
                     ui.close();
                 }
                 if ui.button("Third-party licences").clicked() {
@@ -1691,9 +1732,47 @@ impl eframe::App for App {
         }
 
         if ctx.input(|i| i.key_pressed(Key::F1)) {
-            self.help = if self.help == help::Open::Keys { help::Open::None } else { help::Open::Keys };
+            self.help = if self.help == help::Open::Guide { help::Open::None } else { help::Open::Guide };
+        }
+        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::Questionmark) || (i.key_pressed(Key::Slash) && i.modifiers.shift)) {
+            self.settings.info = !self.settings.info;
+            self.status = if self.settings.info { "Info view on: point at a control to see what it does (? turns it off).".into() } else { "Info view off.".into() };
         }
         help::show(&ctx, &mut self.help);
+        // Settings: the window, the info view's instant tooltips, and keeping the view preferences.
+        if settings::window(&ctx, &mut self.settings_open, &mut self.settings) {
+            media::proxy::set_ffmpeg(Some(self.settings.ffmpeg.clone()));
+        }
+        let info = self.settings.info;
+        ctx.global_style_mut(|st| {
+            st.interaction.tooltip_delay = if info { 0.0 } else { 0.5 };
+            st.interaction.show_tooltips_only_when_still = !info;
+        });
+        let now = settings::Settings {
+            strips: !self.timeline.no_strips,
+            waves: !self.timeline.no_waves,
+            lanes_under: !self.timeline.lanes_bottom,
+            follow: !self.timeline.no_follow,
+            row_h: self.timeline.row_h,
+            preview: self.monitor.cap,
+            handles: self.monitor.gizmo,
+            ..self.settings.clone()
+        };
+        if now != self.saved_settings {
+            now.save();
+            self.saved_settings = now.clone();
+        }
+        self.settings = now;
+        if help::tour(&ctx, &mut self.tour, &mut actions) {
+            self.settings.toured = true;
+        }
+        // Recent messages, for bug reports.
+        if !self.status.is_empty() && self.status_log.last() != Some(&self.status) {
+            self.status_log.push(self.status.clone());
+            if self.status_log.len() > 200 {
+                self.status_log.remove(0);
+            }
+        }
         // A still finished: say where it went.
         if let Some((out, rx)) = &self.still {
             if let Ok(r) = rx.try_recv() {
@@ -1811,6 +1890,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
+            let prefs = settings::Settings::load();
+            media::proxy::set_ffmpeg(Some(prefs.ffmpeg.clone()));
             // The rack shows each effect's render time.
             engine::timing::enable(true);
             Ok(Box::new(App {
@@ -1823,12 +1904,30 @@ fn main() -> eframe::Result {
                 flatten_ask: None,
                 comp_stack: vec![],
                 stage_split: false,
+                settings: prefs.clone(),
+                saved_settings: prefs.clone(),
+                settings_open: false,
+                tour: (!prefs.toured).then_some(0),
+                status_log: vec![],
                 bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,
-                monitor: monitor::Monitor::new(ctl.clone(), &cc.egui_ctx),
+                monitor: {
+                    let mut m = monitor::Monitor::new(ctl.clone(), &cc.egui_ctx);
+                    m.cap = prefs.preview;
+                    m.gizmo = prefs.handles;
+                    m
+                },
                 playing: None,
-                timeline: timeline::View::default(),
+                timeline: {
+                    let mut v = timeline::View::default();
+                    v.no_strips = !prefs.strips;
+                    v.no_waves = !prefs.waves;
+                    v.lanes_bottom = !prefs.lanes_under;
+                    v.no_follow = !prefs.follow;
+                    v.row_h = prefs.row_h;
+                    v
+                },
                 rack: rack::View::default(),
                 exports: exports::Queue::default(),
                 export_dialog: None,

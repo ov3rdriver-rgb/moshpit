@@ -113,15 +113,23 @@ pub mod proxy {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
 
-    /// The ffmpeg to use and the proxy encoder it has: `MOSHPIT_FFMPEG`, else `ffmpeg` on the PATH, the first that
-    /// runs and can write ProRes or DNxHD (both of which FilmCraft decodes). None when there is none.
+    static CHOSEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+    /// The ffmpeg the app's settings name (tried before `MOSHPIT_FFMPEG` and the PATH); None clears it.
+    pub fn set_ffmpeg(path: Option<String>) {
+        *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = path.filter(|p| !p.trim().is_empty());
+    }
+
+    /// The ffmpeg to use and the proxy encoder it has: the settings' choice, `MOSHPIT_FFMPEG`, else `ffmpeg` on the
+    /// PATH, the first that runs and can write ProRes or DNxHD (both of which FilmCraft decodes). None when none does.
     pub fn ffmpeg() -> Option<(String, &'static [&'static str])> {
         const ENCODERS: [(&str, &[&str]); 3] = [
             ("prores_ks", &["-c:v", "prores_ks", "-profile:v", "1", "-pix_fmt", "yuv422p10le"]),
             ("prores", &["-c:v", "prores", "-profile:v", "1", "-pix_fmt", "yuv422p10le"]),
             ("dnxhd", &["-c:v", "dnxhd", "-profile:v", "dnxhr_sq", "-pix_fmt", "yuv422p"]),
         ];
-        let candidates = std::env::var("MOSHPIT_FFMPEG").ok().into_iter().chain(["ffmpeg".to_string()]);
+        let chosen = CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let candidates = chosen.into_iter().chain(std::env::var("MOSHPIT_FFMPEG").ok()).chain(["ffmpeg".to_string()]);
         for c in candidates {
             let Ok(o) = Command::new(&c).args(["-hide_banner", "-encoders"]).stdin(Stdio::null()).output() else { continue };
             let list = String::from_utf8_lossy(&o.stdout).into_owned();

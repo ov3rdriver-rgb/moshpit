@@ -375,6 +375,14 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: help and settings (2026-11-09)
+
+- **Help > Quick guide** (now on F1) explains how the app fits together, written for the native controls. The keyboard shortcuts moved to their own menu item.
+- **Walkthrough**: six steps, offered on the first launch and from Help. Its "Use sample pictures" button makes three generated pictures.
+- **Info view** (Help, or ?): tooltips show at once, so pointing at a control explains it.
+- **Report a bug** saves a screenshot of the window, the frame on the monitor, the project, recent messages and versions to a folder in Documents, then opens it. Nothing is sent anywhere.
+- **Settings** (Help > Settings…) sets the ffmpeg used for files FilmCraft can't decode. The view preferences (strips, waves, lanes, follow, track height, preview size, handles, info view) are remembered in `%LOCALAPPDATA%\moshpit-native\settings.json` (`MOSHPIT_SETTINGS_FILE`; off in test runs).
+- `app.report {out}` and `apps/desktop/e2e/help-native.mjs` (first launch, preferences kept across a restart, the report, the guide).
 ## Native: automation editing (2026-11-09)
 
 - **Curve points** snap to quarter beats; hold Shift to place one on any frame.

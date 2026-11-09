@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 23] = ["app.screenshot", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 24] = ["app.screenshot", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -143,6 +143,18 @@ impl Inbox {
                         }
                         None => {
                             let _ = r.reply.send(Err("app.relink takes {media, path} or {folder}.".into()));
+                        }
+                    }
+                }
+                "app.report" => {
+                    // {out}: write a bug report (as Help > Report a bug) into that folder, without opening it.
+                    match r.params["out"].as_str() {
+                        Some(o) => {
+                            actions.push(Action::Report(std::path::PathBuf::from(o)));
+                            let _ = r.reply.send(Ok(Value::Null));
+                        }
+                        None => {
+                            let _ = r.reply.send(Err("app.report needs out (a folder).".into()));
                         }
                     }
                 }

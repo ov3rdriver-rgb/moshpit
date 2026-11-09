@@ -1,5 +1,5 @@
 // A still of this frame from the native desktop app (File > Export this frame as PNG, through app.still): a 4K
-// PNG with alpha is written on a thread; then F1 opens the keyboard shortcuts. Needs `cargo build --release -p app`
+// PNG with alpha is written on a thread; then F1 opens the Quick guide. Needs `cargo build --release -p app`
 // in native/ (NATIVE_APP picks another exe). Writes the window to native/target/help-window.png.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -58,7 +58,7 @@ try {
   await rpc('app.input', { events: [{ key: 'F1' }] });
   await sleep(300);
   const shot = await rpc('app.screenshot', { out: join(repo, 'native/target/help-window.png') });
-  console.log(`still e2e: ${w}x${h} RGBA PNG; F1 shortcuts in ${shot.path}`);
+  console.log(`still e2e: ${w}x${h} RGBA PNG; F1 Quick guide in ${shot.path}`);
   ws.close();
 } finally {
   app.kill();

@@ -92,6 +92,11 @@ impl Monitor {
         Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None }
     }
 
+    /// The picture shown last (for bug reports).
+    pub fn last_frame(&self) -> Option<&engine::Frame> {
+        self.last.as_ref()
+    }
+
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
     pub fn preview_size(&self) -> f64 {
         self.long
@@ -201,7 +206,7 @@ impl Monitor {
 
     /// The view, for the control API: `{rect: [x0, y0, x1, y1], zoom, pan: [x, y]}`.
     pub fn view(&self) -> serde_json::Value {
-        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "picture": [self.pic.left(), self.pic.top(), self.pic.right(), self.pic.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y] })
+        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "picture": [self.pic.left(), self.pic.top(), self.pic.right(), self.pic.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y], "handles": self.gizmo, "preview": self.cap })
     }
 
     /// The newest picture since the last call (only while keep is set).

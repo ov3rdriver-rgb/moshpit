@@ -50,6 +50,8 @@ pub enum Action {
     Import(Vec<PathBuf>),
     /// Put a media item on the timeline at the playhead (on the selected track, or the top one).
     Place(String),
+    /// A new generator (solid, gradient, text) at the comp's size, into the bin and onto the timeline.
+    Generator(String),
     /// Automate a setting (its target) with a "curve" or from "audio": a lane and a clip, one undo step.
     Automate(Value, String),
     /// A new macro with this setting mapped to it, one undo step.
@@ -286,6 +288,10 @@ impl App {
                     drop(d);
                     self.place(&media, s)
                 }
+                Action::Generator(kind) => {
+                    drop(d);
+                    self.generator(&kind, s)
+                }
                 Action::Automate(target, kind) => {
                     drop(d);
                     self.automate(target, &kind, s)
@@ -478,31 +484,65 @@ impl App {
         self.status = if bad.is_empty() { format!("Imported {ok} file{}.", if ok == 1 { "" } else { "s" }) } else { bad.join(" · ") };
     }
 
+    /// A new generator (controller.ts addGenerator): into the bin at the comp's size, then onto the timeline at the
+    /// playhead, one undo step.
+    fn generator(&mut self, kind: &str, s: &Snap) -> Result<(), String> {
+        let def = engine::generators::generator(kind).ok_or("No such generator.")?;
+        let (w, h) = commands::doc::comp_size(&s.project, &s.comp, s.comp["longSide"].as_f64().unwrap_or(1024.0), 0);
+        let params = engine::params::defaults(&def.params);
+        let obj = params.clone();
+        let n = s.project["media"].as_array().into_iter().flatten().filter(|m| m["generator"]["type"] == kind).count();
+        let item = json!({
+            "id": model::ids::uid("media"),
+            "name": if n > 0 { format!("{} {}", def.label, n + 1) } else { def.label.to_string() },
+            "hash": engine::generators::generator_hash(kind, &obj, w as f64, h as f64),
+            "width": w, "height": h, "origin": "generator",
+            "generator": { "type": kind, "params": params },
+        });
+        let key = format!("gen:{}", item["id"].as_str().unwrap_or(""));
+        let media = self.ctl.doc().run_merged("media.add", &json!({ "item": item }), &key)?;
+        let placed = self.place_as(media.as_str().unwrap_or(""), &self.snap(), Some(&key));
+        self.ctl.doc().end_merge();
+        placed?;
+        self.status = format!("Added {}: its settings are on the clip's rack.", def.label.to_lowercase());
+        Ok(())
+    }
+
     /// Put media on the timeline at the playhead: pictures on the selected (or top) track, sound on an audio
     /// track; a video's sound goes with it, linked.
     fn place(&mut self, media: &str, s: &Snap) -> Result<(), String> {
+        self.place_as(media, s, None)
+    }
+
+    /// `place`, merged into the undo step `key` when given.
+    fn place_as(&mut self, media: &str, s: &Snap, key: Option<&str>) -> Result<(), String> {
         let m = s.media(media).ok_or("That media is gone.")?.clone();
         let comp = s.comp["id"].clone();
         let at = s.frame.round();
         let mut d = self.ctl.doc();
+        let run = |d: &mut Doc, name: &str, a: &Value| match key {
+            Some(k) => d.run_merged(name, a, k),
+            None => d.run(name, a),
+        };
         let audio_track = |d: &mut Doc| -> Result<Value, String> {
             match d.comp()["audio"].as_array().and_then(|a| a.first()).map(|t| t["id"].clone()) {
                 Some(t) => Ok(t),
-                None => d.run("audio.addTrack", &json!({ "comp": comp })),
+                None => run(d, "audio.addTrack", &json!({ "comp": comp })),
             }
         };
         if m.get("audio").is_some_and(|a| !a.is_null()) && m.get("video").is_none_or(|v| v.is_null()) {
             let t = audio_track(&mut d)?;
-            d.run("audio.addClip", &json!({ "track": t, "start": at, "media": media }))?;
+            run(&mut d, "audio.addClip", &json!({ "track": t, "start": at, "media": media }))?;
             return Ok(());
         }
-        let track = s.selected_clip().map(|(ti, _)| ti).unwrap_or(0);
+        // The selected track (or the selected clip's), else the top one.
+        let track = s.selected_track().and_then(|t| s.comp["tracks"].as_array()?.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
         let tid = s.comp["tracks"][track]["id"].clone();
-        let clip = d.run("clip.addMedia", &json!({ "track": tid, "start": at, "source": { "media": media } }))?;
+        let clip = run(&mut d, "clip.addMedia", &json!({ "track": tid, "start": at, "source": { "media": media } }))?;
         if m["video"]["hasAudio"] == true {
             let t = audio_track(&mut d)?;
-            if let Ok(a) = d.run("audio.addClip", &json!({ "track": t, "start": at, "media": media })) {
-                let _ = d.run("clip.link", &json!({ "clip": clip, "audio": a }));
+            if let Ok(a) = run(&mut d, "audio.addClip", &json!({ "track": t, "start": at, "media": media })) {
+                let _ = run(&mut d, "clip.link", &json!({ "clip": clip, "audio": a }));
             }
         }
         d.selected = clip.as_str().map(str::to_string);

@@ -101,6 +101,29 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
             });
             edit(out, true, false)
         }
+        Kind::Text { default, suggest: Some("fonts"), .. } => {
+            // The installed fonts, as a list (typing a name or a CSS stack still works).
+            let mut text = v.as_str().unwrap_or(default).to_string();
+            let mut out = None;
+            let mut ended = false;
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt(("font", d.key)).selected_text(&text).width(150.0).height(320.0).show_ui(ui, |ui| {
+                    for f in font_families() {
+                        if ui.selectable_label(*f == text, f).clicked() && *f != text {
+                            out = Some(json!(f));
+                            ended = true;
+                        }
+                    }
+                });
+                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0)).on_hover_text("A font name, or a CSS list (\"Impact, sans-serif\")");
+                if r.changed() {
+                    out = Some(json!(text));
+                }
+                ended |= r.lost_focus();
+                ui.label(label);
+            });
+            edit(out, true, ended)
+        }
         Kind::Text { default, multiline, .. } => {
             let mut text = v.as_str().unwrap_or(default).to_string();
             ui.label(label);
@@ -116,6 +139,37 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
             let r = ui.add(egui::DragValue::new(&mut i).range(lo.min(old)..=hi).custom_formatter(|n, _| if n < 0.0 { "this frame".into() } else { format!("source {}", n as i64 + 1) }));
             ui.label(label);
             edit((by_user(&r) && i != old).then(|| json!(i)), true, r.drag_stopped() || r.lost_focus())
+        }
+    }
+}
+
+/// The installed font families, read once.
+fn font_families() -> &'static [String] {
+    static F: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    F.get_or_init(engine::fonts::families)
+}
+
+/// A generator's settings (solid, gradient, text), edited in place: every clip using it follows.
+fn generator_settings(ui: &mut egui::Ui, s: &Snap, m: &Value, actions: &mut Vec<Action>) {
+    let mid = m["id"].as_str().unwrap_or("").to_string();
+    let Some(def) = engine::generators::generator(m["generator"]["type"].as_str().unwrap_or("")) else { return };
+    ui.label(RichText::new(format!("{} · {}×{}", def.label, m["width"], m["height"])).small().color(T.dim));
+    let params = &m["generator"]["params"];
+    for d in def.params.iter() {
+        let e = param_ui(ui, d, &params[d.key], 0);
+        let lfo = m["generator"]["anim"].get(d.key).filter(|l| l.is_object());
+        if let Some(r) = &e.resp {
+            automate_menu(r, s, json!({ "media": mid, "param": d.key }), d.animatable.then_some(lfo.is_some()), actions);
+        }
+        if let Some(v) = e.value {
+            let args = json!({ "media": mid, "generator": { "params": { d.key: v } } });
+            actions.push(if e.merge { Action::Merged("media.set".into(), args, format!("gen:{mid}:{}", d.key)) } else { Action::Run("media.set".into(), args) });
+        }
+        if e.ended {
+            actions.push(Action::EndMerge);
+        }
+        if let Some(l) = lfo {
+            lfo_panel(ui, &json!({ "media": mid, "param": d.key }), l, actions);
         }
     }
 }
@@ -240,6 +294,8 @@ pub fn automate_menu(r: &egui::Response, s: &Snap, target: Value, animated: Opti
 fn lfo_args(target: &Value) -> Option<Value> {
     if let Some(e) = target.get("effect") {
         Some(json!({ "effect": e, "param": target["param"] }))
+    } else if let Some(m) = target.get("media") {
+        Some(json!({ "media": m, "param": target["param"] }))
     } else {
         target.get("base").map(|b| json!({ "clip": b, "param": target["param"] }))
     }
@@ -796,6 +852,9 @@ impl View {
                 }
             });
             if let Some(m) = src.get("media").and_then(Value::as_str).and_then(|m| s.media(m)) {
+                if m.get("generator").is_some_and(|g| g.is_object()) {
+                    ui.indent(("gen", i), |ui| generator_settings(ui, s, m, actions));
+                }
                 if m.get("video").is_some_and(|v| !v.is_null()) {
                     let mut inn = src["in"].as_f64().unwrap_or(0.0);
                     let r = ui.add(egui::Slider::new(&mut inn, 0.0..=m["video"]["duration"].as_f64().unwrap_or(1.0)).text("in (s)").step_by(0.01));

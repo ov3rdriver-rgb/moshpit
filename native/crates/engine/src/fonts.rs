@@ -64,6 +64,14 @@ fn fonts() -> &'static Fonts {
     })
 }
 
+/// The installed font families, sorted and without repeats (the text generator's font picker).
+pub fn families() -> Vec<String> {
+    let mut v: Vec<String> = fonts().db.faces().filter_map(|f| f.families.first().map(|(n, _)| n.clone())).collect();
+    v.sort_by_key(|n| n.to_lowercase());
+    v.dedup();
+    v
+}
+
 fn family(name: &str) -> fontdb::Family<'_> {
     match name {
         "sans-serif" => fontdb::Family::SansSerif,

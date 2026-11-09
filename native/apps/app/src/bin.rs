@@ -38,6 +38,14 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
             }
         });
     });
+    // Generators: pictures made from settings, at the comp's size, onto the timeline at the playhead.
+    ui.horizontal(|ui| {
+        for (kind, label) in [("solid", "+ Solid"), ("gradient", "+ Gradient"), ("text", "+ Text")] {
+            if ui.small_button(label).on_hover_text("A new generator at the comp's size, on the timeline at the playhead; its settings are on the clip's rack").clicked() {
+                actions.push(Action::Generator(kind.into()));
+            }
+        }
+    });
     let media = s.project["media"].as_array().cloned().unwrap_or_default();
     if media.is_empty() {
         ui.label(RichText::new("Drop images, videos or songs here.").color(T.dim));

@@ -375,6 +375,10 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: generators (2026-11-09)
+
+- **+ Solid, + Gradient, + Text** in the bin: a generator at the comp's size goes into the bin and onto the timeline at the playhead (on the selected track), one undo step. Its settings show under its source on the clip's rack and edit the generator itself (every clip using it follows; its hash follows, so caches re-render). Right-click a setting to automate it or give it an LFO. The text generator's Font is a list of the installed fonts (`engine::fonts::families`), with a field for any name or CSS list. `app.generator {type}` does the same from the control API; `apps/desktop/e2e/generators-native.mjs` adds all three, undoes one and edits the text.
+
 ## Native: portable saves (2026-11-09)
 
 - Saving copies media the app made itself (frozen tracks, resamples: anything not an imported file, a live input or a generator) from the app's cache into `<name>.media/` beside the project, as the Electron app does, and the project points at the copies (relative in the file). Before, a project with a frozen track opened elsewhere without its video. A copy already there isn't made again.

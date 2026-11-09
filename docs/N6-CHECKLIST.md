@@ -45,8 +45,8 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Bin | Drag bin item onto a track / onto the Clip tab | E:MediaBin.tsx:69 | NO | |
 | Bin | "→ clip": add bin item as a source of the selected clip | E:MediaBin.tsx:88-98 | PARTIAL | Rack "Add source…" for mosh clips only (N:rack.rs:633-643) |
 | Bin | Video brings its sound, linked, on an audio track | E:controller.ts:421 | YES | N:main.rs:457-462 |
-| Bin | Generators: + Solid, + Gradient, + Text | E:MediaBin.tsx:47-54, controller.ts:315 | NO | Engine draws them (K:engine/src/generators.rs) but the app can't create or edit them |
-| Bin | Text generator font picker from installed fonts | E:fonts.ts, components/Params.tsx:22 | NO | |
+| Bin | Generators: + Solid, + Gradient, + Text | E:MediaBin.tsx:47-54, controller.ts:315 | YES | Bin buttons; settings under the source on the clip rack (N:rack.rs generator_settings); `app.generator` (2026-11-09) |
+| Bin | Text generator font picker from installed fonts | E:fonts.ts, components/Params.tsx:22 | YES | Installed fonts list plus a free field (engine::fonts::families) (2026-11-09) |
 | Bin | Comps listed in the bin, draggable as sources | E:MediaBin.tsx:103-120 | NO | |
 | Bin | Usage count / origin / BPM+key per item | E:MediaBin.tsx:77-84 | PARTIAL | Kind/size/duration/fps shown (N:bin.rs:21-27); no usage, no BPM/key |
 | Bin | Remove item from project | (command only) | YES | N:bin.rs:69 (native extra) |
@@ -210,7 +210,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Automation | Automated slider badge with live value (◆ / ◉) | E:Params.tsx:194-198 | NO | |
 | Automation | **LFO animators (∿ button)**: shape, sync to beats/bars/clip/seconds, sweep, phase, chance, window | E:components/LfoPanel.tsx, Params.tsx:181-193 | YES | Right-click a setting > Animate with an LFO; the animator shows under it (N:rack.rs lfo_panel, 2026-11-09). Effect and base-mix settings; not generator settings (no generator UI yet) |
 | Automation | Modulation lanes (LFO band display) | CHANGELOG "Modulation on the lanes" | NO | |
-| Automation | Generator params automatable | CHANGELOG "Generators animate" | PARTIAL | Engine and target labels support it (N:rack.rs:150); no generator UI to reach them |
+| Automation | Generator params automatable | CHANGELOG "Generators animate" | YES | Right-click a generator setting: automate or LFO (2026-11-09) |
 | Automation | Clip envelopes travel with clips | packages/project envelopes.ts | YES | Command after-hooks ported (NATIVE-PLAN N3, K:commands) |
 | Macros | Up to 8 macros: add, rename, turn, remove, per-setting lo/hi, automate a macro | E:components/Macros.tsx | YES | N:panels.rs:41-108 |
 | Triggers | Sources onset/beat/bar/marker/MIDI note/OSC/live; actions reseed/toggle/gate/recipe/resample/take; every N, chance, hold, recipe list | E:components/Triggers.tsx | YES | N:panels.rs:10-25, 186-330 |

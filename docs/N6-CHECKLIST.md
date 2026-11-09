@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 137 YES, 28 PARTIAL, 59 NO** (plus 2 n/a). Closed since the audit (2026-11-09): track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 139 YES, 28 PARTIAL, 57 NO** (plus 2 n/a). Closed since the audit (2026-11-09): PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -236,7 +236,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Export | H.264 (.mp4) | packages/media FORMATS | YES | N:exports.rs:207 |
 | Export | ProRes 4444 with alpha (.mov) | packages/media FORMATS | YES | N:exports.rs:208 |
 | Export | PNG sequence | packages/media FORMATS | YES | N:exports.rs:209 |
-| Export | PNG still of this frame (up to 8K, alpha) | E:controller.ts:521, App.tsx:213 | PARTIAL | Only as a 1-frame PNG sequence in the dialog; CLI renders single PNGs (C:main.rs:25) |
+| Export | PNG still of this frame (up to 8K, alpha) | E:controller.ts:521, App.tsx:213 | YES | File > Export this frame as PNG: comp size, 2K, 4K, 8K, alpha; `app.still` (2026-11-09) |
 | Export | VP9 with alpha (.webm) | packages/media FORMATS | NO | NATIVE-PLAN N2 said "VP9 and GIF follow by N5"; not done |
 | Export | GIF | packages/media FORMATS | NO | Same |
 | Export | Export size presets (long side / 2K / 4K / 6K / 8K) | E:App.tsx:59, 192-204 | YES | Long-side field 64–8192 (N:exports.rs:250-252) |
@@ -299,11 +299,11 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
-| Help | Quick Guide (F1, Help menu) | E:components/Guide.tsx, App.tsx:323 | NO | No Help menu at all |
+| Help | Quick Guide (F1, Help menu) | E:components/Guide.tsx, App.tsx:323 | PARTIAL | Help > Keyboard shortcuts (F1) (2026-11-09); no written guide |
 | Help | Walkthrough tour, offered on first launch, "Use sample pictures" | E:components/Tour.tsx, controller.ts:301 | NO | |
 | Help | Info view (explains the control under the pointer, ? toggles) | E:components/InfoView.tsx | NO | Hover tooltips exist on many controls |
 | Help | Report a Bug (screenshot, frame, project, errors, versions to Documents) | E:bugreport.ts, main/bugreport.ts | NO | |
-| Help | Third-party licences dialog | E:main/index.ts:83-96 | NO | Licences listed in the package (NATIVE-PLAN N4) but not in-app |
+| Help | Third-party licences dialog | E:main/index.ts:83-96 | YES | Help > Third-party licences reads THIRD-PARTY.txt beside the exe (2026-11-09) |
 | Settings | Remembered view prefs (strips, waves, info view, workers, preview) | E:store.ts (localStorage) | NO | No persisted preferences |
 | Settings | ffmpeg path in Settings | NATIVE-PLAN §5.9 | NO | Env var only |
 | Edit | Edit menu cut/copy/paste/select all in text fields | E:main/index.ts:65-68 | YES | egui text fields handle them |

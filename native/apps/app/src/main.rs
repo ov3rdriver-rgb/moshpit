@@ -10,6 +10,7 @@ mod autosave;
 mod bin;
 mod codecmosh;
 mod exports;
+mod help;
 mod host;
 mod mixer;
 mod monitor;
@@ -86,6 +87,8 @@ pub enum Action {
     PlaceComp(String),
     /// A new empty comp, or a duplicate of this one, opened.
     NewComp(Option<String>),
+    /// Render this frame as a PNG (with alpha) at a long side, to a file, on a thread.
+    Still(String, f64),
     /// Wait for a click on the monitor to set a colour or a point (None cancels).
     Pick(Option<monitor::Pick>),
     /// Click the monitor at (u, v) (0-1) for the waiting pick (the control API's app.pick).
@@ -220,6 +223,9 @@ pub struct App {
     stage_nodes: bool,
     /// Freezes rendering in the export queue.
     freezing: Vec<Freezing>,
+    /// The help window open, and a still on its way (its file, and the outcome).
+    help: help::Open,
+    still: Option<(String, std::sync::mpsc::Receiver<Result<(usize, usize), String>>)>,
     /// Recent projects, and the window title last set.
     recent: recent::Recent,
     title: String,
@@ -479,6 +485,23 @@ impl App {
                     };
                     drop(d);
                     made.map(|id| self.apply(vec![Action::OpenComp(id.as_str().unwrap_or("").to_string())], s))
+                }
+                Action::Still(out, long) => {
+                    let project = project_of(&d.project);
+                    let (comp, frame) = (d.comp().get("id").and_then(Value::as_str).unwrap_or("").to_string(), d.frame());
+                    drop(d);
+                    project.map(|project| {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let (ctl, o, ctx) = (self.ctl.clone(), out.clone(), self.ctx.clone());
+                        let long = long.clamp(16.0, control::MAX_EXPORT);
+                        std::thread::spawn(move || {
+                            let r = ctl.render(&project, &comp, frame, long).and_then(|img| engine::io::save_png(&o, &img).map(|_| (img.width, img.height)));
+                            let _ = tx.send(r);
+                            wake(&ctx);
+                        });
+                        self.status = format!("Rendering this frame at {long:.0} px…");
+                        self.still = Some((out, rx));
+                    })
                 }
                 Action::PickAt(u, v) => {
                     drop(d);
@@ -1054,6 +1077,18 @@ impl App {
                 if ui.button("Export…  Ctrl+E").clicked() {
                     self.export_dialog = Some(exports::Dialog::new(s));
                 }
+                ui.menu_button("Export this frame as PNG", |ui| {
+                    let comp_long = s.comp["longSide"].as_f64().unwrap_or(1024.0);
+                    for (label, long) in [(format!("Comp size ({comp_long:.0})"), comp_long), ("2K (2048)".into(), 2048.0), ("4K (4096)".into(), 4096.0), ("8K (8192)".into(), 8192.0)] {
+                        if ui.button(label).clicked() {
+                            let name = format!("{}-{:05}.png", s.path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| "frame".into(), |n| n.to_string_lossy().into_owned()), s.frame as i64);
+                            if let Some(p) = rfd::FileDialog::new().add_filter("PNG", &["png"]).set_file_name(name).save_file() {
+                                actions.push(Action::Still(p.to_string_lossy().into_owned(), long));
+                            }
+                            ui.close();
+                        }
+                    }
+                });
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     self.confirm_then(Pending::Quit, s);
@@ -1080,6 +1115,16 @@ impl App {
                 }
             });
             self.perform.menu(ui, actions);
+            ui.menu_button("Help", |ui| {
+                if ui.button("Keyboard shortcuts  F1").clicked() {
+                    self.help = help::Open::Keys;
+                    ui.close();
+                }
+                if ui.button("Third-party licences").clicked() {
+                    self.help = help::Open::Licences;
+                    ui.close();
+                }
+            });
             ui.separator();
             self.transport(ui, s, actions);
         });
@@ -1299,6 +1344,20 @@ impl eframe::App for App {
             }
         }
 
+        if ctx.input(|i| i.key_pressed(Key::F1)) {
+            self.help = if self.help == help::Open::Keys { help::Open::None } else { help::Open::Keys };
+        }
+        help::show(&ctx, &mut self.help);
+        // A still finished: say where it went.
+        if let Some((out, rx)) = &self.still {
+            if let Ok(r) = rx.try_recv() {
+                self.status = match r {
+                    Ok((w, h)) => format!("Saved this frame, {w}×{h}, to {out}."),
+                    Err(e) => format!("The still failed: {e}"),
+                };
+                self.still = None;
+            }
+        }
         // The offer to recover unsaved work left by a session that crashed or was killed.
         if let Some(r) = self.recover.first() {
             let mut answer = None;
@@ -1430,6 +1489,8 @@ fn main() -> eframe::Result {
                 freezing: vec![],
                 moshing: vec![],
                 recent: recent::Recent::load(),
+                help: help::Open::None,
+                still: None,
                 title: String::new(),
                 detect: None,
                 autosave: autosave::Autosave::default(),

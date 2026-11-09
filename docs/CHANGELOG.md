@@ -375,6 +375,11 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: stills and Help (2026-11-09)
+
+- **File > Export this frame as PNG**: the comp's size, 2K, 4K or 8K on the long side, with alpha, rendered on a thread (the status line says where it went). `app.still {out, size?}`.
+- **Help** menu: **Keyboard shortcuts** (F1 toggles it) and **Third-party licences** (THIRD-PARTY.txt beside a packaged executable). `apps/desktop/e2e/still-native.mjs` checks a 4K RGBA still and F1.
+
 ## Native: track headers, recent projects, monitor zoom (2026-11-09)
 
 - **Track headers** (picture, sound and automation): double-click renames in place (Enter keeps, Esc drops); right-click has Rename, Add a track above, Move up / down, Blend and opacity, Auto-select (ripple edits act on it too) and Delete track.

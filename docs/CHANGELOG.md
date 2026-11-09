@@ -375,6 +375,13 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: track headers, recent projects, monitor zoom (2026-11-09)
+
+- **Track headers** (picture, sound and automation): double-click renames in place (Enter keeps, Esc drops); right-click has Rename, Add a track above, Move up / down, Blend and opacity, Auto-select (ripple edits act on it too) and Delete track.
+- **File > Open recent** (the last ten, newest first; a missing file drops off the list) in `%LOCALAPPDATA%\moshpit-native\recent.json` (`MOSHPIT_RECENT_FILE`; off under `MOSHPIT_CONTROL_FILE` without it, so tests never touch the real list). **Ctrl+N** makes a new project. The **window title** is the project's name, with • while unsaved.
+- **Monitor zoom**: the wheel zooms at the pointer (up to 16×), middle-drag pans, double-click fits; zoomed previews render bigger (up to the comp's size) so they stay sharp.
+- `app.input` takes typed text, the right button and the wheel, and answers the monitor's view too. `apps/desktop/e2e/tracks-native.mjs`.
+
 ## Native: codec mosh (2026-11-09)
 
 - **Codec mosh** is in the app, in process (no ffmpeg): right-click a clip whose source is an H.264 video for **Codec mosh: drop keyframes** (the clip re-rendered with its keyframes left out, so each new shot smears the last one's pixels) or **Codec mosh: into next clip** (the touching video clip after it spliced in without its keyframe: its motion moves this clip's last picture). The render runs on a thread with progress in the status line; the result (an H.264 MP4, at most 1920 on the long side) goes in the bin as "name (mosh)" with its pieces recorded, and into the clip (a splice covers both clips), one undo step. Saving copies it beside the project. `media::mosh` (the N0 spike's feed, made a library; `crates/media/tests/mosh.rs` checks a spliced clip's motion carries the old picture), `app.mosh {clip, next?}`, `apps/desktop/e2e/mosh-native.mjs`.

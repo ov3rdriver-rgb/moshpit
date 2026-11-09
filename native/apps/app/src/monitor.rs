@@ -46,6 +46,11 @@ pub struct Monitor {
     fresh: Option<engine::Frame>,
     /// The picture shown, for picking colours.
     last: Option<engine::Frame>,
+    /// View: zoom over the fitted size (1 fits) and the picture's offset from the centre, in points.
+    zoom: f32,
+    pan: egui::Vec2,
+    /// Where the monitor was last drawn (for the control API).
+    area: Rect,
 }
 
 /// A setting waiting for a click on the monitor: a colour (from the picture shown) or a point (0-1 across and down).
@@ -77,7 +82,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING }
     }
 
     /// The long side previews render at (the monitor's size in pixels, at most the comp's, in steps of 64).
@@ -118,7 +123,8 @@ impl Monitor {
             }
         }
         let comp_long = s.comp["longSide"].as_f64().unwrap_or(1024.0);
-        let px = (avail.x.max(avail.y) * ctx.pixels_per_point()) as f64;
+        // Zoomed in, previews render bigger (up to the comp's size), so they stay sharp.
+        let px = (avail.x.max(avail.y) * ctx.pixels_per_point() * self.zoom) as f64;
         self.long = ((px / 64.0).ceil() * 64.0).clamp(128.0, comp_long.max(128.0));
         if live && self.pending.is_none() {
             self.tick += 1;
@@ -182,6 +188,11 @@ impl Monitor {
         actions.push(Action::Pick(None));
     }
 
+    /// The view, for the control API: `{rect: [x0, y0, x1, y1], zoom, pan: [x, y]}`.
+    pub fn view(&self) -> serde_json::Value {
+        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y] })
+    }
+
     /// The newest picture since the last call (only while keep is set).
     pub fn take_fresh(&mut self) -> Option<engine::Frame> {
         self.fresh.take()
@@ -194,6 +205,7 @@ impl Monitor {
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, pick: Option<&Pick>, actions: &mut Vec<Action>) {
         let area = ui.available_rect_before_wrap();
+        self.area = area;
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, T.bg);
         let Some(tex) = &self.tex else {
@@ -202,7 +214,29 @@ impl Monitor {
         };
         let size = tex.size_vec2();
         let scale = ((area.width() - 16.0) / size.x).min((area.height() - 16.0) / size.y).max(0.01);
-        let rect = Rect::from_center_size(area.center(), size * scale);
+        // Wheel zooms at the pointer, middle-drag pans, double-click fits again.
+        let view = ui.interact(area, ui.scope_id().with("monitor-view"), egui::Sense::click_and_drag());
+        if let Some(p) = view.hover_pos() {
+            let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+            if wheel != 0.0 {
+                let z = (self.zoom * (wheel * 0.003).exp()).clamp(1.0, 16.0);
+                let at = p - area.center();
+                self.pan = at - (at - self.pan) * (z / self.zoom);
+                self.zoom = z;
+                if z <= 1.0 {
+                    self.pan = egui::Vec2::ZERO;
+                }
+            }
+        }
+        if view.dragged_by(egui::PointerButton::Middle) && self.zoom > 1.0 {
+            self.pan += view.drag_delta();
+        }
+        if view.double_clicked() {
+            self.zoom = 1.0;
+            self.pan = egui::Vec2::ZERO;
+        }
+        let rect = Rect::from_center_size(area.center() + self.pan, size * scale * self.zoom);
+        let painter = painter.with_clip_rect(area);
         match s.comp["background"].as_str() {
             Some("white") => {
                 painter.rect_filled(rect, 0.0, Color32::WHITE);
@@ -221,7 +255,7 @@ impl Monitor {
         } else if self.pending.is_some() && !s.playing {
             Some(("rendering…".to_string(), T.dim))
         } else if !s.playing && self.ms > 0.0 {
-            Some((format!("{:.0} ms", self.ms), T.dim))
+            Some((if self.zoom > 1.0 { format!("{:.0} ms · {:.0}% (double-click fits)", self.ms, self.zoom * 100.0) } else { format!("{:.0} ms", self.ms) }, T.dim))
         } else {
             None
         };

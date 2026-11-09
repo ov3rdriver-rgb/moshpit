@@ -10,7 +10,7 @@ use eframe::egui::{self, RichText};
 use serde_json::{Value, json};
 
 /// Track blends (timeline.ts TRACK_BLENDS).
-const BLENDS: [&str; 10] = ["normal", "screen", "multiply", "difference", "exclusion", "overlay", "hard-light", "lighter", "hue", "color-dodge"];
+pub const BLENDS: [&str; 10] = ["normal", "screen", "multiply", "difference", "exclusion", "overlay", "hard-light", "lighter", "hue", "color-dodge"];
 const STRIP: f32 = 96.0;
 
 /// A 0–1 level as a merged command; `vertical` for the fader.

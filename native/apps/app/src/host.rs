@@ -55,7 +55,7 @@ fn modifiers(v: &Value) -> egui::Modifiers {
 }
 
 /// One input event for app.input: `{key, shift?, alt?, command?}` (pressed and released), `{copy: true}`,
-/// `{paste: text}`, or the pointer: `{move: [x, y]}`, `{down: [x, y]}`, `{up: [x, y]}` (points, primary button).
+/// `{paste: text}`, `{text}` (typed), `{wheel: [dx, dy]}` (points), or the pointer (`button: "secondary"` for the right one): `{move: [x, y]}`, `{down: [x, y]}`, `{up: [x, y]}` (points, primary button).
 fn event(v: &Value) -> Result<Vec<egui::Event>, String> {
     let m = modifiers(v);
     let pos = |k: &str| v[k].as_array().and_then(|a| Some(egui::pos2(a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32)));
@@ -66,6 +66,12 @@ fn event(v: &Value) -> Result<Vec<egui::Event>, String> {
     if v["copy"] == true {
         return Ok(vec![egui::Event::Copy]);
     }
+    if let Some(p) = pos("wheel") {
+        return Ok(vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: p.to_vec2(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: m }]);
+    }
+    if let Some(t) = v["text"].as_str() {
+        return Ok(vec![egui::Event::Text(t.to_string())]);
+    }
     if let Some(t) = v["paste"].as_str() {
         return Ok(vec![egui::Event::Paste(t.to_string())]);
     }
@@ -74,7 +80,8 @@ fn event(v: &Value) -> Result<Vec<egui::Event>, String> {
     }
     for (k, pressed) in [("down", true), ("up", false)] {
         if let Some(p) = pos(k) {
-            return Ok(vec![egui::Event::PointerMoved(p), egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: m }]);
+            let button = if v["button"] == "secondary" { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
+            return Ok(vec![egui::Event::PointerMoved(p), egui::Event::PointerButton { pos: p, button, pressed, modifiers: m }]);
         }
     }
     Err(format!("app.input: not an event: {v}"))

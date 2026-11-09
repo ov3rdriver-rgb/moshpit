@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 131 YES, 30 PARTIAL, 63 NO** (plus 2 n/a). Closed since the audit (2026-11-09): generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 137 YES, 28 PARTIAL, 59 NO** (plus 2 n/a). Closed since the audit (2026-11-09): track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -13,7 +13,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 
 | Area | Feature | Electron location | Native status | Evidence / notes |
 |---|---|---|---|---|
-| Project | New project (Ctrl+N) | E:main/index.ts:44, renderer/controller.ts:603 | PARTIAL | File > New exists (N:main.rs:671) but no Ctrl+N shortcut |
+| Project | New project (Ctrl+N) | E:main/index.ts:44, renderer/controller.ts:603 | YES | File > New and Ctrl+N (2026-11-09) |
 | Project | Open project (Ctrl+O), file dialog | E:main/index.ts:45 | YES | N:main.rs:588, 674 |
 | Project | Save / Save As (Ctrl+S / Ctrl+Shift+S) | E:main/index.ts:48-49, controller.ts:562 | YES | N:main.rs:583-587, 677-681 |
 | Project | Unsaved-changes prompt on new/open/quit/window close | E:main/index.ts:141, controller.ts:599 | YES | N:main.rs:648-654, 866-895 |
@@ -21,11 +21,11 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Project | Opens every .mosh version (migrations) | packages/project | YES | K:model (format tests), NATIVE-PLAN N1/N4 |
 | Project | Media paths saved relative to the project | E:controller.ts:586 | YES | NATIVE-PLAN N4 ("../ included") |
 | Project | Resamples, freezes, codec moshes and pasted images copied into `<name>.media/` on save (portable projects) | E:controller.ts:560-583, main/index.ts:239 | YES | control::embed_media on every save (window and API): media the app made (freezes, resamples) are copied beside the project and pointed at (2026-11-09). Native has no pasted images or codec moshes to embed yet |
-| Project | Recent projects (OS recent documents / jump list) | E:main/index.ts:46, 250 | NO | |
+| Project | Recent projects (OS recent documents / jump list) | E:main/index.ts:46, 250 | PARTIAL | File > Open recent (2026-11-09); no OS jump list |
 | Project | Autosave every 30 s + recovery offer at next launch | E:controller.ts:676-714, main/index.ts:220-237 | YES | N:autosave.rs (2026-11-09); e2e recover-native.mjs |
 | Project | Relink missing media (dialog per item) | E:controller.ts:506, components/MediaBin.tsx:86 | NO | Only cameras relink by name (N:perform.rs `relink`) |
 | Project | Missing-media report on open | E:controller.ts:670 | PARTIAL | Timeline reports undecodable/missing media as render notes; no list on open |
-| Project | Window title shows project name + dirty mark | E:main/index.ts:266 | PARTIAL | Name + "•" shown in the transport (N:main.rs:740); OS title stays "app" |
+| Project | Window title shows project name + dirty mark | E:main/index.ts:266 | YES | The OS title is the project name, with a dirty mark (2026-11-09) |
 | Project | Double-click .mosh in Explorer (file association) | apps/desktop/electron-builder.yml:13 | NO | No association in N:../Cargo.toml packager config |
 | Project | Single instance: second launch opens the file in the running app | E:main/index.ts:287-296 | NO | |
 | Project | Preset save (v1 JSON from the selected clip) | E:controller.ts:536, App.tsx:186 | NO | |
@@ -113,7 +113,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 |---|---|---|---|---|
 | Monitor | Background render, newest request first | E:render/pool.ts | YES | N:monitor.rs:55-66 |
 | Monitor | Transparent checker / background colour | E:styles.css | YES | N:monitor.rs:151-159 |
-| Monitor | Zoom (wheel), pan (middle-drag), fit, sharper re-render past 100% | E:components/Stage.tsx:17-113 | NO | Always fit-to-panel (N:monitor.rs:148-150) |
+| Monitor | Zoom (wheel), pan (middle-drag), fit, sharper re-render past 100% | E:components/Stage.tsx:17-113 | YES | Wheel at the pointer, middle-drag, double-click fits, sharper previews zoomed in (2026-11-09) |
 | Monitor | Monitor / Nodes tabs | E:Stage.tsx:232 | YES | N:main.rs:810-817 (nodes replace the monitor rather than sitting beside it) |
 | Transport | Play/pause (Space), Home/End, timecode | E:components/Transport.tsx, App.tsx:347, 398, 407 | YES | N:main.rs:599-627, 723-742 |
 | Transport | Step frames ←/→ (Shift ×10) | E:App.tsx:396 | YES | N:main.rs:602-608 (no on-screen buttons) |
@@ -152,11 +152,11 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Timeline | Bars/beats grid and seconds on the ruler | E:Timeline.tsx (ruler) | YES | Beat or bar lines with bar numbers, lines down the lanes (2026-11-09) |
 | Timeline | Markers: add (M, button) | E:App.tsx:401, Timeline.tsx:719 | YES | M at the playhead (2026-11-09); right-click empty timeline > "Add a marker" |
 | Timeline | Markers: rename, remove; sections (named coloured bands, click to loop) | E:Timeline.tsx:404-416, 720 | NO | Sections draw (N:timeline.rs:333-335) but can't be made or edited |
-| Timeline | Track: add above current | E:Timeline.tsx:616-621 | PARTIAL | "+ Track" adds at default position (N:timeline.rs:193) |
-| Timeline | Track: rename, move up/down, delete | E:Timeline.tsx:272, 317-319 | NO | Picture and audio tracks can't be removed or renamed |
+| Timeline | Track: add above current | E:Timeline.tsx:616-621 | YES | Header right-click: Add a track above (2026-11-09) |
+| Timeline | Track: rename, move up/down, delete | E:Timeline.tsx:272, 317-319 | YES | Header double-click renames; right-click moves and deletes (2026-11-09) |
 | Timeline | Track: mute, solo, lock | E:Timeline.tsx:296-306 | YES | N:timeline.rs:370-394 |
-| Timeline | Track: blend + opacity on the header | E:Timeline.tsx:298-302 | PARTIAL | In the mixer only (N:mixer.rs:67-92) |
-| Timeline | Track: auto-select (⇅) for ripple edits | E:Timeline.tsx:280, AudioTracks.tsx:193-199 | NO | |
+| Timeline | Track: blend + opacity on the header | E:Timeline.tsx:298-302 | YES | Header right-click: Blend and opacity (and the mixer) (2026-11-09) |
+| Timeline | Track: auto-select (⇅) for ripple edits | E:Timeline.tsx:280, AudioTracks.tsx:193-199 | PARTIAL | Header right-click toggles it (2026-11-09); no header icon |
 | Timeline | Track select (click header), Shift/Ctrl multi | E:Timeline.tsx:251-258 | PARTIAL | Single click select (N:timeline.rs:355-361) |
 | Timeline | Track height (small/medium/large, grips) | E:Timeline.tsx:731 | NO | Rows auto-size (N:timeline.rs:279) |
 | Timeline | Zoom (Ctrl+wheel), Fit, Shift+Z | E:Timeline.tsx:737-740, App.tsx:426 | PARTIAL | Ctrl+wheel, Fit button and Shift+Z (2026-11-09); no slider |

@@ -198,6 +198,8 @@ pub struct View {
     pub also: Vec<String>,
     /// Copied picture clips: frames after the first one's start, tracks below the first one's, and the clip.
     clipboard: Vec<(f64, usize, Value)>,
+    /// A track being renamed on its header: its id, lane, and the text so far.
+    renaming: Option<(String, Lane, String)>,
     /// The last frame's layout (clip rectangles, frame to x), for the control API.
     pub geometry: Value,
 }
@@ -271,6 +273,67 @@ fn curve(s: &Snap, k: &Value) -> Option<(Vec<Value>, f64, f64)> {
 fn pattern_x(k: &Value, len: f64, f: f64) -> f64 {
     let x = f - k["start"].as_f64().unwrap_or(0.0) + k["offset"].as_f64().unwrap_or(0.0);
     if k["loop"] == true { x.rem_euclid(len) } else { x }
+}
+
+impl View {
+    /// A track header's right-click menu: rename, add a track above, move, auto-select, blend and opacity, delete.
+    #[allow(clippy::too_many_arguments)]
+    fn header_menu(&mut self, hr: &egui::Response, t: &Value, lane: Lane, ti: usize, count: usize, cid: &Value, actions: &mut Vec<Action>) {
+        let tid = t["id"].clone();
+        let (set, remove) = match lane {
+            Lane::Picture => ("track.set", "track.remove"),
+            Lane::Sound => ("audio.setTrack", "audio.removeTrack"),
+            Lane::Auto => ("auto.setTrack", "auto.removeTrack"),
+        };
+        hr.context_menu(|ui| {
+            if ui.button("Rename (double-click)").clicked() {
+                self.renaming = Some((tid.as_str().unwrap_or("").to_string(), lane, t["name"].as_str().unwrap_or("").to_string()));
+                ui.close();
+            }
+            if lane == Lane::Picture {
+                if ui.button("Add a track above").clicked() {
+                    actions.push(Action::Run("track.add".into(), json!({ "comp": cid, "index": ti })));
+                    ui.close();
+                }
+                if ui.add_enabled(ti > 0, egui::Button::new("Move up")).clicked() {
+                    actions.push(Action::Run("track.move".into(), json!({ "track": tid, "delta": -1 })));
+                    ui.close();
+                }
+                if ui.add_enabled(ti + 1 < count, egui::Button::new("Move down")).clicked() {
+                    actions.push(Action::Run("track.move".into(), json!({ "track": tid, "delta": 1 })));
+                    ui.close();
+                }
+                ui.menu_button("Blend", |ui| {
+                    for b in crate::mixer::BLENDS {
+                        if ui.selectable_label(t["blend"].as_str().unwrap_or("normal") == b, b).clicked() {
+                            actions.push(Action::Run(set.into(), json!({ "track": tid, "blend": b })));
+                            ui.close();
+                        }
+                    }
+                });
+                let mut op = t["opacity"].as_f64().unwrap_or(1.0);
+                let r = ui.add(egui::Slider::new(&mut op, 0.0..=1.0).text("opacity"));
+                if r.changed() {
+                    actions.push(Action::Merged(set.into(), json!({ "track": tid, "opacity": (op * 100.0).round() / 100.0 }), format!("op:{tid}")));
+                }
+                if r.drag_stopped() || r.lost_focus() {
+                    actions.push(Action::EndMerge);
+                }
+            }
+            if lane != Lane::Auto {
+                let on = t["autoSelect"] == true;
+                if ui.checkbox(&mut on.clone(), "Auto-select (ripple edits act on it too)").clicked() {
+                    actions.push(Action::Run(set.into(), json!({ "track": tid, "autoSelect": !on })));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button("Delete track").clicked() {
+                actions.push(Action::Run(remove.into(), json!({ "track": tid })));
+                ui.close();
+            }
+        });
+    }
 }
 
 /// A clip of the comp in any lane, with its lane and track index.
@@ -692,14 +755,19 @@ impl View {
             painter.rect_filled(head, 2.0, T.raised);
             // A picture track's header selects the track (the rack edits its insert); F freezes it.
             let frozen = *lane == Lane::Picture && t.get("frozen").is_some_and(|f| !f.is_null());
-            if *lane == Lane::Picture && body.contains_rect(head) {
+            if body.contains_rect(head) {
                 let hr = ui.interact(head, egui::Id::unique(("head", row)), Sense::click());
-                if hr.clicked() {
+                if *lane == Lane::Picture && hr.clicked() {
                     actions.push(Action::Select(Some(t["id"].as_str().unwrap_or("").to_string())));
+                }
+                if hr.double_clicked() {
+                    self.renaming = Some((t["id"].as_str().unwrap_or("").to_string(), *lane, t["name"].as_str().unwrap_or("").to_string()));
                 }
                 if s.selected.as_deref() == t["id"].as_str() {
                     painter.rect_stroke(head, 2.0, Stroke::new(1.5, T.accent), egui::StrokeKind::Inside);
                 }
+                let count = lists.iter().find(|(l, _)| l == lane).map_or(0, |x| x.1.len());
+                self.header_menu(&hr, t, *lane, *ti, count, &cid, actions);
             }
             painter.rect_filled(Rect::from_min_max(pos2(lane_r.left(), r.top()), pos2(lane_r.right(), r.bottom())), 0.0, T.panel);
             let name_color = match lane {
@@ -707,7 +775,30 @@ impl View {
                 Lane::Sound => T.sound.gamma_multiply(1.6),
                 Lane::Auto => T.accent,
             };
-            painter.with_clip_rect(head.shrink(2.0)).text(pos2(head.left() + 6.0, head.top() + base_h.min(r.height()) / 2.0), egui::Align2::LEFT_CENTER, t["name"].as_str().unwrap_or(""), egui::FontId::proportional(12.0), name_color);
+            let editing = self.renaming.as_ref().is_some_and(|(id, l, _)| t["id"] == id.as_str() && l == lane);
+            if editing && body.contains_rect(head) {
+                // Renaming: a field over the name; Enter or clicking away keeps it, Esc drops it.
+                let field = Rect::from_min_size(pos2(head.left() + 2.0, head.top() + base_h.min(r.height()) / 2.0 - 10.0), vec2(HEADER - 70.0, 20.0));
+                let (_, _, text) = self.renaming.as_mut().unwrap();
+                let fr = ui.put(field, egui::TextEdit::singleline(text));
+                fr.request_focus();
+                let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+                if esc {
+                    self.renaming = None;
+                } else if enter || fr.lost_focus() {
+                    let (id, l, text) = self.renaming.take().unwrap();
+                    let cmd = match l {
+                        Lane::Picture => "track.set",
+                        Lane::Sound => "audio.setTrack",
+                        Lane::Auto => "auto.setTrack",
+                    };
+                    if !text.trim().is_empty() {
+                        actions.push(Action::Run(cmd.into(), json!({ "track": id, "name": text.trim() })));
+                    }
+                }
+            } else {
+                painter.with_clip_rect(head.shrink(2.0)).text(pos2(head.left() + 6.0, head.top() + base_h.min(r.height()) / 2.0), egui::Align2::LEFT_CENTER, t["name"].as_str().unwrap_or(""), egui::FontId::proportional(12.0), name_color);
+            }
             // Mute, solo, lock toggles.
             let tid = t["id"].clone();
             let toggles: &[(&str, &str)] = match lane {

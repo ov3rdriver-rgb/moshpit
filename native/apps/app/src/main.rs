@@ -17,6 +17,7 @@ mod nodes;
 mod panels;
 mod perform;
 mod rack;
+mod recent;
 mod tempo;
 mod theme;
 mod timeline;
@@ -219,6 +220,9 @@ pub struct App {
     stage_nodes: bool,
     /// Freezes rendering in the export queue.
     freezing: Vec<Freezing>,
+    /// Recent projects, and the window title last set.
+    recent: recent::Recent,
+    title: String,
     /// Codec moshes rendering.
     moshing: Vec<codecmosh::Job>,
     /// A tempo detection on its way.
@@ -904,6 +908,9 @@ impl App {
         } else if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::S))) {
             self.save(false);
         }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::N))) {
+            self.confirm_then(Pending::New, s);
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::O))) {
             self.confirm_then(Pending::Open(None), s);
         }
@@ -1009,12 +1016,29 @@ impl App {
     fn menus(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
-                if ui.button("New").clicked() {
+                if ui.button("New  Ctrl+N").clicked() {
                     self.confirm_then(Pending::New, s);
                 }
                 if ui.button("Open…  Ctrl+O").clicked() {
                     self.confirm_then(Pending::Open(None), s);
                 }
+                ui.menu_button("Open recent", |ui| {
+                    if self.recent.paths.is_empty() {
+                        ui.label(egui::RichText::new("Nothing yet").color(T.dim));
+                    }
+                    for p in self.recent.paths.clone() {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        if ui.button(&name).on_hover_text(p.display().to_string()).clicked() {
+                            if p.exists() {
+                                self.confirm_then(Pending::Open(Some(p.clone())), s);
+                            } else {
+                                self.recent.forget(&p);
+                                self.status = format!("{} is gone (moved or deleted); it's off the list.", p.display());
+                            }
+                            ui.close();
+                        }
+                    }
+                });
                 if ui.button("Save  Ctrl+S").clicked() {
                     self.save(false);
                 }
@@ -1223,6 +1247,13 @@ impl eframe::App for App {
         }
         self.poll_freezes();
         self.poll_moshes();
+        // Recent projects follow the document; the window title shows its name and unsaved changes.
+        self.recent.follow(s.path.as_deref());
+        let title = format!("{}{}", if s.dirty { "• " } else { "" }, s.path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| "Untitled".into(), |n| n.to_string_lossy().into_owned()));
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
         if let Some(m) = self.perform.poll(&self.ctl) {
             self.status = m;
         }
@@ -1293,7 +1324,7 @@ impl eframe::App for App {
         self.apply(actions, &s);
         // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
         for reply in self.injected.drain(..) {
-            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry })));
+            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view() })));
         }
         if !self.inject.is_empty() {
             wake(&ctx);
@@ -1398,6 +1429,8 @@ fn main() -> eframe::Result {
                 stage_nodes: false,
                 freezing: vec![],
                 moshing: vec![],
+                recent: recent::Recent::load(),
+                title: String::new(),
                 detect: None,
                 autosave: autosave::Autosave::default(),
                 recover,

@@ -1,6 +1,6 @@
 // The control API and MCP server against the native engine (native/crates/control via `cli serve`), with the same
 // checks as control.mjs runs against the Electron app: the token and origin checks, the JSON-RPC methods, then the
-// MCP server (packages/cli, unchanged) through a real MCP client. Needs `cargo build --release -p cli` in native/.
+// MCP servers (packages/cli's, and the native `cli mcp`) through a real MCP client. Needs `cargo build --release -p cli` in native/.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -80,22 +80,36 @@ try {
   await assert.rejects(rpc('setParam', { effect: fx, key: 'nope', value: 1 }), /no param|No effect/i);
   ws.close();
 
-  // The MCP server, through an MCP client.
-  mcp = new Client({ name: 'e2e', version: '1' });
-  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [join(repo, 'packages/cli/bin/moshpit-mcp.mjs')], env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile } }));
-  const { tools } = await mcp.listTools();
-  const names = tools.map((t) => t.name);
-  for (const n of ['get_state', 'render_frame', 'set_param', 'cmd_effect_add', 'cmd_clip_split', 'cmd_trigger_add']) assert.ok(names.includes(n), `tool ${n}`);
-  assert.equal(tools.find((t) => t.name === 'cmd_effect_add').inputSchema.properties.type.enum.includes('rgb'), true);
-  const clip2 = JSON.parse((await mcp.callTool({ name: 'get_state', arguments: {} })).content[0].text).comps[0].tracks[0].clips[0].id;
-  const added = await mcp.callTool({ name: 'cmd_effect_add', arguments: { target: clip2, type: 'noise' } });
-  assert.ok(!added.isError, JSON.stringify(added));
-  const shot = await mcp.callTool({ name: 'render_frame', arguments: { size: 128 } });
-  assert.equal(shot.content[0].type, 'image');
-  assert.equal(shot.content[0].mimeType, 'image/png');
-  const bad = await mcp.callTool({ name: 'set_param', arguments: { effect: 'fx_missing', key: 'rx', value: 1 } });
-  assert.ok(bad.isError && /No effect/.test(bad.content[0].text), JSON.stringify(bad));
-  console.log(`${tools.length} MCP tools`);
+  // The MCP server, through an MCP client: packages/cli's (Node), then the native one (`cli mcp`), with the same
+  // tools.
+  const servers = [
+    ['node', process.execPath, [join(repo, 'packages/cli/bin/moshpit-mcp.mjs')]],
+    ['native', exe, ['mcp']],
+  ];
+  const lists = {};
+  for (const [label, command, args] of servers) {
+    mcp = new Client({ name: 'e2e', version: '1' });
+    await mcp.connect(new StdioClientTransport({ command, args, env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile } }));
+    const { tools } = await mcp.listTools();
+    const names = tools.map((t) => t.name);
+    for (const n of ['get_state', 'render_frame', 'set_param', 'cmd_effect_add', 'cmd_clip_split', 'cmd_trigger_add']) assert.ok(names.includes(n), `${label}: tool ${n}`);
+    assert.equal(tools.find((t) => t.name === 'cmd_effect_add').inputSchema.properties.type.enum.includes('rgb'), true);
+    const clip2 = JSON.parse((await mcp.callTool({ name: 'get_state', arguments: {} })).content[0].text).comps[0].tracks[0].clips[0].id;
+    const added = await mcp.callTool({ name: 'cmd_effect_add', arguments: { target: clip2, type: 'noise' } });
+    assert.ok(!added.isError, JSON.stringify(added));
+    const shot = await mcp.callTool({ name: 'render_frame', arguments: { size: 128 } });
+    assert.equal(shot.content[0].type, 'image');
+    assert.equal(shot.content[0].mimeType, 'image/png');
+    const bad = await mcp.callTool({ name: 'set_param', arguments: { effect: 'fx_missing', key: 'rx', value: 1 } });
+    assert.ok(bad.isError && /No effect/.test(bad.content[0].text), JSON.stringify(bad));
+    lists[label] = tools;
+    console.log(`${label}: ${tools.length} MCP tools`);
+    await mcp.close();
+    mcp = undefined;
+  }
+  // The native server offers exactly the Node one's tools, with the same schemas.
+  const byName = (ts) => Object.fromEntries(ts.map((t) => [t.name, t]));
+  assert.deepEqual(byName(lists.native), byName(lists.node), 'the same tools from both MCP servers');
 } finally {
   await mcp?.close().catch(() => {});
   server.kill();

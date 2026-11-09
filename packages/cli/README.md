@@ -39,3 +39,6 @@ claude mcp add moshpit -- node /path/to/moshpit/packages/cli/bin/moshpit-mcp.mjs
 ```
 
 Then open Moshpit and ask the assistant to work on the project.
+
+The native rebuild has the same server built in: `cli mcp` (native/crates/control/src/mcp.rs), with the same tools,
+needing no Node: `claude mcp add moshpit -- <path>/cli.exe mcp`.

@@ -375,6 +375,12 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: CLI variations, batch, watch, and the MCP server (2026-11-09)
+
+- `cli variations <project.mosh> -n <count> -o <dir>` writes `variation-<seed>.png`. The seeds spread from the comp's own (+7919 each, as the Electron CLI does), so a run repeats and the first is the project as saved.
+- `cli batch --recipe <name> --in <dir> -o <dir> [--variations <n>]` puts every PNG and JPEG in a folder through a recipe as `<name>-<i>.png`. The recipe name is matched in any case. WebP and BMP are skipped with a note, because the engine decodes only PNG and JPEG.
+- `cli render … --watch` renders again whenever the project or a media file it uses changes. Several writes in a row count as one change. A failed render is reported and the watch goes on. `--range <in>-<out>` works as in the Electron CLI.
+- `cli mcp` is a native MCP server (stdio, `crates/control/src/mcp.rs`). It has the same tools and schemas as `packages/cli`'s Node server and drives a running app or `cli serve`. `control-native.mjs` runs the MCP SDK client against both servers and checks they list the same tools. `apps/cli/tests/jobs.rs` covers all of the above.
 ## Native: WebM and GIF export (2026-11-09)
 
 - **VP9 with alpha + Opus (.webm)** in File > Export and `cli render -o out.webm` (or `--format vp9`): EffectCraft's pure-Rust VP9 encoder codes the colour, and a second VP9 stream codes the alpha (WebM's BlockAdditional, `AlphaMode` 1). Quality 60, which matches libvpx's CRF 30 in the Electron export, with a key frame every 2 s. Sound is EffectCraft's Opus at 192 kbps. `crates/media/src/webm.rs` writes the container. FilmCraft reads the files back as VP9 with alpha, and the bundled ffmpeg's libvpx decodes them to RGBA.

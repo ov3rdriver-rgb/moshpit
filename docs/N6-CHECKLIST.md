@@ -4,7 +4,7 @@ Audit for NATIVE-PLAN N6 ("Feature checklist against the Electron app, every ite
 
 Path prefixes: **E:** = `apps/desktop/src/` (Electron), **N:** = `native/apps/app/src/` (native app), **C:** = `native/apps/cli/src/`, **K:** = `native/crates/`.
 Status: **YES** (native has it), **PARTIAL** (some of it; what's missing is noted), **NO** (absent from the native UI; where the command layer or control API can still do it, the note says "API only").
-**Totals: 224 rows: 142 YES, 28 PARTIAL, 54 NO** (plus 2 n/a). Closed since the audit (2026-11-09): VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
+**Totals: 224 rows: 147 YES, 26 PARTIAL, 51 NO** (plus 2 n/a). Closed since the audit (2026-11-09): CLI variations, batch, --watch and --range, the native MCP server (`cli mcp`), VP9 with alpha + Opus (.webm) and GIF export (app and CLI), PNG stills to 8K, Help (shortcuts, licences), track header rename, move, add, blend, delete, recent projects, Ctrl+N, the window title, monitor zoom, generators and the font list, picking colours and points on the monitor, the Selection / Trim / Blade tools (slip, slide, roll, ripple), multi-select, copy and paste, nudge, edit-point jumps, combine, D, J/K/L, the comp switcher (new, duplicate, rename, make main, delete) and nesting comps, codec mosh, autosave and recovery, tempo (BPM, tap, detect, offset, time signature), the bar.beat readout, the beat grid, snapping, M for markers, the loop region, export of the loop, the clip Time panel, the audio clip panel (gain, fades, speed, reverse) audio track name, volume, mute, solo and removal, LFO animators, and portable saves (freezes and resamples copied beside the project).
 **Totals: 224 rows: 97 YES, 32 PARTIAL, 95 NO** (plus 2 n/a).
 
 Important context: the native command layer (`K:commands`) ports all 108 Electron commands, so almost every **NO** below is a missing *UI surface*, not a missing engine capability. Anything a NO row needs can usually be done today through the control API (`run {name,args}`) or the MCP server.
@@ -279,10 +279,10 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | CLI | `render` → PNG frame (`--frame`, `--comp`, `--size`) | packages/cli/README.md:7 | YES | C:main.rs:25 |
 | CLI | `render` → H.264 / ProRes / PNG sequence | README.md:12 | YES | C:main.rs:26-28 |
 | CLI | `render` → .webm / .gif | README.md:12 | YES | C:main.rs: by extension or --format vp9|gif (2026-11-09) |
-| CLI | `--range in-out` | README.md:7 | PARTIAL | Native uses `--from` / `--to` (C:main.rs:80-81); old scripts break |
-| CLI | `--watch` (re-render on change) | README.md:14 | NO | C:main.rs:3 says "watch follow[s]" |
-| CLI | `variations -n N -o dir` | README.md:8 | NO | |
-| CLI | `batch --recipe --in --variations` | README.md:9 | NO | CLI can render one preset + sources + recipe (C:main.rs:29) |
+| CLI | `--range in-out` | README.md:7 | YES | C:main.rs: --range <in>-<out> (end exclusive) beside --from / --to (2026-11-09) |
+| CLI | `--watch` (re-render on change) | README.md:14 | YES | C:jobs.rs: polls the project and its media, settles 300 ms, renders again; a failed render is reported and waited out (2026-11-09) |
+| CLI | `variations -n N -o dir` | README.md:8 | YES | C:jobs.rs: variation-<seed>.png, seeds spread from the comp's by 7919 as Electron (2026-11-09) |
+| CLI | `batch --recipe --in --variations` | README.md:9 | YES | C:jobs.rs: PNG and JPEG (webp / bmp skipped with a note: the engine decodes PNG and JPEG only) (2026-11-09) |
 | CLI | Exit codes 0/1/2 | CHANGELOG M7a | YES | anyhow errors; not separately verified |
 | CLI | (native extras) `play`, `analyze`, `bench`, `serve`, `effects` | — | YES | C:main.rs:31-37 |
 
@@ -293,7 +293,7 @@ Important context: the native command layer (`K:commands`) ports all 108 Electro
 | Control | WebSocket JSON-RPC, token + origin checks, `~/.moshpit/control.json` | E:main/control.ts | YES | K:control |
 | Control | Methods commands, run, state, effects, recipes, setParam, loadRecipe, trigger, render, seek, play, pause, undo, redo, open, save | E:renderer/control.ts | YES | K:control/src/lib.rs:332-410 |
 | Control | App methods (screenshot, select, view, learn, control, live, variations, freeze, import) | — | YES | N:host.rs:33 (native extras) |
-| MCP | MCP server (stdio) with tools from the registry | packages/cli/bin/moshpit-mcp.mjs | PARTIAL | Works unchanged against native (120 tools, NATIVE-PLAN N3), but it is Node in `packages/cli`, which N6 moves to `legacy/`; native `cli mcp` (NATIVE-PLAN §4) not built |
+| MCP | MCP server (stdio) with tools from the registry | packages/cli/bin/moshpit-mcp.mjs | YES | K:control/src/mcp.rs, `cli mcp`: the same 120 tools and schemas as the Node server (control-native.mjs compares them through the MCP SDK client) (2026-11-09) |
 
 ## 15. Help, onboarding, diagnostics, settings
 
@@ -339,6 +339,6 @@ Ordered by how much they block switching for live sets, music videos and posters
 14. **Editing speed tools: multi-select, copy/paste, slip/roll/slide, blade, nudge, F9–F12, close gap, J/K/L** (E:App.tsx:353-427, edits.ts, Timeline.tsx:35-49).
 15. **Comp switcher, nested comps from the bin, groups (Ctrl+G)** (E:Timeline.tsx:672-676, MediaBin.tsx:103, ClipMenu.tsx:52-58).
 
-Also worth deciding (smaller): presets save/load; record hits as markers (live); `visibleWhen` and per-param help; per-effect ms; mod list; curve segment shapes and pencil; CLI variations/batch/watch and `--range`; native `cli mcp` before `packages/` moves to `legacy/`; Help menu (guide, bug report, licences); file association, single instance, recent files.
+Also worth deciding (smaller): presets save/load; record hits as markers (live); `visibleWhen` and per-param help; per-effect ms; mod list; curve segment shapes and pencil; Help menu (guide, bug report, licences); file association, single instance, recent files.
 
 Candidates to drop consciously: workers selector (native picks threads), Electron's preview-size selector (native sizes to the monitor), the Electron walkthrough tour (rewrite after the look is decided), image-sequence sources (neither app has them).

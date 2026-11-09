@@ -4,6 +4,7 @@
 //! `MOSHPIT_CONTROL_FILE`), and refuses browser pages (any request with an Origin). Everything that changes the
 //! project goes through the command layer, so it's validated and undoable as an edit in the UI.
 
+pub mod mcp;
 pub mod server;
 
 use commands::History;

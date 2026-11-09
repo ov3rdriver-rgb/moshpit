@@ -1,8 +1,10 @@
 //! The command line (working name `cli`). `cli render` writes one frame of a `.mosh` project as a PNG, or a
 //! range of frames as an H.264 MP4, a ProRes 4444 MOV (with the comp's sound) or a PNG sequence; it also renders
-//! prototype presets (v1 JSON) over source images. Variations, batch and watch follow.
+//! prototype presets (v1 JSON) over source images. `--watch` renders again when the project or its media change;
+//! `variations` and `batch` render seeds and folders (jobs.rs); `mcp` is the MCP server (crates/control).
 
 mod bench;
+mod jobs;
 mod play;
 mod serve;
 
@@ -25,7 +27,12 @@ const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
   cli render <project.mosh> -o <out.mp4 | out.mov | out.webm | out.gif | out_%05d.png> [--format h264|prores4444|vp9|gif|png-seq]
              [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|none] [--encoder auto|hardware|software]
-             [--effort fast|balanced|best] [--gpu]
+             [--effort fast|balanced|best] [--gpu] [--range <in>-<out>] [--watch]
+  cli variations <project.mosh> -n <count> -o <dir> [--comp <id or name>] [--size <px>] [--frame <n>]
+             one PNG per seed, variation-<seed>.png, the seeds spread from the comp's (a run repeats)
+  cli batch --recipe <name> --in <dir> -o <dir> [--variations <n>] [--size <px>]
+             every PNG / JPEG in the folder through a recipe, <name>-<i>.png
+  cli mcp                the MCP server (stdio) over a running app's or `cli serve`'s control API
   cli render <preset.json> -o <out.png> --source <image> [--source <image>…] [--recipe <name>] [--seed <n>]
              [--size <px>] [--frame <n>] [--no-flatten]
   cli effects            list the effects and their params
@@ -66,6 +73,7 @@ struct Args {
     gpu: bool,
     effort: media::export::Effort,
     encoder: media::export::Encoder,
+    watch: bool,
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
@@ -80,6 +88,13 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--frame" => a.frame = Some(val("--frame")?.parse().context("--frame")?),
             "--from" => a.from = Some(val("--from")?.parse().context("--from")?),
             "--to" => a.to = Some(val("--to")?.parse().context("--to")?),
+            "--range" => {
+                // The Electron CLI's form: <in>-<out> in frames, the end exclusive.
+                let v = val("--range")?;
+                let (i, o) = v.split_once('-').and_then(|(i, o)| Some((i.parse::<f64>().ok()?, o.parse::<f64>().ok()?))).ok_or_else(|| anyhow!("--range is <in>-<out> in frames, e.g. 0-120"))?;
+                (a.from, a.to) = (Some(i), Some(o));
+            }
+            "--watch" => a.watch = true,
             "--size" => a.size = Some(val("--size")?.parse().context("--size")?),
             "--format" => {
                 let f = val("--format")?;
@@ -278,14 +293,35 @@ fn main() {
     let cmd = args.next();
     let result = match cmd.as_deref() {
         Some("render") => parse(args).and_then(|a| {
-            let t = std::time::Instant::now();
-            let (warnings, what) = render(&a)?;
-            for w in warnings {
-                eprintln!("note: {w}");
+            let once = || -> Result<()> {
+                let t = std::time::Instant::now();
+                let (warnings, what) = render(&a)?;
+                for w in warnings {
+                    eprintln!("note: {w}");
+                }
+                println!("wrote {what} in {} ms", t.elapsed().as_millis());
+                Ok(())
+            };
+            if !a.watch {
+                return once();
             }
-            println!("wrote {what} in {} ms", t.elapsed().as_millis());
-            Ok(())
+            // Watch: render again whenever the project or its media change, until stopped (Ctrl+C). A failed
+            // render is reported and waited out.
+            if let Err(e) = once() {
+                println!("render failed: {e:#}");
+            }
+            loop {
+                println!("watching for changes (Ctrl+C to stop)…");
+                let changed = jobs::wait_change(&jobs::watched(&a.input));
+                println!("{} changed", changed.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                if let Err(e) = once() {
+                    println!("render failed: {e:#}");
+                }
+            }
         }),
+        Some("variations") => jobs::variations(args.collect()),
+        Some("batch") => jobs::batch(args.collect()),
+        Some("mcp") => control::mcp::serve_stdio().map_err(|e| anyhow!(e)),
         Some("analyze") => analyze_cmd(args.collect()),
         Some("play") => play::run(args.collect()),
         Some("serve") => serve::run(args.collect()),

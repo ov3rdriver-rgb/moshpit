@@ -33,7 +33,7 @@ impl Renderer for Native {
 }
 
 /// A media item for an image file (as the app's import probes it).
-fn image_item(path: &str) -> Result<serde_json::Value> {
+pub(crate) fn image_item(path: &str) -> Result<serde_json::Value> {
     let img = load_image(path)?;
     let abs = std::fs::canonicalize(path).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or_else(|_| path.to_string());
     let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

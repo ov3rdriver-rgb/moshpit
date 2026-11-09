@@ -127,7 +127,7 @@ MIDI learn (midir), OSC on UDP 9000 (rosc), webcam (nokhwa) and mic (cpal input)
 
 ### 5.7 Commands, control and files
 - Every edit is a command with typed args, as now; the same names (`clip.move`, `macro.map`…), so the CLI, the control API and the MCP server keep their vocabulary. Undo keeps project snapshots.
-- The control API keeps today's WebSocket JSON-RPC with the token and origin checks; `packages/cli`'s MCP server works against the native app unchanged, and later moves into the native `cli mcp`.
+- The control API keeps today's WebSocket JSON-RPC with the token and origin checks; `packages/cli`'s MCP server works against the native app unchanged; the native `cli mcp` (`crates/control/src/mcp.rs`, 2026-11-09) serves the same tools, so it survives `packages/` moving to `legacy/`.
 - `.mosh` files: every version from 1 to current opens, through the same migration chain, translated and tested against the same fixtures. The native app writes the next version only when the format changes.
 
 ### 5.8 UI
@@ -243,7 +243,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 - [x] Vision: face mesh, face glitch, AI cut-out, tracker (`crates/vision`: EffectCraft's pure-Rust MediaPipe Face Landmarker and its TensorFlow Lite interpreter, vendored and extended for the multiclass selfie segmenter; no ML runtime. Faces within 0.2 px of MediaPipe's, segmentation agreeing on 99.3% of pixels, and the six vision effect cases within the parity tolerance of the TypeScript engine running MediaPipe. The segmenter runs on the GPU where there is one (wgpu compute, about 14 ms a 720p frame on the laptop's RTX 3060, 60–90 frames a second) and on the CPU otherwise (about 100 ms).)
 
 ### N6: Switch-over, medium
-- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped: [N6-CHECKLIST.md](N6-CHECKLIST.md) (224 features: 142 yes, 28 partial, 54 no; most "no" are UI over commands the native command layer already runs).
+- [ ] Feature checklist against the Electron app, every item ticked or consciously dropped: [N6-CHECKLIST.md](N6-CHECKLIST.md) (224 features: 147 yes, 26 partial, 51 no; most "no" are UI over commands the native command layer already runs).
 - [ ] Tester build, TESTERS.md rewritten, installers for Windows, macOS and Linux (Mac and Linux from CI).
 - [ ] The name and the look are decided and applied.
 - [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.

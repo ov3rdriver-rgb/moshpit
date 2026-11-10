@@ -14,6 +14,7 @@ mod edits;
 mod exports;
 mod gizmo;
 mod help;
+mod icons;
 mod host;
 mod mixer;
 mod missing;
@@ -307,6 +308,8 @@ pub struct App {
     /// J/K/L shuttle: frames of comp time per frame of real time (negative: backwards; 0: off), where the playhead
     /// is between frames, and when it last moved.
     shuttle: (f64, f64, std::time::Instant),
+    /// Playback stops at the end (or the loop region's end) in place of going round again (the transport's loop button).
+    no_loop: bool,
     /// Injected input waiting for its frame, one batch a frame.
     inject: std::collections::VecDeque<(Vec<egui::Event>, egui::Modifiers, host::Reply)>,
     /// Answers for injected input handled this frame (sent once it's drawn).
@@ -1205,7 +1208,7 @@ impl App {
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
             // Inside the loop region from the playhead, else from its start; it loops between its ends.
             let from = if s.frame >= range.0 && s.frame < range.1 { s.frame } else { range.0 };
-            let opts = Options { comp: cid.clone(), from: from as usize, long_side: Some(self.monitor.preview_size()), threads, looping: true, muted: false, to: Some(range.1 as usize), loop_from: Some(range.0 as usize), cache_bytes: 2 << 30 };
+            let opts = Options { comp: cid.clone(), from: from as usize, long_side: Some(self.monitor.preview_size()), threads, looping: !self.no_loop, muted: false, to: Some(range.1 as usize), loop_from: Some(range.0 as usize), cache_bytes: 2 << 30 };
             let player = Player::start(tl, opts, make, sampler, sound)?;
             Ok(Playing { player, rev: s.rev, comp: cid, range })
         };
@@ -1482,43 +1485,90 @@ impl App {
                 }
             });
             ui.separator();
-            self.transport(ui, s, actions);
+            self.doc_bar(ui, s, actions);
         });
     }
 
+    /// The transport under the monitor: the timecode on the left; jog, start, reverse, stop, play, end and loop in
+    /// the middle; the loop region's in and out marks on the right.
     fn transport(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+        use icons::Icon;
         let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
         let frames = s.comp["frames"].as_f64().unwrap_or(1.0);
-        if ui.button("|<").on_hover_text("Start (Home)").clicked() {
-            actions.push(Action::Seek(0.0));
-        }
-        if ui.button(if s.playing { "Pause" } else { "Play" }).on_hover_text("Play / pause (Space)").clicked() {
-            actions.push(Action::TogglePlay);
-        }
-        if ui.button(">|").on_hover_text("End (End)").clicked() {
-            actions.push(Action::Seek(frames - 1.0));
-        }
-        let secs = s.frame / fps;
-        ui.monospace(format!("{:>5} / {}  {:02}:{:05.2}", s.frame as i64, frames as i64, (secs / 60.0).floor(), secs % 60.0));
-        ui.monospace(egui::RichText::new(format!("bar {}", commands::timing::bar_beat(&s.project["tempo"], fps, s.frame))).color(T.dim)).on_hover_text("Bar.beat at the playhead, from the comp's tempo");
-        if ui.small_button("In").on_hover_text("Loop start at the playhead (I)").clicked() {
-            self.timeline.set_loop(s, "in");
-        }
-        if ui.small_button("Out").on_hover_text("Loop end at the playhead (O)").clicked() {
-            self.timeline.set_loop(s, "out");
-        }
-        if let Some((a, b)) = s.loop_range {
-            ui.monospace(egui::RichText::new(format!("loop {a:.0}–{b:.0}")).color(T.playhead));
-            if ui.small_button("Clear loop").on_hover_text("Remove the loop region: play and export the whole comp").clicked() {
-                self.timeline.set_loop(s, "clear");
+        let last = (frames - 1.0).max(0.0);
+        let row = ui.available_rect_before_wrap();
+        let row = egui::Rect::from_min_size(row.min, egui::vec2(row.width(), 26.0));
+        ui.allocate_rect(row, egui::Sense::hover());
+        let gap = ui.spacing().item_spacing.x;
+        let mid_w = 2.0 * 22.0 + 9.0 + 6.0 * 30.0 + 8.0 * gap;
+        let mid = egui::Rect::from_center_size(row.center(), egui::vec2(mid_w, 22.0));
+        let lr = egui::Layout::left_to_right(egui::Align::Center);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(mid).layout(lr), |ui| {
+            if icons::button_w(ui, Icon::PrevFrame, false, "Back one frame (Left; Shift: 10)", 22.0).clicked() {
+                actions.push(Action::Seek((s.frame - 1.0).max(0.0)));
             }
-        }
-        if ui.small_button("Resample range").on_hover_text("Render the loop (or the comp) into a new video source of the selected clip (Ctrl+J consolidates the clip; S resamples this frame)").clicked() {
-            actions.push(Action::ResampleRange(None, None, None));
-        }
-        if s.playing {
-            ui.monospace(egui::RichText::new(format!("{:.1} fps", self.rate.2)).color(T.dim));
-        }
+            if icons::button_w(ui, Icon::NextFrame, false, "Forward one frame (Right; Shift: 10)", 22.0).clicked() {
+                actions.push(Action::Seek((s.frame + 1.0).min(last)));
+            }
+            icons::divider(ui);
+            if icons::button_w(ui, Icon::Start, false, "Go to the start (Home)", 30.0).clicked() {
+                actions.push(Action::Seek(0.0));
+            }
+            if icons::button_w(ui, Icon::Reverse, self.shuttle.0 < 0.0, "Play in reverse (J; again: faster)", 30.0).clicked() {
+                self.shuttle_key(-1, s, actions);
+            }
+            if icons::button_w(ui, Icon::Stop, false, "Stop (K)", 30.0).clicked() {
+                self.shuttle_key(0, s, actions);
+            }
+            let (icon, tip) = if s.playing { (Icon::Pause, "Pause (Space)") } else { (Icon::Play, "Play (Space; L plays faster)") };
+            if icons::button_w(ui, icon, s.playing, tip, 30.0).clicked() {
+                actions.push(Action::TogglePlay);
+            }
+            if icons::button_w(ui, Icon::End, false, "Go to the end (End)", 30.0).clicked() {
+                actions.push(Action::Seek(last));
+            }
+            let tip = if self.no_loop { "Loop playback: off (playback stops at the end)" } else { "Loop playback: on (round the loop region, or the whole comp)" };
+            if icons::button_w(ui, Icon::Loop, !self.no_loop, tip, 30.0).clicked() {
+                self.no_loop = !self.no_loop;
+                if let Some(p) = self.playing.take() {
+                    p.player.stop();
+                }
+            }
+        });
+        let left = egui::Rect::from_min_max(row.min, egui::pos2((mid.left() - 8.0).max(row.left()), row.bottom()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(left).layout(lr), |ui| {
+            ui.set_clip_rect(left);
+            ui.add_space(4.0);
+            let secs = s.frame / fps;
+            let tc = format!("{:02}:{:02}:{:02}", (secs / 60.0).floor(), (secs % 60.0).floor(), (s.frame % fps.max(1.0)).floor());
+            ui.label(egui::RichText::new(tc).monospace().size(15.0).color(T.text)).on_hover_text("Minutes : seconds : frames at the playhead");
+            ui.monospace(egui::RichText::new(format!("{} / {}", s.frame as i64, frames as i64)).color(T.dim)).on_hover_text("Frame at the playhead / the comp's length");
+            ui.monospace(egui::RichText::new(format!("bar {}", commands::timing::bar_beat(&s.project["tempo"], fps, s.frame))).color(T.dim)).on_hover_text("Bar.beat at the playhead, from the comp's tempo");
+        });
+        let right = egui::Rect::from_min_max(egui::pos2((mid.right() + 8.0).min(row.right()), row.top()), row.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+            ui.set_clip_rect(right);
+            ui.add_space(4.0);
+            if icons::button(ui, Icon::MarkOut, false, "Loop end at the playhead (O)").clicked() {
+                self.timeline.set_loop(s, "out");
+            }
+            if icons::button(ui, Icon::MarkIn, false, "Loop start at the playhead (I)").clicked() {
+                self.timeline.set_loop(s, "in");
+            }
+            if let Some((a, b)) = s.loop_range {
+                if ui.small_button("clear").on_hover_text("Remove the loop region: play and export the whole comp").clicked() {
+                    self.timeline.set_loop(s, "clear");
+                }
+                ui.monospace(egui::RichText::new(format!("{a:.0}–{b:.0}")).color(T.playhead)).on_hover_text("The loop region (frames)");
+            }
+            if s.playing {
+                ui.monospace(egui::RichText::new(format!("{:.1} fps", self.rate.2)).color(T.dim)).on_hover_text("Frames shown per second");
+            }
+        });
+    }
+
+    /// The rest of the menu bar: the project's name, Back from a nested comp, and the comp switcher.
+    fn doc_bar(&mut self, ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
         let name = s.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
         ui.label(egui::RichText::new(format!("{name}{}", if s.dirty { " •" } else { "" })).color(T.dim));
         ui.separator();
@@ -1529,6 +1579,9 @@ impl App {
             }
         }
         comp_switcher(ui, s, actions);
+        if ui.small_button("Resample range").on_hover_text("Render the loop (or the comp) into a new video source of the selected clip (Ctrl+J consolidates the clip; S resamples this frame)").clicked() {
+            actions.push(Action::ResampleRange(None, None, None));
+        }
     }
 }
 
@@ -1581,6 +1634,9 @@ impl eframe::App for App {
             }
             if let Some(e) = p.player.error() {
                 self.status = e;
+            }
+            if p.player.finished() {
+                self.ctl.doc().set_playing(false);
             }
             ctx.request_repaint();
         }
@@ -1690,6 +1746,10 @@ impl eframe::App for App {
                     self.stage_split = true;
                 }
             });
+            // The transport, under the monitor (not under the node editor alone).
+            if !self.stage_nodes || self.stage_split {
+                egui::Panel::bottom("transport").resizable(false).show_separator_line(false).frame(egui::Frame::new().fill(T.bg).inner_margin(egui::Margin::symmetric(0, 3))).show(ui, |ui| self.transport(ui, &s, &mut actions));
+            }
             if self.stage_nodes && self.stage_split {
                 let owner = if self.rack.on_comp(&s) {
                     Some((format!("final:{}", s.comp["id"].as_str().unwrap_or("")), s.comp.get("finalGraph").filter(|g| !g.is_null()).cloned()))
@@ -2029,6 +2089,7 @@ fn main() -> eframe::Result {
                 recover,
                 pick: None,
                 shuttle: (0.0, 0.0, std::time::Instant::now()),
+                no_loop: false,
                 inject: Default::default(),
                 injected: vec![],
                 resampling: vec![],

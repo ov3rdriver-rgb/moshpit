@@ -231,6 +231,12 @@ pub struct View {
     pub no_strips: bool,
     pub no_waves: bool,
     width: f32,
+    /// The grid snapping was on before the magnet turned it off.
+    snap_was: Option<SnapMode>,
+    /// The monitor's volume (dB), muted, and dimmed by 20 dB.
+    pub vol_db: f32,
+    pub vol_mute: bool,
+    pub dim: bool,
 }
 
 impl View {
@@ -687,111 +693,179 @@ impl View {
         self.also.retain(|a| Some(a) != s.selected.as_ref() && find_clip(s, a).is_some());
         let multi = self.selection(s);
 
-        // Toolbar.
+        // Toolbar: icon groups in a row (it wraps on a narrow window): view and add on the left; the tools, edits,
+        // snap, link, lock and marker; tempo; zoom; the monitor's volume and DIM at the right.
         let mut mixer = self.mixer;
         ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(mixer, "Mixer").on_hover_text("Show the tracks as mixer strips (blend, sends, opacity, mute, solo) in place of the lanes").clicked() {
+            use crate::icons::{self, Icon};
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if icons::button(ui, Icon::Mixer, mixer, "Mixer: the tracks as mixer strips (blend, sends, opacity, mute, solo) in place of the lanes").clicked() {
                 mixer = !mixer;
             }
-            ui.separator();
-            for (tool, name, tip) in [
-                (Tool::Select, "A", "Selection (A): drag moves, edges trim, Alt-drag slips, Ctrl-drag copies, Shift/Ctrl-click selects more"),
-                (Tool::Trim, "T", "Trim (T): edges ripple (Alt rolls the edit point), the top half slips, the bottom half slides"),
-                (Tool::Blade, "B", "Blade (B): click a clip to cut it there"),
-                (Tool::Pencil, "P", "Pencil (P): draw hold steps over a selected curve clip, at the grid size (snap: beats or bars; otherwise quarter beats)"),
+            let add = icons::button(ui, Icon::Add, false, "Add a track, a sound track, an automation lane or a mosh clip");
+            egui::Popup::menu(&add).show(|ui| {
+                if ui.button("Track").clicked() {
+                    actions.push(Action::Run("track.add".into(), json!({ "comp": cid })));
+                }
+                if ui.button("Audio track").clicked() {
+                    actions.push(Action::Run("audio.addTrack".into(), json!({ "comp": cid })));
+                }
+                if ui.button("Automation lane").on_hover_text("Or right-click any slider in the rack: Automate").clicked() {
+                    actions.push(Action::Run("auto.addTrack".into(), json!({ "comp": cid })));
+                }
+                if ui.button("Mosh clip").on_hover_text("A mosh clip over the tracks below (Classic mosh), at the loop or from the playhead").clicked() {
+                    actions.push(Action::AddMosh);
+                }
+            });
+            let view = icons::button(ui, Icon::View, false, "Timeline view: track height, follow the playhead, lanes, filmstrips, waveforms");
+            egui::Popup::menu(&view).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Rows");
+                    for (h, name) in [(0.0, "fit"), (32.0, "small"), (44.0, "medium"), (72.0, "large")] {
+                        ui.selectable_value(&mut self.row_h, h, name);
+                    }
+                });
+                if ui.checkbox(&mut !self.no_follow, "Follow the playhead").on_hover_text("Scroll to keep the playhead in view while playing").clicked() {
+                    self.no_follow = !self.no_follow;
+                }
+                if ui.checkbox(&mut !self.lanes_bottom, "Lanes under tracks").on_hover_text("Automation lanes under the picture track they drive (Ableton); off: all at the bottom").clicked() {
+                    self.lanes_bottom = !self.lanes_bottom;
+                }
+                if ui.checkbox(&mut !self.no_strips, "Filmstrips").on_hover_text("Filmstrips on picture clips").clicked() {
+                    self.no_strips = !self.no_strips;
+                }
+                if ui.checkbox(&mut !self.no_waves, "Waveforms").on_hover_text("Waveforms on sound clips").clicked() {
+                    self.no_waves = !self.no_waves;
+                }
+                ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
+            });
+            icons::divider(ui);
+            for (tool, icon, tip) in [
+                (Tool::Select, Icon::Select, "Selection (A): drag moves, edges trim, Alt-drag slips, Ctrl-drag copies, Shift/Ctrl-click selects more"),
+                (Tool::Trim, Icon::Trim, "Trim (T): edges ripple (Alt rolls the edit point), the top half slips, the bottom half slides"),
+                (Tool::Blade, Icon::Blade, "Blade (B): click a clip to cut it there"),
+                (Tool::Pencil, Icon::Pencil, "Pencil (P): draw hold steps over a selected curve clip, at the grid size (snap: beats or bars; otherwise quarter beats)"),
             ] {
-                if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
+                if icons::button(ui, icon, self.tool == tool, tip).clicked() {
                     self.tool = tool;
                 }
             }
-            ui.separator();
-            if ui.button("+ Track").clicked() {
-                actions.push(Action::Run("track.add".into(), json!({ "comp": cid })));
+            icons::divider(ui);
+            for (edit, icon, tip) in [
+                (crate::edits::Edit::Insert, Icon::Insert, "Insert (F9): the bin's selection at the playhead, pushing later clips right"),
+                (crate::edits::Edit::Overwrite, Icon::Overwrite, "Overwrite (F10): the bin's selection at the playhead, over what's there"),
+                (crate::edits::Edit::Replace, Icon::Replace, "Replace (F11): the clip at the playhead becomes the bin's selection, same length"),
+            ] {
+                if icons::button(ui, icon, false, tip).clicked() {
+                    actions.push(Action::BinEdit(edit));
+                }
             }
-            if ui.button("+ Audio track").clicked() {
-                actions.push(Action::Run("audio.addTrack".into(), json!({ "comp": cid })));
-            }
-            if ui.button("+ Automation lane").on_hover_text("Or right-click any slider in the rack: Automate").clicked() {
-                actions.push(Action::Run("auto.addTrack".into(), json!({ "comp": cid })));
-            }
-            if ui.button("+ Mosh").on_hover_text("A mosh clip over the tracks below (Classic mosh), at the loop or from the playhead").clicked() {
-                actions.push(Action::AddMosh);
-            }
-            ui.separator();
+            icons::divider(ui);
             let sel = s.selected.clone();
             let lane = sel_lane.unwrap_or(Lane::Picture);
-            let on = sel.is_some();
-            if ui.button("Split").on_hover_text("Split at the playhead (Ctrl+K): the selected clip, and clips on auto-selected tracks").clicked() {
+            let on = sel.is_some() && sel.as_deref().is_some_and(|id| find_clip(s, id).is_some());
+            if icons::button(ui, Icon::Split, false, "Split at the playhead (Ctrl+K): the selected clip, and clips on auto-selected tracks").clicked() {
                 actions.push(Action::Split);
             }
-            if ui.add_enabled(on, egui::Button::new("Delete")).clicked() {
+            if icons::button_if(ui, on, Icon::Delete, "Delete the selected clip (Delete)").clicked() {
                 actions.push(Action::Run(lane.cmd("remove"), json!({ "clip": sel })));
                 actions.push(Action::Select(None));
             }
-            if ui.add_enabled(on && lane == Lane::Picture, egui::Button::new("Ripple delete")).clicked() {
+            if icons::button_if(ui, on && lane == Lane::Picture, Icon::RippleDelete, "Ripple delete (Shift+Delete): remove the clip and pull the later ones left").clicked() {
                 actions.push(Action::Run("clip.rippleDelete".into(), json!({ "clip": sel })));
                 actions.push(Action::Select(None));
             }
-            if ui.button("Close gap").on_hover_text("Close the empty gap at the playhead on the current track (or right-click a gap)").clicked() {
+            if icons::button(ui, Icon::CloseGap, false, "Close the empty gap at the playhead on the current track (or right-click a gap)").clicked() {
                 actions.push(Action::CloseGap);
             }
-            ui.separator();
+            icons::divider(ui);
+            // Snapping: the magnet turns it on and off; the menu beside it picks the grid.
+            let snapping = self.snap.0 != SnapMode::Off;
+            if icons::button(ui, Icon::Magnet, snapping, "Snapping (N cycles): clip moves and trims snap to the grid, and always to markers, clip edges and the playhead nearby").clicked() {
+                if snapping {
+                    self.snap_was = Some(self.snap.0);
+                    self.snap = Snapping(SnapMode::Off);
+                } else {
+                    self.snap = Snapping(self.snap_was.unwrap_or(SnapMode::Beats));
+                }
+            }
             let mut snap = self.snap;
             egui::ComboBox::from_id_salt("snap")
-                .selected_text(format!("snap {}", snap.name()))
-                .width(90.0)
+                .selected_text(snap.name())
+                .width(58.0)
                 .show_ui(ui, |ui| {
                     for (m, name) in SNAPS {
                         ui.selectable_value(&mut snap, Snapping(m), name);
                     }
                 })
                 .response
-                .on_hover_text("What clip moves and trims snap to (N cycles): the beat or bar grid, and always markers, clip edges and the playhead nearby");
+                .on_hover_text("What clips snap to: frames, the beat grid or the bar grid");
             self.snap = snap;
+            let linked = sel.as_deref().and_then(|id| find_clip(s, id)).is_some_and(|(_, _, k)| k.get("link").is_some_and(|l| !l.is_null()));
+            if icons::button_if(ui, on, Icon::Link, if linked { "Linked (Ctrl+L unlinks): picture and sound move, trim, split and delete together" } else { "Link the selected clip to its sound (Ctrl+L)" }).clicked() {
+                if let Some(id) = &sel {
+                    actions.push(Action::ToggleLink(id.clone()));
+                }
+            }
+            let track = s.selected_track().filter(|_| lane == Lane::Picture).cloned();
+            let locked = track.as_ref().is_some_and(|t| t["locked"] == true);
+            let r = ui.add_enabled_ui(track.is_some(), |ui| icons::button(ui, Icon::Lock, locked, if locked { "Unlock the selected track" } else { "Lock the selected track: no edits on it" })).inner;
+            if r.clicked() {
+                if let Some(t) = &track {
+                    actions.push(Action::Run("track.set".into(), json!({ "track": t["id"], "locked": !locked })));
+                }
+            }
+            if icons::button(ui, Icon::Flag, false, "Add a marker at the playhead (M)").clicked() {
+                actions.push(Action::Run("marker.add".into(), json!({ "frame": s.frame.round() })));
+            }
+            icons::divider(ui);
+            ui.spacing_mut().item_spacing.x = T.gap;
             crate::tempo::controls(ui, s, &mut self.taps, self.detecting, actions);
-            ui.separator();
-            if ui.button("Fit").on_hover_text("Show the whole comp (Shift+Z)").clicked() {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            icons::divider(ui);
+            // Zoom: pixels per frame, on a log scale.
+            if icons::button(ui, Icon::Fit, self.ppf == 0.0, "Show the whole comp (Shift+Z)").clicked() {
                 self.ppf = 0.0;
                 self.scroll = 0.0;
             }
-            // Zoom: pixels per frame, on a log scale.
             let mut z = self.ppf.max(0.02).log2();
+            let mut zoom_to = None;
+            if icons::button_w(ui, Icon::ZoomOut, false, "Zoom out (Ctrl+wheel over the timeline)", 22.0).clicked() {
+                zoom_to = Some(z - 0.5);
+            }
             let zr = ui.add_sized([90.0, 18.0], egui::Slider::new(&mut z, -5.6..=10.0).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)");
+            if icons::button_w(ui, Icon::ZoomIn, false, "Zoom in (Ctrl+wheel over the timeline)", 22.0).clicked() {
+                zoom_to = Some(z + 0.5);
+            }
             // Only a move by the user (a fitted view past the slider's end would otherwise be clamped back).
             if zr.changed() && (zr.dragged() || zr.drag_stopped() || zr.clicked()) {
+                zoom_to = Some(z);
+            }
+            if let Some(z) = zoom_to {
+                let z = z.clamp(-5.6, 10.0);
                 let mid = self.scroll + (self.width / self.ppf.max(0.02) / 2.0) as f64;
                 self.ppf = 2f32.powf(z);
                 self.fitted = None;
                 self.scroll = (mid - (self.width / self.ppf / 2.0) as f64).max(0.0);
             }
-            egui::ComboBox::from_id_salt("rowh")
-                .selected_text(match self.row_h as i32 {
-                    0 => "rows: fit",
-                    32 => "rows: small",
-                    44 => "rows: medium",
-                    _ => "rows: large",
-                })
-                .width(90.0)
-                .show_ui(ui, |ui| {
-                    for (h, name) in [(0.0, "fit"), (32.0, "small"), (44.0, "medium"), (72.0, "large")] {
-                        ui.selectable_value(&mut self.row_h, h, name);
-                    }
-                })
-                .response
-                .on_hover_text("Track height");
-            if ui.selectable_label(!self.no_follow, "Follow").on_hover_text("Scroll to keep the playhead in view while playing").clicked() {
-                self.no_follow = !self.no_follow;
+            icons::divider(ui);
+            // The monitor's volume (playback and scrub; not the export) and DIM (−20 dB while held on).
+            let icon = if self.vol_mute { Icon::Mute } else { Icon::Speaker };
+            if icons::button(ui, icon, false, if self.vol_mute { "Unmute the monitor" } else { "Mute the monitor (playback only: exports keep their sound)" }).clicked() {
+                self.vol_mute = !self.vol_mute;
             }
-            if ui.selectable_label(!self.lanes_bottom, "Lanes under tracks").on_hover_text("Automation lanes under the picture track they drive (Ableton); off: all at the bottom").clicked() {
-                self.lanes_bottom = !self.lanes_bottom;
+            ui.add_enabled_ui(!self.vol_mute, |ui| {
+                ui.add_sized([80.0, 18.0], egui::Slider::new(&mut self.vol_db, -60.0..=6.0).show_value(false)).on_hover_text(format!("Monitor volume: {:+.1} dB (double-click: 0 dB)", self.vol_db))
+            })
+            .inner
+            .double_clicked()
+            .then(|| self.vol_db = 0.0);
+            let dim = egui::Button::new(egui::RichText::new("DIM").small().color(if self.dim { Color32::BLACK } else { T.text })).fill(if self.dim { T.accent } else { T.raised }).min_size(vec2(32.0, 20.0));
+            if ui.add(dim).on_hover_text("Dim the monitor by 20 dB").clicked() {
+                self.dim = !self.dim;
             }
-            if ui.selectable_label(!self.no_strips, "Strips").on_hover_text("Filmstrips on picture clips").clicked() {
-                self.no_strips = !self.no_strips;
-            }
-            if ui.selectable_label(!self.no_waves, "Waves").on_hover_text("Waveforms on sound clips").clicked() {
-                self.no_waves = !self.no_waves;
-            }
-            ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
+            let gain = if self.vol_mute || self.vol_db <= -59.9 { 0.0 } else { 10f32.powf((self.vol_db + if self.dim { -20.0 } else { 0.0 }) / 20.0) };
+            audio::clock::set_gain(gain);
         });
         self.mixer = mixer;
         if mixer {

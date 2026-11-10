@@ -375,12 +375,26 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: icon transport and timeline toolbar (2026-11-10)
+
+- The transport moved from the menu bar to a bar under the monitor, laid out like an NLE viewer. The timecode (mm:ss:ff), frame and bar.beat sit on the left. In the middle: back and forward one frame, start, reverse (J), stop (K), play/pause, end, and a loop toggle (off: playback stops at the end of the comp or loop region). On the right are the loop in and out marks, the loop region and the fps.
+- The timeline toolbar is now icon buttons. They cover:
+  - the mixer, an add menu (track, audio track, automation lane, mosh clip) and a view menu (rows, follow, lanes, filmstrips, waveforms);
+  - the select, trim, blade and pencil tools;
+  - insert, overwrite and replace (F9–F11);
+  - split, delete, ripple delete and close gap;
+  - a snapping magnet with its grid menu, link (Ctrl+L) and lock on the selected track, and a marker flag;
+  - the tempo controls, and fit, zoom out, the zoom slider and zoom in.
+- The toolbar also has the monitor's volume: mute, a volume slider (−60 to +6 dB) and DIM (−20 dB). These set a master playback gain in `audio::clock`, so they act on playback and scrub but not on exports.
+- The icons are drawn with the painter (`apps/app/src/icons.rs`), because egui has no icon font.
+
 ## Native: clips on a new project's timeline (2026-11-10)
 
 - A new project's comp is one frame long (as in the Electron app). Placing stills left every clip one frame wide, so nothing on the timeline could be moved or trimmed.
 - Now a still placed into a one-frame comp, or at its end, gets 4 seconds. Any edit that puts a clip past the end (placing, moving, trimming, pasting) lengthens the comp in the same undo step, so the timeline is open-ended. A project opened as saved keeps its length.
 - The zoom slider no longer clamps a fitted view back to its range: before, a short comp couldn't be fitted.
 - New `Doc::amend` (`crates/control`) applies a consequence inside the last undo step. `apps/desktop/e2e/grow-native.mjs` covers it with scripted mouse input.
+
 ## Native: the N6 checklist closed (2026-11-09)
 
 - **One window**: a second launch (a double-clicked project, say) asks the running app to open its file and come forward over the control API (`app.focus`), then exits. `MOSHPIT_MULTI=1` allows two.

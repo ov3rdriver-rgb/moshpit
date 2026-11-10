@@ -3,13 +3,26 @@
 //! player falls back to its frame clock.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 /// How long the device may go without a callback before the clock stops following it.
 pub const STALL: Duration = Duration::from_millis(200);
+
+/// The master playback gain (linear, f32 bits): the monitor's volume and DIM. Every output reads it per callback.
+static GAIN: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+/// Set the master playback gain (linear; 1 is unity).
+pub fn set_gain(g: f32) {
+    GAIN.store(g.max(0.0).to_bits(), Ordering::Relaxed);
+}
+
+/// The master playback gain.
+pub fn gain() -> f32 {
+    f32::from_bits(GAIN.load(Ordering::Relaxed))
+}
 
 /// Sound playing on the default output device from a 48 kHz stereo buffer.
 pub struct Output {
@@ -45,9 +58,10 @@ impl Output {
             .build_output_stream(
                 &cfg.into(),
                 move |out: &mut [f32], _| {
+                    let g = gain();
                     for frame in out.chunks_mut(channels) {
                         let i = pos as usize;
-                        let (lv, rv) = if muted { (0.0, 0.0) } else { (pcm[0].get(i).copied().unwrap_or(0.0), pcm[1].get(i).copied().unwrap_or(0.0)) };
+                        let (lv, rv) = if muted { (0.0, 0.0) } else { (pcm[0].get(i).copied().unwrap_or(0.0) * g, pcm[1].get(i).copied().unwrap_or(0.0) * g) };
                         for (c, s) in frame.iter_mut().enumerate() {
                             *s = if c % 2 == 0 { lv } else { rv };
                         }

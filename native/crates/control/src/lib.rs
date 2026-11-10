@@ -96,6 +96,18 @@ impl Doc {
         Ok(r.unwrap_or(Value::Null))
     }
 
+    /// Apply a command as part of the last undo step (a consequence of it, such as the comp growing to fit a clip
+    /// just placed): one undo takes both back.
+    pub fn amend(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        if self.history.undo.is_empty() {
+            return self.run(name, args);
+        }
+        let (next, r) = commands::run_command(&self.project, name, args)?;
+        self.project = next;
+        self.changed();
+        Ok(r.unwrap_or(Value::Null))
+    }
+
     /// Run a command that merges into the previous one when it has the same `key` (one undo step for a whole
     /// slider drag).
     pub fn run_merged(&mut self, name: &str, args: &Value, key: &str) -> Result<Value, String> {

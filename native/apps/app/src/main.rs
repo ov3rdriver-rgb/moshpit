@@ -340,6 +340,8 @@ pub struct App {
     status_log: Vec<String>,
     /// Sound snippets while the playhead is dragged.
     scrub: scrub::Scrub,
+    /// The revision the comp's length was last checked at.
+    grown_rev: u64,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -966,6 +968,35 @@ impl App {
         self.place_at(media, s, key, None, s.frame.round(), false)
     }
 
+    /// The comp grows to fit its clips: an edit that put a clip (picture, sound or automation) past the comp's end
+    /// lengthens the comp in the same undo step, so the timeline is open-ended as in an editor. Only after edits:
+    /// a project opened as it is stays as it is.
+    fn grow_comp(&mut self) {
+        let mut d = self.ctl.doc();
+        if d.rev == self.grown_rev {
+            return;
+        }
+        self.grown_rev = d.rev;
+        if d.history.undo.is_empty() {
+            return;
+        }
+        let comp = d.comp().clone();
+        let frames = comp["frames"].as_f64().unwrap_or(1.0);
+        let end = ["tracks", "audio", "automation"]
+            .iter()
+            .flat_map(|l| comp[*l].as_array().into_iter().flatten())
+            .flat_map(|t| t["clips"].as_array().into_iter().flatten())
+            .map(|k| k["start"].as_f64().unwrap_or(0.0) + k["length"].as_f64().unwrap_or(0.0))
+            .fold(0.0, f64::max)
+            .ceil();
+        if end > frames && d.amend("comp.set", &json!({ "comp": comp["id"], "frames": end })).is_ok() {
+            self.grown_rev = d.rev;
+            drop(d);
+            let grew = format!("The comp grew to {end} frames to fit the clips.");
+            self.status = if self.status.is_empty() { grew } else { format!("{} {grew}", self.status.trim_end()) };
+        }
+    }
+
     /// Put media on a picture track (default: the selected, else the top one) at a frame, overwriting or (insert)
     /// pushing later clips right; sound goes on the first audio track, linked to a video's picture.
     pub(crate) fn place_at(&mut self, media: &str, s: &Snap, key: Option<&str>, track: Option<Value>, at: f64, insert: bool) -> Result<(), String> {
@@ -995,7 +1026,15 @@ impl App {
                 s.comp["tracks"][i]["id"].clone()
             }
         };
-        let clip = run(&mut d, "clip.addMedia", &json!({ "track": tid, "start": at, "source": { "media": media }, "insert": insert }))?;
+        // A still in a one-frame comp gets four seconds (as Play gives a still comp), and the comp grows to fit;
+        // otherwise a still runs to the comp's end, as the Electron app places one.
+        let still = m.get("video").is_none_or(Value::is_null) && m.get("audio").is_none_or(Value::is_null);
+        let comp_frames = s.comp["frames"].as_f64().unwrap_or(1.0);
+        let mut args = json!({ "track": tid, "start": at, "source": { "media": media }, "insert": insert });
+        if still && (comp_frames <= 1.0 || at >= comp_frames - 1.0) {
+            args["length"] = json!((4.0 * s.comp["fps"].as_f64().unwrap_or(30.0)).round());
+        }
+        let clip = run(&mut d, "clip.addMedia", &args)?;
         if m["video"]["hasAudio"] == true {
             let t = audio_track(&mut d)?;
             if let Ok(a) = run(&mut d, "audio.addClip", &json!({ "track": t, "start": at, "media": media })) {
@@ -1832,6 +1871,7 @@ impl eframe::App for App {
         }
 
         self.apply(actions, &s);
+        self.grow_comp();
         // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
         for reply in self.injected.drain(..) {
             let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "bin": self.bin_geometry })));
@@ -1945,6 +1985,7 @@ fn main() -> eframe::Result {
                 tour: (!prefs.toured).then_some(0),
                 status_log: vec![],
                 scrub: scrub::Scrub::new(lib.clone()),
+                grown_rev: 0,
                 bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,

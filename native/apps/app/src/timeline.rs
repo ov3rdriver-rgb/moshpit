@@ -756,7 +756,9 @@ impl View {
             }
             // Zoom: pixels per frame, on a log scale.
             let mut z = self.ppf.max(0.02).log2();
-            if ui.add_sized([90.0, 18.0], egui::Slider::new(&mut z, -5.6..=5.9).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)").changed() {
+            let zr = ui.add_sized([90.0, 18.0], egui::Slider::new(&mut z, -5.6..=10.0).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)");
+            // Only a move by the user (a fitted view past the slider's end would otherwise be clamped back).
+            if zr.changed() && (zr.dragged() || zr.drag_stopped() || zr.clicked()) {
                 let mid = self.scroll + (self.width / self.ppf.max(0.02) / 2.0) as f64;
                 self.ppf = 2f32.powf(z);
                 self.fitted = None;

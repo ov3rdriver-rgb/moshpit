@@ -375,6 +375,12 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: clips on a new project's timeline (2026-11-10)
+
+- A new project's comp is one frame long (as in the Electron app). Placing stills left every clip one frame wide, so nothing on the timeline could be moved or trimmed.
+- Now a still placed into a one-frame comp, or at its end, gets 4 seconds. Any edit that puts a clip past the end (placing, moving, trimming, pasting) lengthens the comp in the same undo step, so the timeline is open-ended. A project opened as saved keeps its length.
+- The zoom slider no longer clamps a fitted view back to its range: before, a short comp couldn't be fitted.
+- New `Doc::amend` (`crates/control`) applies a consequence inside the last undo step. `apps/desktop/e2e/grow-native.mjs` covers it with scripted mouse input.
 ## Native: the N6 checklist closed (2026-11-09)
 
 - **One window**: a second launch (a double-clicked project, say) asks the running app to open its file and come forward over the control API (`app.focus`), then exits. `MOSHPIT_MULTI=1` allows two.

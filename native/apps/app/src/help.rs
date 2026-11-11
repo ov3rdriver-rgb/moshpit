@@ -77,7 +77,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Shift+Z", "fit the timeline"),
         ],
     ),
-    ("Look", &[("R / Shift+R", "reseed the comp / next take of the clip"), ("V", "variations"), ("S", "resample this frame into the clip's sources"), ("Wheel on the monitor", "zoom (middle-drag pans, double-click fits)"), ("Right-click a setting", "automate, LFO, macro, MIDI / OSC learn")]),
+    ("Look", &[("R / Shift+R", "reseed the comp / next take of the clip"), ("V", "variations"), ("X / Shift+X", "roll the clip's effects / roll the comp's look"), ("Q", "A/B: back to the look before the last roll"), ("S", "resample this frame into the clip's sources"), ("Wheel on the monitor", "zoom (middle-drag pans, double-click fits)"), ("Right-click a setting", "automate, LFO, macro, MIDI / OSC learn")]),
 ];
 
 /// One-line help for every effect and setting: packages/engine/src/help.ts, exported to help.json (re-export it

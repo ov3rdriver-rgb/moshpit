@@ -177,6 +177,10 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
                     actions.push(Action::DetectTempoOf(id.clone()));
                     ui.close();
                 }
+                if m.get("audio").is_none_or(|a| !a.is_object()) && ui.button("Take its colours").on_hover_text("Five colours from this picture onto the colour settings of the selected clip's effects (Duotone, Glow, tracking…)").clicked() {
+                    actions.push(Action::TakePalette(id.clone()));
+                    ui.close();
+                }
                 if ui.button("Remove from the project").clicked() {
                     actions.push(Action::Run("media.remove".into(), json!({ "media": id })));
                     ui.close();

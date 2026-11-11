@@ -430,6 +430,8 @@ pub struct AutoTarget {
     pub media: Option<String>,
     /// The comp macro (`macro` in the file).
     pub macro_: Option<String>,
+    /// A knob of the comp's look (native: React, Chaos, Dry/wet, ...).
+    pub look: Option<String>,
     pub param: Option<String>,
 }
 
@@ -445,6 +447,7 @@ impl<'de> Deserialize<'de> for AutoTargetWire {
             to: s("to"),
             media: s("media"),
             macro_: s("macro"),
+            look: s("look"),
             param: s("param"),
         }))
     }
@@ -462,6 +465,8 @@ impl AutoTarget {
     pub fn key(&self) -> String {
         if let Some(m) = &self.macro_ {
             format!("macro:{m}")
+        } else if let Some(k) = &self.look {
+            format!("look:{k}")
         } else if let Some(t) = &self.track {
             if self.prop.as_deref() == Some("send") {
                 format!("send:{t}:{}", self.to.as_deref().unwrap_or(""))
@@ -483,7 +488,7 @@ impl AutoTarget {
         AutoTarget { base: Some(id.into()), param: Some(param.into()), ..AutoTarget::none() }
     }
     fn none() -> AutoTarget {
-        AutoTarget { effect: None, base: None, track: None, prop: None, to: None, media: None, macro_: None, param: None }
+        AutoTarget { effect: None, base: None, track: None, prop: None, to: None, media: None, macro_: None, look: None, param: None }
     }
 }
 
@@ -599,6 +604,9 @@ pub struct Comp {
     pub triggers: Vec<Trigger>,
     #[serde(default)]
     pub macros: Vec<Macro>,
+    /// The comp's look knobs (native), 0–1 each; absent knobs sit at their defaults (`look::KNOBS`).
+    #[serde(default)]
+    pub look: Option<Obj>,
 }
 
 impl Comp {

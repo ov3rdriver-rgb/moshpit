@@ -334,6 +334,9 @@ pub fn target_label(s: &Snap, t: &Value) -> String {
     if t.get("macro").is_some() {
         return format!("Macro > {}", find("macros", &t["macro"]).unwrap_or("missing macro".into()));
     }
+    if let Some(k) = t["look"].as_str() {
+        return format!("Look > {}", modulate::look::KNOBS.iter().find(|x| x.key == k).map_or(k, |x| x.label));
+    }
     if t.get("track").is_some() {
         let name = find("tracks", &t["track"]).unwrap_or("missing track".into());
         return if t["prop"] == "send" { format!("{name} > send to {}", find("tracks", &t["to"]).unwrap_or("a missing return".into())) } else { format!("{name} > opacity") };
@@ -973,6 +976,8 @@ impl View {
             ui.end_row();
         });
         ui.separator();
+        let on = modulate::look::active(c.get("look").and_then(Value::as_object));
+        egui::CollapsingHeader::new(if on { "Look (on)" } else { "Look" }).id_salt("look").default_open(true).show(ui, |ui| panels::look(ui, s, actions));
         let n = c["macros"].as_array().map_or(0, Vec::len);
         egui::CollapsingHeader::new(format!("Macros ({n})")).id_salt("macros").default_open(true).show(ui, |ui| panels::macros(ui, s, actions));
         let n = c["triggers"].as_array().map_or(0, Vec::len);

@@ -42,6 +42,8 @@ fn check_target(p: &mut Value, t: &Value) -> R<()> {
     let found = comps(p).iter().find(|x| {
         if has(t, "media") {
             true
+        } else if has(t, "look") {
+            is(x, "id", s(t, "comp"))
         } else if has(t, "macro") {
             arr(x, "macros").iter().any(|m| m["id"] == t["macro"])
         } else if has(t, "track") {

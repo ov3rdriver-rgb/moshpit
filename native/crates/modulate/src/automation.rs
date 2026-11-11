@@ -2,6 +2,7 @@
 //! plain values, and the musical and per-loop seed modes into seed indices, before a comp renders.
 
 use crate::lfo::{LfoTime, lfo_value};
+use crate::look;
 use crate::sampler::FeatureSampler;
 use crate::triggers::apply_triggers;
 use crate::types::*;
@@ -96,6 +97,18 @@ pub fn follow_feature(s: &dyn FeatureSampler, d: &AudioDrive, seconds: f64) -> f
     if d.invert { 1.0 - env } else { env }
 }
 
+/// An audio follower under the comp's look: the "focus" feature reads the EQ window, Decay scales the release and
+/// React the result. Without a look this is `follow_feature` exactly.
+fn follow_looked(comp: &Comp, s: &dyn FeatureSampler, d: &AudioDrive, seconds: f64) -> f64 {
+    let l = comp.look.as_ref();
+    if l.is_none() {
+        return follow_feature(s, d, seconds);
+    }
+    let focus = look::Focus { inner: s, bands: look::eq_bands(l) };
+    let d = AudioDrive { release: d.release * look::release_scale(l), ..d.clone() };
+    follow_feature(&focus, &d, seconds) * look::react_gain(l)
+}
+
 // ---------- targets ----------
 
 fn find_effect<'a>(comp: &'a Comp, id: &str) -> Option<&'a EffectInstance> {
@@ -107,6 +120,9 @@ pub fn target_def(comp: &Comp, t: &AutoTarget, media: Option<&[Media]>) -> Optio
     let param = t.param.as_deref().unwrap_or("");
     if let Some(m) = &t.macro_ {
         return comp.macros.iter().any(|x| &x.id == m).then(|| num("value", "Macro", 0.0, 1.0, 0.0, 0.01));
+    }
+    if let Some(k) = &t.look {
+        return look::param_def(k);
     }
     if let Some(tr) = &t.track {
         if t.prop.as_deref() == Some("send") {
@@ -220,6 +236,9 @@ pub fn target_value(comp: &Comp, t: &AutoTarget) -> Option<Value> {
     if let Some(m) = &t.macro_ {
         return comp.macros.iter().find(|x| &x.id == m).map(|x| num_value(x.value));
     }
+    if let Some(k) = &t.look {
+        return Some(num_value(look::knob(comp.look.as_ref(), k)));
+    }
     if let Some(tr) = &t.track {
         let tr = comp.track(tr)?;
         return Some(num_value(if t.prop.as_deref() == Some("send") { tr.send_level(t.to.as_deref().unwrap_or("")) } else { tr.opacity }));
@@ -237,6 +256,8 @@ fn write_target(out: &mut Comp, t: &AutoTarget, value: Value) {
         if let Some(x) = out.macros.iter_mut().find(|x| &x.id == m) {
             x.value = value.as_f64().unwrap_or(f64::NAN);
         }
+    } else if let Some(k) = &t.look {
+        out.look.get_or_insert_with(Obj::new).insert(k.clone(), value);
     } else if let Some(tr) = &t.track {
         if let Some(track) = out.tracks.iter_mut().find(|x| &x.id == tr) {
             if t.prop.as_deref() == Some("send") {
@@ -340,7 +361,7 @@ pub fn generator_at(comp: &Comp, frame: f64, patterns: &std::collections::HashMa
                 }
             } else if let (Some(a), Some(s)) = (&c.audio, sampler) {
                 let prev = get(&adds, &p).unwrap_or(0.0);
-                set(&mut adds, &p, prev + follow_feature(s, a, seconds) * a.amount);
+                set(&mut adds, &p, prev + follow_looked(comp, s, a, seconds) * a.amount);
             }
         }
     }
@@ -479,7 +500,7 @@ pub fn apply_automation(
                 }
             } else if let (Some(a), Some(s)) = (&c.audio, sampler) {
                 let prev = get(&adds, &key).unwrap_or(0.0);
-                put(&mut adds, key, &c.target, prev + follow_feature(s, a, seconds) * a.amount);
+                put(&mut adds, key, &c.target, prev + follow_looked(comp, s, a, seconds) * a.amount);
             }
         }
     }
@@ -496,7 +517,8 @@ pub fn apply_automation(
     let any_seed = musical(comp);
     let any_trigger = comp.triggers.iter().any(|t| t.on);
     let any_macro = comp.macros.iter().any(|m| !m.maps.is_empty());
-    if sets.is_empty() && adds.is_empty() && !any_seed && !any_trigger && !any_macro {
+    let any_look = look::active(comp.look.as_ref());
+    if sets.is_empty() && adds.is_empty() && !any_seed && !any_trigger && !any_macro && !any_look {
         return comp.clone();
     }
 
@@ -558,6 +580,10 @@ pub fn apply_automation(
     // Triggers act last, so a reseed trigger wins over a musical seed mode.
     if any_trigger {
         apply_triggers(&mut out, frame, tempo, markers, sampler);
+    }
+    // The look (native) acts on the comp as automation left it.
+    if any_look || look::active(out.look.as_ref()) {
+        look::apply_look(&mut out, seconds, sampler);
     }
     out
 }

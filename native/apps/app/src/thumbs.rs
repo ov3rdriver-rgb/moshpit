@@ -34,7 +34,7 @@ pub struct Thumbs {
     asked: HashSet<String>,
 }
 
-fn picture(lib: &Library, m: &Value, seconds: f64) -> Result<engine::Frame, String> {
+pub(crate) fn picture(lib: &Library, m: &Value, seconds: f64) -> Result<engine::Frame, String> {
     let (w, h) = (m["width"].as_f64().unwrap_or(1.0).max(1.0), m["height"].as_f64().unwrap_or(1.0).max(1.0));
     let k = SIZE as f64 / w.max(h);
     let (tw, th) = (((w * k).round() as usize).max(1), ((h * k).round() as usize).max(1));

@@ -5,7 +5,8 @@ use crate::types::{AudioTrack, Comp};
 use model::types::js_round;
 use std::collections::HashMap;
 
-pub const AUDIO_FEATURES: [&str; 11] = ["level", "onsets", "flux", "sub", "bass", "low mid", "mid", "upper mid", "presence", "brilliance", "air"];
+/// "focus" (native) is the comp look's EQ window: the mean of the bands it covers.
+pub const AUDIO_FEATURES: [&str; 12] = ["level", "onsets", "flux", "focus", "sub", "bass", "low mid", "mid", "upper mid", "presence", "brilliance", "air"];
 
 fn band(feature: &str) -> Option<usize> {
     ["sub", "bass", "low mid", "mid", "upper mid", "presence", "brilliance", "air"].iter().position(|b| *b == feature)

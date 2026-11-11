@@ -48,7 +48,7 @@ pub fn load_file(clip: &str, path: &std::path::Path) -> Vec<Action> {
     };
     match serde_json::from_str::<Value>(&text) {
         Ok(preset) => vec![
-            Action::Run("preset.import".into(), json!({ "clip": clip, "preset": preset })),
+            Action::PresetLoad(clip.to_string(), preset),
             Action::Status(format!("Loaded preset {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
         ],
         Err(_) => vec![Action::Status("That file is not a Moshpit preset.".into())],

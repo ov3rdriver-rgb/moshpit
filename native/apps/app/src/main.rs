@@ -28,7 +28,9 @@ mod recent;
 mod report;
 mod resample;
 mod scrub;
+mod palette;
 mod settings;
+mod shuffle;
 mod tempo;
 mod theme;
 mod thumbs;
@@ -159,6 +161,16 @@ pub enum Action {
     Relink(Option<String>, PathBuf),
     /// Group picture tracks into a comp behind one clip (Ctrl+G with tracks selected).
     GroupTracks(Vec<String>),
+    /// Roll the dice: fresh settings for the target chain (first), a fresh look (second); one undo step.
+    Roll(bool, bool),
+    /// Back to the look before the last roll, A/B or morphed preset (and again to come back).
+    AbSwap,
+    /// How long looks glide when they change (ms; 0 cuts).
+    MorphMs(f64),
+    /// Load a v1 preset into a clip: morphed when its chain matches the clip's, else at once.
+    PresetLoad(String, Value),
+    /// Take five colours from a bin item and put them on the target chain's colour settings.
+    TakePalette(String),
     Status(String),
 }
 
@@ -187,6 +199,9 @@ pub struct Snap {
     pub resample_mode: resample::Mode,
     /// The bin item clicked last.
     pub bin_sel: Option<String>,
+    /// How long looks glide (ms), and whether Q has a look to swap back to.
+    pub morph_ms: f64,
+    pub has_ab: bool,
 }
 
 impl Snap {
@@ -310,6 +325,11 @@ pub struct App {
     shuttle: (f64, f64, std::time::Instant),
     /// Playback stops at the end (or the loop region's end) in place of going round again (the transport's loop button).
     no_loop: bool,
+    /// The look before the last roll (Q swaps to it), a glide under way, its length (ms), and the dice.
+    ab: Option<shuffle::State>,
+    morph: Option<(shuffle::Morph, Vec<(String, Value)>)>,
+    morph_ms: f64,
+    dice: shuffle::Dice,
     /// Injected input waiting for its frame, one batch a frame.
     inject: std::collections::VecDeque<(Vec<egui::Event>, egui::Modifiers, host::Reply)>,
     /// Answers for injected input handled this frame (sent once it's drawn).
@@ -417,6 +437,8 @@ impl App {
             loop_range: self.timeline.loop_range,
             resample_mode: self.resample_mode,
             bin_sel: self.bin_sel.clone(),
+            morph_ms: self.morph_ms,
+            has_ab: self.ab.is_some(),
         }
     }
 
@@ -702,6 +724,44 @@ impl App {
                 Action::Split => {
                     drop(d);
                     self.split_at_playhead(s)
+                }
+                Action::Roll(fx, look) => {
+                    drop(d);
+                    let mut to = if fx { shuffle::roll_effects(s, &mut self.dice) } else { shuffle::capture(s) };
+                    if look {
+                        to.look = shuffle::roll_look(s, &mut self.dice).look;
+                    }
+                    let what = match (fx, look) {
+                        (true, true) => "the effects and the look",
+                        (true, false) => "the effects",
+                        _ => "the look",
+                    };
+                    self.status = format!("Rolled {what} (Q: back to the last look; Ctrl+Z: undo).");
+                    self.go_look(s, to, vec![]);
+                    Ok(())
+                }
+                Action::AbSwap => {
+                    drop(d);
+                    match self.ab.take() {
+                        Some(prev) => {
+                            self.status = "Swapped to the other look (Q again: back).".into();
+                            self.go_look(s, prev, vec![]);
+                        }
+                        None => self.status = "Nothing to swap to yet: roll a look (X, Shift+X) first.".into(),
+                    }
+                    Ok(())
+                }
+                Action::MorphMs(ms) => {
+                    self.morph_ms = ms.clamp(0.0, 8000.0);
+                    Ok(())
+                }
+                Action::TakePalette(mid) => {
+                    drop(d);
+                    self.take_palette(s, &mid)
+                }
+                Action::PresetLoad(clip, preset) => {
+                    drop(d);
+                    self.preset_load(s, &clip, preset)
                 }
                 Action::AddMosh => {
                     drop(d);
@@ -1161,6 +1221,93 @@ impl App {
         self.status = if next == 0.0 { "Stopped.".into() } else { format!("Shuttle {}{}×", if next < 0.0 { "back " } else { "" }, next.abs()) };
     }
 
+    /// Change the look (the comp's knobs and the target chain's settings) to `to`, gliding over the morph time
+    /// (one undo step), with `after` run at the end; the look it leaves is what Q swaps back to.
+    fn go_look(&mut self, s: &Snap, to: shuffle::State, after: Vec<(String, Value)>) {
+        let from = shuffle::capture(s);
+        if from == to && after.is_empty() {
+            return;
+        }
+        self.ab = Some(from.clone());
+        self.ctl.doc().end_merge();
+        self.morph = Some((shuffle::Morph { from, to, start: std::time::Instant::now(), ms: self.morph_ms }, after));
+        self.tick_morph(&self.ctx.clone());
+    }
+
+    /// The next step of a glide under way (merged into one undo step).
+    fn tick_morph(&mut self, ctx: &egui::Context) {
+        let Some((m, _)) = &self.morph else { return };
+        let t = m.t();
+        let target = if t >= 1.0 { m.to.clone() } else { shuffle::mix(&m.from, &m.to, t) };
+        let now = shuffle::capture(&self.snap());
+        let mut cmds = shuffle::commands(&now, &target);
+        if t >= 1.0 {
+            cmds.extend(self.morph.take().map(|(_, a)| a).unwrap_or_default());
+        }
+        let mut d = self.ctl.doc();
+        for (name, args) in cmds {
+            if let Err(e) = d.run_merged(&name, &args, "look-morph") {
+                self.status = e;
+            }
+        }
+        if t >= 1.0 {
+            d.end_merge();
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Load a preset into a clip: when its chain has the clip's effects in the same order and a morph time is
+    /// set, the settings glide there (then the base mix and comp settings land); otherwise it loads at once.
+    fn preset_load(&mut self, s: &Snap, clip: &str, preset: Value) -> Result<(), String> {
+        let st = engine::still::import_preset_v1(&preset)?;
+        let k = s.comp["tracks"].as_array().into_iter().flatten().flat_map(|t| t["clips"].as_array().into_iter().flatten()).find(|k| k["id"] == clip).cloned();
+        let chain = k.as_ref().and_then(|k| k["chain"].as_array().cloned()).unwrap_or_default();
+        let same = self.morph_ms > 0.0 && k.as_ref().is_some_and(|k| k["graph"].is_null()) && chain.len() == st.clip.chain.len() && chain.iter().zip(&st.clip.chain).all(|(a, b)| a["type"] == b.kind.as_str());
+        if !same {
+            self.ctl.doc().run("preset.import", &json!({ "clip": clip, "preset": preset }))?;
+            return Ok(());
+        }
+        let mut sel = s.clone();
+        sel.selected = Some(clip.to_string());
+        let mut to = shuffle::capture(&sel);
+        for (fx, new) in chain.iter().zip(&st.clip.chain) {
+            let id = fx["id"].as_str().unwrap_or("");
+            let Some(def) = engine::effects::effect(&new.kind) else { continue };
+            let resolved = engine::params::resolve(&def.params, &new.params);
+            for p in to.params.iter_mut().filter(|p| p.0 == id) {
+                if let Some(v) = resolved.get(&p.1) {
+                    p.2 = v.clone();
+                }
+            }
+        }
+        let mut after: Vec<(String, Value)> = st.clip.base.iter().map(|(key, v)| ("base.set".to_string(), json!({ "clip": clip, "key": key, "value": v }))).collect();
+        after.push(("comp.set".into(), json!({ "comp": s.comp["id"], "seed": st.seed, "longSide": st.long_side, "aspect": st.aspect, "background": st.background })));
+        self.ctl.doc().selected = Some(clip.to_string());
+        self.go_look(&sel, to, after);
+        Ok(())
+    }
+
+    /// Five colours from a bin item onto the target chain's colour settings (one undo step).
+    fn take_palette(&mut self, s: &Snap, mid: &str) -> Result<(), String> {
+        let m = s.media(mid).cloned().ok_or("That item is gone.")?;
+        let img = thumbs::picture(&self.lib, &m, 0.0)?;
+        let pal = palette::extract(&img);
+        let names: Vec<String> = pal.iter().map(|c| palette::hex(*c)).collect();
+        let cmds = palette::commands(s, &pal);
+        if cmds.is_empty() {
+            self.status = format!("Colours of {}: {}. Nothing here takes colours: add Duotone or Glow to the clip, then take them again.", m["name"].as_str().unwrap_or("it"), names.join(" "));
+            return Ok(());
+        }
+        let n = cmds.len();
+        let mut d = self.ctl.doc();
+        for (i, (name, args)) in cmds.into_iter().enumerate() {
+            if i == 0 { d.run(&name, &args)?; } else { d.amend(&name, &args)?; }
+        }
+        self.status = format!("Took the colours of {} ({}) onto {n} colour setting{}.", m["name"].as_str().unwrap_or("it"), names.join(" "), if n == 1 { "" } else { "s" });
+        Ok(())
+    }
+
     fn drive_shuttle(&mut self, ctx: &egui::Context, s: &Snap) {
         let (rate, at, since) = self.shuttle;
         if rate == 0.0 {
@@ -1298,6 +1445,12 @@ impl App {
             }
             if i.key_pressed(Key::O) && i.modifiers.is_none() {
                 self.timeline.set_loop(s, "out");
+            }
+            if i.key_pressed(Key::X) && !i.modifiers.command && !i.modifiers.alt && !(self.stage_nodes && self.nodes.hovered) {
+                actions.push(if i.modifiers.shift { Action::Roll(false, true) } else { Action::Roll(true, false) });
+            }
+            if i.key_pressed(Key::Q) && i.modifiers.is_none() {
+                actions.push(Action::AbSwap);
             }
             if i.key_pressed(Key::M) && i.modifiers.is_none() {
                 actions.push(Action::Run("marker.add".into(), json!({ "frame": s.frame.round() })));
@@ -1620,6 +1773,7 @@ impl eframe::App for App {
         self.host.serve(&ctx, &self.ctl, &mut actions, &self.perform, &pending, &self.timeline.geometry);
         self.drive_player(&s);
         self.drive_shuttle(&ctx, &s);
+        self.tick_morph(&ctx);
         // While playing, the player's frames go to the monitor and set the playhead.
         if let Some(p) = &mut self.playing {
             if let Some((f, img)) = p.player.take() {
@@ -2090,6 +2244,10 @@ fn main() -> eframe::Result {
                 pick: None,
                 shuttle: (0.0, 0.0, std::time::Instant::now()),
                 no_loop: false,
+                ab: None,
+                morph: None,
+                morph_ms: 0.0,
+                dice: shuffle::Dice::new(),
                 inject: Default::default(),
                 injected: vec![],
                 resampling: vec![],

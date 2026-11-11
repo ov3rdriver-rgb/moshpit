@@ -38,6 +38,10 @@ pub fn target_def(comp: &Value, t: &Value, media: &[Value]) -> Option<TargetDef>
         let m = arr(comp, "macros").iter().find(|m| m["id"] == t["macro"])?;
         return Some(TargetDef::unit(s(m, "name").to_string(), 0.0));
     }
+    // The comp's look (native): a knob of it.
+    if has(t, "look") {
+        return modulate::look::param_def(s(t, "look")).map(|d| TargetDef::of(&d));
+    }
     if has(t, "track") {
         if is(t, "prop", "send") {
             let ret = arr(comp, "tracks").iter().find(|x| x["id"] == t["to"]).filter(|r| tru(r, "return"))?;
@@ -83,6 +87,9 @@ fn current_value(p: &mut Value, c: usize, t: &Value) -> R<f64> {
     let comp = &comps(p)[c];
     if has(t, "macro") {
         return Ok(arr(comp, "macros").iter().find(|m| m["id"] == t["macro"]).map_or(0.0, |m| fd(m, "value", 0.0)));
+    }
+    if has(t, "look") {
+        return Ok(modulate::look::knob(comp.get("look").and_then(Value::as_object), s(t, "look")));
     }
     if has(t, "track") {
         return Ok(track_prop(comp, t).unwrap_or(if is(t, "prop", "send") { 0.0 } else { 1.0 }));

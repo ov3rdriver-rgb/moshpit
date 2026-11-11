@@ -135,3 +135,13 @@ The EffectCraft spike (NATIVE-PLAN E0) puts an EffectCraft project on the timeli
 ## Native Spout without the Spout SDK (2026-11-08)
 
 The Electron app sends through texture-bridge, which bundles Spout2. The native app speaks Spout's protocol itself in `crates/platform` (the windows crate it already uses; no new dependency, nothing to bundle or credit): a DirectX 11 texture created with a legacy shared handle, the name in `SpoutSenderNames`, the texture's handle, size and format in the sender's `SharedTextureInfo`, `ActiveSenderName`, and each write under `<sender>_SpoutAccessMutex`, as the SDK lays them out. Frames reach it as RGBA8 on the CPU (the monitor's pictures) and are uploaded on a thread of its own; sharing wgpu's texture without the copy is possible later if the upload ever shows in a profile. Its test opens the texture by handle on a second device, as a receiver does, and from another process; it hasn't been tried against a receiver built on the SDK yet (TouchDesigner, Resolume, OBS). The sender is called `moshpit-native` until the product has a name.
+
+## The comp's look: native only, outside TypeScript's command registry (2026-11-11)
+
+The performance layer (React, Chaos, Dry/wet, Trails, Heat, Bright, Decay, the EQ window; rolls, A/B and morph) is native-only, because the Electron app only gets bug fixes now. The knobs live in an optional `look` object on a comp (0–1 each; absent knobs sit at their defaults, and a look at every default is removed, so files without one are unchanged). Older readers and the TypeScript engine ignore it, so no migration is needed. modulate::look applies it after automation:
+- React and Decay scale every audio follower (gain and release).
+- The "focus" audio feature averages the bands in the EQ window.
+- Dry/wet and Chaos scale each effect's strength settings from a neutral value (a table per effect type). Effects with no strength switch off when fully dry.
+- Bright, Heat and Trails append color, glow and eedback stages after the final chain.
+
+The parity references never carry a look, so parity is unchanged. TypeScript's registry must match the native one exactly (commands/tests/oracle.rs), so look.set lives in a second, native list (commands::native_commands). command(name) finds it, so undo, the control API's un and live MIDI / OSC all work, but it is not in the registry or the MCP tool list. Look knobs are automation targets ({look: key, comp}), and the native command layer accepts them for curves, audio clips, macros and MIDI / OSC. TypeScript's target descriptions are unchanged.

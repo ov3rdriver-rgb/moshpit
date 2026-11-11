@@ -201,6 +201,8 @@ pub fn denormalize(kind: &Kind, v: f64) -> Option<Value> {
 fn write(t: &Value, value: Value) -> (&'static str, Value) {
     if t.get("macro").is_some() {
         ("macro.set", json!({ "macro": t["macro"], "value": value }))
+    } else if let Some(k) = t["look"].as_str() {
+        ("look.set", json!({ "comp": t["comp"], "set": { k: value } }))
     } else if t.get("effect").is_some() {
         ("param.set", json!({ "effect": t["effect"], "key": t["param"], "value": value }))
     } else if t.get("base").is_some() {

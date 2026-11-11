@@ -4,6 +4,7 @@
 
 pub mod automation;
 pub mod lfo;
+pub mod look;
 pub mod sampler;
 pub mod triggers;
 pub mod types;

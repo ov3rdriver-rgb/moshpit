@@ -106,6 +106,61 @@ pub fn macros(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
     }
 }
 
+/// The comp's look: React, Chaos, Dry/wet, Trails, Heat, Bright, Decay and the EQ window (modulate::look). Each
+/// knob automates, maps to a macro and learns MIDI / OSC from its right-click menu; a double-click resets it.
+pub fn look(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
+    let cid = s.comp["id"].clone();
+    let look = s.comp.get("look").and_then(Value::as_object);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("big knobs over the whole comp").small().color(T.dim));
+        if ui.add_enabled(look.is_some(), egui::Button::new("Reset").small()).on_hover_text("Every knob back to where it does nothing").clicked() {
+            let set: serde_json::Map<String, Value> = modulate::look::KNOBS.iter().map(|k| (k.key.to_string(), Value::Null)).collect();
+            actions.push(Action::Run("look.set".into(), json!({ "comp": cid, "set": set })));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Roll effects  X").on_hover_text("Fresh settings for the selected clip's effects (or the final chain), around their defaults. One undo step").clicked() {
+            actions.push(Action::Roll(true, false));
+        }
+        if ui.button("Roll look  Shift+X").on_hover_text("A fresh look: React, Chaos and Bright move, Trails and Heat come on half the time").clicked() {
+            actions.push(Action::Roll(false, true));
+        }
+        if ui.add_enabled(s.has_ab, egui::Button::new("A/B  Q")).on_hover_text("Swap back to the look before the last roll (press again to come back)").clicked() {
+            actions.push(Action::AbSwap);
+        }
+    });
+    ui.horizontal(|ui| {
+        let mut ms = s.morph_ms;
+        if ui.add(egui::Slider::new(&mut ms, 0.0..=4000.0).step_by(50.0).text("morph ms")).on_hover_text("How long a roll, A/B or loaded preset glides into place (0 cuts on the instant). Presets glide when their effects match the clip's").changed() {
+            actions.push(Action::MorphMs(ms));
+        }
+    });
+    egui::Grid::new("look-grid").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+        for k in &modulate::look::KNOBS {
+            let old = modulate::look::knob(look, k.key);
+            let moved = (old - k.default).abs() > 1e-6;
+            ui.label(if moved { RichText::new(k.label).color(T.accent) } else { RichText::new(k.label) }).on_hover_text(k.tip);
+            let mut v = old;
+            let band = |x: f64| ["sub", "bass", "low mid", "mid", "upper mid", "presence", "brilliance", "air"][((x * 8.0).floor() as usize).min(7)].to_string();
+            let eq = k.key.starts_with("eq");
+            let r = ui
+                .add(egui::Slider::new(&mut v, 0.0..=1.0).step_by(0.01).custom_formatter(move |x, _| if eq { band(x) } else { format!("{}%", (x * 100.0).round()) }))
+                .on_hover_text(format!("{} (double-click: reset; right-click: automate, macro, MIDI)", k.tip));
+            let v = (v * 100.0).round() / 100.0;
+            if r.double_clicked() {
+                actions.push(Action::Run("look.set".into(), json!({ "comp": cid, "set": { k.key: Value::Null } })));
+            } else if by_user(&r) && v != old {
+                actions.push(Action::Merged("look.set".into(), json!({ "comp": cid, "set": { k.key: engine::params::num_value(v) } }), format!("look:{}", k.key)));
+            }
+            if r.drag_stopped() || r.lost_focus() {
+                actions.push(Action::EndMerge);
+            }
+            automate_menu(&r, s, json!({ "look": k.key, "comp": cid }), None, actions);
+            ui.end_row();
+        }
+    });
+}
+
 /// MIDI and OSC: inputs, the last message, learning, and every mapping with its sweep (Controls.tsx).
 pub fn controls(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
     ui.label(RichText::new(&s.live_status).small().color(T.dim)).on_hover_text("MIDI inputs found, and the OSC port (send to it on this machine, or from another one on the network)");

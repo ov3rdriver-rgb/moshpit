@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 25] = ["app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 26] = ["app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -378,6 +378,26 @@ impl Inbox {
                         _ => Err("app.generator takes type: solid, gradient or text.".into()),
                     };
                     let _ = r.reply.send(res);
+                }
+                "app.look" => {
+                    // {roll?: "effects" | "look" | "both", ab?: true, morph?: ms, palette?: mediaId}: the look's dice,
+                    // A/B, morph time and palette (look.set sets knobs). Answers the comp's look.
+                    if let Some(ms) = r.params["morph"].as_f64() {
+                        actions.push(Action::MorphMs(ms));
+                    }
+                    match r.params["roll"].as_str() {
+                        Some("effects") => actions.push(Action::Roll(true, false)),
+                        Some("look") => actions.push(Action::Roll(false, true)),
+                        Some("both") => actions.push(Action::Roll(true, true)),
+                        _ => {}
+                    }
+                    if r.params["ab"] == true {
+                        actions.push(Action::AbSwap);
+                    }
+                    if let Some(m) = r.params["palette"].as_str() {
+                        actions.push(Action::TakePalette(m.to_string()));
+                    }
+                    let _ = r.reply.send(Ok(ctl.doc().comp().get("look").cloned().unwrap_or(Value::Null)));
                 }
                 "app.variations" => {
                     actions.push(Action::Variations);

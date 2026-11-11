@@ -22,6 +22,7 @@ mod graphs;
 mod groups;
 mod link;
 mod macros;
+mod native;
 mod triggers;
 
 pub use controls::source_label;
@@ -123,6 +124,8 @@ type Hook = fn(&Value, &mut Value, &str) -> R<()>;
 struct Registry {
     list: Vec<Command>,
     by: HashMap<&'static str, usize>,
+    /// The native app's own commands (not in TypeScript's registry): found by name, listed by `native_commands`.
+    native: Vec<Command>,
     /// Run after every command, with the project before and the draft after (AFTER).
     after: Vec<Hook>,
 }
@@ -143,7 +146,9 @@ fn registry() -> &'static Registry {
         graphs::register(&mut r);
         controls::register(&mut r);
         let by = r.list.iter().enumerate().map(|(i, c)| (c.name, i)).collect();
-        Registry { list: r.list, by, after: vec![macros::prune_macros, link::sync_links, envelopes::sync_envelopes, groups::group_twins] }
+        let mut n = Reg::default();
+        native::register(&mut n);
+        Registry { list: r.list, by, native: n.list, after: vec![macros::prune_macros, link::sync_links, envelopes::sync_envelopes, groups::group_twins] }
     })
 }
 
@@ -154,7 +159,12 @@ pub fn commands() -> &'static [Command] {
 
 pub fn command(name: &str) -> Option<&'static Command> {
     let r = registry();
-    r.by.get(name).map(|i| &r.list[*i])
+    r.by.get(name).map(|i| &r.list[*i]).or_else(|| r.native.iter().find(|c| c.name == name))
+}
+
+/// The native app's own commands (the comp's look), beside the ones TypeScript has.
+pub fn native_commands() -> &'static [Command] {
+    &registry().native
 }
 
 /// What one command does inside another (`COMMANDS[name].apply`): no validation and no hooks, but the lock check

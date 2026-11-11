@@ -375,6 +375,25 @@ The native app (`native/apps/app`, working name `app`) is usable:
 - Opens and saves the Electron app's projects without changing them; media paths stay relative to the project.
 - Runs the control API, so the MCP server and scripts drive the window; `app.screenshot` and `app.select` are the app's own methods.
 - `native/scripts/package.ps1` builds a portable zip and an installer.
+## Native: the performance layer (2026-11-11)
+
+Ideas taken from Photism's live controls, built on our own modulation:
+- **Look** (rack > Comp tab): big knobs over the whole comp.
+  - **React**: a gain on every audio-driven setting.
+  - **Chaos**: pushes each effect's strength past where it's set.
+  - **Dry/wet**: grows the effects out of the plain picture instead of fading them in.
+  - **Trails**, **Heat** (a glow the hits push through) and **Bright**.
+  - **Decay**: how long hits hold.
+  - **EQ low / high**: the part of the sound Heat and the new **focus** audio feature listen to.
+
+  Every knob automates, maps to a macro and learns MIDI / OSC from its right-click menu. A double-click resets it.
+- **X** rolls fresh settings for the selected clip's effects, and **Shift+X** rolls a fresh look. **Q** swaps back to the look before (and forward again). Each change is one undo step.
+- **Morph ms**: rolls, A/B and loaded presets glide into place over that time instead of cutting. A preset morphs when its effects match the clip's, and still takes one undo step.
+- **Take its colours** (right-click a picture in the bin): five colours from it go onto the selected clip's colour settings (Duotone's shadows and highlights, Glow's tint, tracked colours).
+- Tests:
+  - crates/modulate/tests/look.rs.
+  - pps/desktop/e2e/look-native.mjs, which covers dry/wet, heat, roll and undo, A/B, morph, palette, and MIDI and automation on look knobs.
+  - The control API's new pp.look {roll, ab, morph, palette} drives it.
 ## Native: icon transport and timeline toolbar (2026-11-10)
 
 - The transport moved from the menu bar to a bar under the monitor, laid out like an NLE viewer. The timecode (mm:ss:ff), frame and bar.beat sit on the left. In the middle: back and forward one frame, start, reverse (J), stop (K), play/pause, end, and a loop toggle (off: playback stops at the end of the comp or loop region). On the right are the loop in and out marks, the loop region and the fps.

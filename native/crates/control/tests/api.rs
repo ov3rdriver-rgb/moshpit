@@ -37,6 +37,14 @@ fn commands_list_as_the_typescript_registry() {
     };
     let mut want = Value::Array(want);
     norm(&mut got);
+    // The native-only effects (engine::effects::modes) are offered too; TypeScript doesn't have them.
+    for c in got.as_array_mut().unwrap() {
+        for (_, a) in c["args"].as_object_mut().unwrap() {
+            if let Some(o) = a.get_mut("options").and_then(Value::as_array_mut) {
+                o.retain(|k| !k.as_str().is_some_and(engine::effects::native_only));
+            }
+        }
+    }
     norm(&mut want);
     assert!(got == want, "{}", serde_json::to_string(&got).unwrap().chars().zip(serde_json::to_string(&want).unwrap().chars()).position(|(a, b)| a != b).map_or("lengths differ".into(), |i| format!("first difference at char {i}")));
 }

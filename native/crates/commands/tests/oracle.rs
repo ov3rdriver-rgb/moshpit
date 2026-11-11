@@ -70,7 +70,7 @@ fn typescript_registry() {
                 commands::Kind::Bool => s["type"] == "boolean",
                 commands::Kind::Num { min, max } => s["type"] == "number" && same_bound(*min, "min") && same_bound(*max, "max"),
                 commands::Kind::Int { min, max } => s["type"] == "integer" && same_bound(*min, "min") && same_bound(*max, "max"),
-                commands::Kind::Enum(o) => s["type"] == "enum" && s["options"].as_array().is_some_and(|w| w.iter().map(|x| x.as_str().unwrap()).eq(o.iter().map(String::as_str))),
+                commands::Kind::Enum(o) => s["type"] == "enum" && s["options"].as_array().is_some_and(|w| w.iter().map(|x| x.as_str().unwrap()).eq(o.iter().map(String::as_str).filter(|k| !engine::effects::native_only(k)))),
                 commands::Kind::Json(shape) => s["type"] == "json" && s["shape"] == *shape,
             };
             if !kind_ok || a.description != s["description"].as_str().unwrap() || a.optional != s.get("optional").and_then(Value::as_bool).unwrap_or(false) {

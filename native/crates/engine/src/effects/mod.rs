@@ -5,6 +5,7 @@ pub mod drawn;
 pub mod glitch;
 pub mod jpeg;
 pub mod look;
+pub mod modes;
 pub mod motion;
 pub mod pixel;
 pub mod subject;
@@ -29,10 +30,13 @@ pub fn effects() -> &'static [EffectDef] {
         by.extend(track::defs());
         by.extend(glitch::defs());
         by.extend(look::defs());
+        by.extend(modes::defs());
         let order = [
             "cutout", "quad", "drag", "tracker", "labels", "face", "datamosh", "jpeg", "pixelsort", "rgb", "slices", "mirror", "echo", "crush", "noise",
             "transform", "wave", "feedback", "bleed", "stutter", "slitscan", "flowsort", "vectors", "track", "lens", "splitter", "smear", "stretch", "melt",
             "shake", "glitch", "strobe", "ascii", "color", "glow", "blur", "solarize", "duotone", "dither", "edges",
+            // Native only (modes.rs), after TypeScript's.
+            "droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d",
         ];
         let mut out = Vec::with_capacity(order.len());
         for k in order {
@@ -42,6 +46,17 @@ pub fn effects() -> &'static [EffectDef] {
         assert!(by.is_empty(), "effects not in the order list");
         out
     })
+}
+
+/// The effects the TypeScript engine has too (the parity and schema oracles compare these).
+pub fn typescript_effects() -> &'static [EffectDef] {
+    let e = effects();
+    &e[..e.len() - modes::KINDS.len()]
+}
+
+/// An effect only the native engine has.
+pub fn native_only(kind: &str) -> bool {
+    modes::KINDS.contains(&kind)
 }
 
 pub fn effect(kind: &str) -> Option<&'static EffectDef> {

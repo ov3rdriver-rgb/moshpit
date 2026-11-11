@@ -74,11 +74,11 @@ fn norm(v: &Value) -> Value {
 fn every_effect_schema_matches_typescript() {
     let m = manifest();
     let ts = m["schema"].as_object().unwrap();
-    let ours: Vec<&str> = effects().iter().map(|e| e.kind).collect();
+    let ours: Vec<&str> = engine::effects::typescript_effects().iter().map(|e| e.kind).collect();
     let theirs: Vec<&str> = ts.keys().map(String::as_str).collect();
     assert_eq!(ours, theirs, "effect list and order");
     assert_eq!(ours.len(), 40);
-    for e in effects() {
+    for e in engine::effects::typescript_effects() {
         let t = &ts[e.kind];
         assert_eq!(t["label"], json!(e.label), "{} label", e.kind);
         assert_eq!(t["temporal"], json!(e.temporal), "{} temporal", e.kind);

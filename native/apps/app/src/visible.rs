@@ -46,6 +46,16 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         ("track", "pin" | "pinSize" | "pinX" | "pinY") => truthy(p, "pinOn"),
         ("gradient", "angle") => s(p, "shape") == "linear",
         ("gradient", "cx" | "cy" | "radius") => s(p, "shape") == "radial",
+        // The native image modes.
+        ("halftone", "ink") => s(p, "mode") == "ink",
+        ("threshold", "dark" | "light") => s(p, "mode") == "brightness",
+        ("coral", "ink") => s(p, "mode") == "ink",
+        ("tiles", "gapColor") => p["gap"].as_f64().unwrap_or(0.0) > 0.0,
+        ("shatter", "line") => p["crack"].as_f64().unwrap_or(0.0) > 0.0,
+        ("flyeye", "zoom") => s(p, "mode") == "local",
+        ("wrap3d", "tilt") => s(p, "shape") == "sphere",
+        ("wrap3d", "travel") => s(p, "shape") != "sphere",
+        ("wrap3d", "behind") => s(p, "shape") != "tunnel",
         _ => true,
     }
 }

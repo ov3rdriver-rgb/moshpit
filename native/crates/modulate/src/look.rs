@@ -130,6 +130,15 @@ const GROW: &[(&str, &[(&str, f64)])] = &[
     ("splitter", &[("shift", 0.0)]),
     ("drag", &[("chance", 0.0)]),
     ("crush", &[("block", 1.0)]),
+    // The native image modes.
+    ("shatter", &[("amount", 0.0), ("spin", 0.0), ("crack", 0.0)]),
+    ("halftone", &[("amount", 0.0)]),
+    ("threshold", &[("amount", 0.0)]),
+    ("vhs", &[("amount", 0.0)]),
+    ("coral", &[("amount", 0.0)]),
+    ("tiles", &[("count", 1.0), ("shift", 0.0), ("scramble", 0.0), ("gap", 0.0)]),
+    ("twist", &[("angle", 0.0), ("pinch", 0.0)]),
+    ("flyeye", &[("border", 0.0), ("shade", 0.0)]),
 ];
 
 /// The strength settings Dry/wet and Chaos scale for an effect type.

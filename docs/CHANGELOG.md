@@ -720,3 +720,18 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 - Clip filmstrips are scaled to the video's length and slid by the in-point, so a clip shows the part of the video it plays (before, every clip showed the start of the video, tiled).
 - The trim zones at a clip's edges are the same 8 px the ↔ cursor shows (inside the border), so a drag that shows the resize cursor always trims; before, a pixel or two of the cursor zone moved the clip instead.
 
+## Native: image modes (2026-11-11)
+
+- Ten new effects, native only, at the end of Add effect:
+  - **Droste:** the picture inside itself, for ever. Zoom loops.
+  - **Shatter:** broken glass with cracks.
+  - **Halftone:** ink dots, lines or squares, or CMY screens.
+  - **Threshold:** two colours, or per channel.
+  - **VHS:** row jitter, colour bleed, a rolling tracking band, snow, scanlines, fade.
+  - **Coral:** Gray-Scott reaction-diffusion grown from the picture's bright parts, drawn as ink, a mask or a warp.
+  - **Tiles:** mirrored, brick-shifted or scrambled, with gaps.
+  - **Twist:** a whirlpool with pinch.
+  - **Fly eye:** hex facets that magnify locally or each show the whole picture.
+  - **3D wrap:** a sphere, cylinder or tunnel; spin and travel loop.
+- Each effect has help on every setting, settings that hide when they don't apply, and comp-look Dry/wet / Chaos support where it has a strength setting.
+- Tests: engine/tests/modes.rs (goldens, determinism, alpha, half-size, loops, and settings that do nothing) and apps/desktop/e2e/modes-native.mjs (listed, rendered in the window, Dry/wet on Twist, an LFO turning 3D wrap).

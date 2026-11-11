@@ -89,13 +89,99 @@ fn table() -> &'static serde_json::Value {
 
 /// What an effect does.
 pub fn effect(kind: &str) -> Option<&'static str> {
-    table()["effects"][kind].as_str()
+    table()["effects"][kind].as_str().or_else(|| NATIVE.iter().find(|(k, _, _)| *k == kind).map(|(_, t, _)| *t))
 }
 
 /// What a setting does ("base" for the base mix).
 pub fn param(kind: &str, key: &str) -> Option<&'static str> {
-    table()["params"][kind][key].as_str()
+    table()["params"][kind][key].as_str().or_else(|| NATIVE.iter().find(|(k, _, _)| *k == kind).and_then(|(_, _, p)| p.iter().find(|(x, _)| *x == key)).map(|(_, t)| *t))
 }
+
+/// Help for the native-only effects (engine/src/effects/modes.rs), which help.json (exported from TypeScript)
+/// doesn't have.
+const NATIVE: &[(&str, &str, &[(&str, &str)])] = &[
+    ("droste", "The picture inside itself, for ever: each level is the whole frame, smaller. Animate Zoom with a saw LFO for an endless zoom.", &[
+        ("scale", "How big each level is against the one around it"),
+        ("zoom", "Travels inwards; 1 is one level in and looks the same as 0, so it loops"),
+        ("spin", "Turns each level against the one around it"),
+        ("cx", "Where the levels shrink towards, across"),
+        ("cy", "Where the levels shrink towards, down"),
+    ]),
+    ("shatter", "Broken glass: the picture cut into pieces, each pushed and turned a random way, with cracks between them. R reseeds the break.", &[
+        ("pieces", "How many pieces"),
+        ("amount", "How far the pieces are pushed"),
+        ("spin", "How far the pieces turn"),
+        ("crack", "Width of the cracks between pieces (0: none)"),
+        ("line", "Colour of the cracks"),
+    ]),
+    ("halftone", "Print dots: the picture as a screen of ink dots, lines or squares on paper, or as cyan, magenta and yellow screens.", &[
+        ("mode", "Ink: one colour of dots; Colour: cyan, magenta and yellow screens at their own angles"),
+        ("cell", "Distance between dots"),
+        ("angle", "Angle of the screen"),
+        ("shape", "Dots, lines or squares"),
+        ("ink", "The dots' colour"),
+        ("paper", "What shows between the dots"),
+        ("amount", "Mixes back to the picture"),
+    ]),
+    ("threshold", "Two colours, split at a brightness: a stencil. Channels splits red, green and blue on their own.", &[
+        ("mode", "Brightness: two colours; Channels: each of red, green and blue on or off"),
+        ("level", "Where the split is"),
+        ("soft", "Blends the edge between the two"),
+        ("dark", "The colour below the level"),
+        ("light", "The colour above it"),
+        ("amount", "Mixes back to the picture"),
+    ]),
+    ("vhs", "Tape: rows that wobble, colour smeared to the right, a rolling tracking band, snow, scanlines and a washed-out picture.", &[
+        ("jitter", "How far each row wobbles sideways"),
+        ("bleed", "How far colour smears to the right of the picture"),
+        ("band", "The rolling tracking band: tearing and snow"),
+        ("speed", "How fast the band rolls down"),
+        ("noise", "Snow over the picture"),
+        ("lines", "Dark scanlines"),
+        ("fade", "Washes the colour out and lifts the blacks"),
+        ("amount", "Mixes back to the picture"),
+    ]),
+    ("coral", "Reaction-diffusion grown out of the picture: seeds in its bright parts grow into coral, spots, a maze or worms. Automate Growth to watch it grow.", &[
+        ("pattern", "What grows: coral, spots, a maze or worms"),
+        ("growth", "How long it grows"),
+        ("grain", "How fine the pattern is"),
+        ("mode", "Ink: drawn over the picture; Mask: the picture shows only through it; Warp: it bends the picture"),
+        ("ink", "The pattern's colour"),
+        ("amount", "Mixes back to the picture"),
+    ]),
+    ("tiles", "The picture repeated in a grid, every other tile mirrored, rows offset like bricks, tiles scrambled.", &[
+        ("count", "Tiles across and down"),
+        ("mirror", "Flips every other tile so they meet edge to edge"),
+        ("shift", "Offsets each row like bricks"),
+        ("scramble", "Each tile shows a random part of the picture"),
+        ("gap", "Space between tiles"),
+        ("gapColor", "Colour of the gaps"),
+    ]),
+    ("twist", "A whirlpool: the picture turned round a centre, most in the middle.", &[
+        ("angle", "How far the middle turns"),
+        ("radius", "How far out the twist reaches"),
+        ("pinch", "Pulls the middle in (or pushes it out, below 0)"),
+        ("cx", "The centre, across"),
+        ("cy", "The centre, down"),
+    ]),
+    ("flyeye", "An insect's eye: hexagonal facets, each a lens over the picture or a tiny copy of all of it.", &[
+        ("mode", "Local: each facet magnifies what's under it; Whole: each facet shows the whole picture"),
+        ("size", "Facet size"),
+        ("zoom", "How much each facet magnifies"),
+        ("border", "Dark rims between facets"),
+        ("shade", "Darkens each facet towards its edge"),
+    ]),
+    ("wrap3d", "The picture wrapped onto a sphere, a cylinder or a tunnel. Animate Spin or Travel with a saw LFO to turn it or fly through it.", &[
+        ("shape", "Sphere, cylinder or tunnel"),
+        ("spin", "Turns the shape (360 is a whole turn, so it loops)"),
+        ("tilt", "Tips the sphere towards you or away"),
+        ("travel", "Scrolls the cylinder, or flies down the tunnel (loops)"),
+        ("size", "How big the shape is (the tunnel: how deep the picture repeats)"),
+        ("repeat", "How many times the picture goes round"),
+        ("light", "Shading from a light up and to the left"),
+        ("behind", "What shows around the shape: black, the picture, or nothing"),
+    ]),
+];
 
 /// The walkthrough window (offered on first launch, and from Help). Returns true once it's finished or skipped.
 pub fn tour(ctx: &egui::Context, step: &mut Option<usize>, actions: &mut Vec<crate::Action>) -> bool {
@@ -183,5 +269,21 @@ pub fn show(ctx: &egui::Context, open: &mut Open) {
     }
     if !keep {
         *open = Open::None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every effect and every one of its settings has help (the native image modes from NATIVE).
+    #[test]
+    fn every_effect_has_help() {
+        for e in engine::effects::effects() {
+            assert!(super::effect(e.kind).is_some(), "{} has no help", e.kind);
+            if engine::effects::native_only(e.kind) {
+                for d in &e.params {
+                    assert!(super::param(e.kind, d.key).is_some(), "{}.{} has no help", e.kind, d.key);
+                }
+            }
+        }
     }
 }

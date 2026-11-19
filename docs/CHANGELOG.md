@@ -735,3 +735,7 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - **3D wrap:** a sphere, cylinder or tunnel; spin and travel loop.
 - Each effect has help on every setting, settings that hide when they don't apply, and comp-look Dry/wet / Chaos support where it has a strength setting.
 - Tests: engine/tests/modes.rs (goldens, determinism, alpha, half-size, loops, and settings that do nothing) and apps/desktop/e2e/modes-native.mjs (listed, rendered in the window, Dry/wet on Twist, an LFO turning 3D wrap).
+
+## Native: video read-ahead (2026-11-19)
+
+- Video frames now come through one reader per file and size (`media::Library::video_frame_ahead`). Each reader decodes its file's frames in order, a few ahead of the latest requested, on its own small thread pool. Playback and export render up to 12 frames at once, which used to make one decoder jump back and forth to key frames. About 10% faster on a clip collaging four 1080×1920 videos (9.1 to 10.2 fps at 960 px). Rendering is still all on the CPU, and the full-size YUV-to-RGBA conversion, resize and fit of each video is most of that clip's cost. `cargo run --release -p media --example sourcecost -- <files>` times those steps.

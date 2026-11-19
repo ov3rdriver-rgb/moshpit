@@ -88,7 +88,7 @@ impl Provider for Files {
                 }
             };
         }
-        self.lib.video_frame(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
+        self.lib.video_frame_ahead(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
     }
 }
 

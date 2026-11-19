@@ -91,7 +91,8 @@ pub fn run(project: &model::Project, job: &Job, lib: Arc<Library>, progress: &mu
         Ok(())
     };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let make = || Files::new(lib.clone());
+    // Video pictures placed on the GPU when there is one (MOSHPIT_GPU=off: the CPU).
+    let make = || Files::new(lib.clone()).with_gpu(crate::files::shared_gpu());
     let r = timeline::parallel::render_frames_of(&tl, &comp.id, job.only_track.as_deref(), &frames, job.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink);
     if let Err(e) = r {
         drop(ex);

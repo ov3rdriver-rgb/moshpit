@@ -8,8 +8,6 @@ use engine::io::save_png;
 use media::Library;
 use modulate::Timeline;
 use serde_json::{Value, json};
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -57,7 +55,7 @@ fn still(json: &Value, file: bool, comp: usize, frame: f64, size: Option<f64>, f
     let tl = Timeline::of(&project).map_err(|e| anyhow!(e))?;
     let id = json["comps"][comp]["id"].as_str().unwrap_or_default().to_string();
     let c = tl.comp(&id).ok_or_else(|| anyhow!("no comp {id}"))?;
-    let files = Files { lib: lib.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+    let files = Files::new(lib.clone()).with_gpu(None);
     let mut notes = vec![];
     let sampler = audio::cache::sampler(lib, &tl, &mut notes);
     let mut session = Session::new(&tl, &files);

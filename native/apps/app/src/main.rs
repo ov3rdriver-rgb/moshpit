@@ -251,7 +251,7 @@ struct Native {
 impl Renderer for Native {
     fn render(&self, project: &model::Project, comp: &str, frame: f64, long_side: f64) -> Result<engine::Frame, String> {
         let tl = Timeline::of(project)?;
-        let files = Files::new(self.lib.clone());
+        let files = Files::new(self.lib.clone()).with_gpu(session::files::shared_gpu());
         let mut notes = vec![];
         // The live audio input, when one runs, reads as the track "live".
         let sampler = audio::input::with_live(audio::cache::sampler(&self.lib, &tl, &mut notes));
@@ -1351,7 +1351,7 @@ impl App {
                 Err(s) => s.map(|x| Arc::new(x) as Arc<dyn modulate::FeatureSampler + Send + Sync>),
             };
             let lib = self.lib.clone();
-            let make: MakeProvider = Arc::new(move || Box::new(Files::new(lib.clone())));
+            let make: MakeProvider = Arc::new(move || Box::new(Files::new(lib.clone()).with_gpu(session::files::shared_gpu())));
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
             // Inside the loop region from the playhead, else from its start; it loops between its ends.
             let from = if s.frame >= range.0 && s.frame < range.1 { s.frame } else { range.0 };

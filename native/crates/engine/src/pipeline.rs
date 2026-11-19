@@ -128,7 +128,11 @@ pub fn render_fitted(
         let n = sources.len() as i64;
         sources[wrap(js_round(base.num("a")) as i64, n) as usize].frame.clone()
     } else {
-        base_mix(&sources, w, h, &mut base_mix_rng(still.seed), &base, k)
+        let mut rng = base_mix_rng(still.seed);
+        match gpu.and_then(|g| g.base_mix(&sources, w, h, &mut rng, &base, k)) {
+            Some(f) => f,
+            None => base_mix(&sources, w, h, &mut rng, &base, k),
+        }
     };
     let mut notes = BTreeMap::new();
     let chain_cache = cache.map(|c| ChainCache { store: c.store, key: mix_key(c, w, h, still), temporal_sig: c.temporal_sig.clone() });

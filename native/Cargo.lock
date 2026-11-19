@@ -2772,6 +2772,7 @@ dependencies = [
  "engine",
  "filmcraft-aac",
  "filmcraft-codecs",
+ "filmcraft-color",
  "filmcraft-frame",
  "filmcraft-h264",
  "filmcraft-h264enc",
@@ -4171,6 +4172,7 @@ version = "0.0.1"
 dependencies = [
  "audio",
  "engine",
+ "gpu",
  "image",
  "media",
  "model",

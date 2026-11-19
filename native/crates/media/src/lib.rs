@@ -12,6 +12,7 @@ pub mod yuv;
 
 use engine::Frame;
 use engine::canvas::Canvas;
+pub use filmcraft_frame::{Chroma, PixelData, VideoFrame};
 use filmcraft_media::{FrameRequest, SharedSource};
 use filmcraft_time::Tick;
 use std::collections::HashMap;
@@ -30,9 +31,18 @@ pub struct Library {
     made: std::sync::Condvar,
 }
 
-type Slot = Arc<OnceLock<Result<Frame, String>>>;
-type AheadKey = (String, i64, usize, usize);
-type LaneKey = (String, usize, usize);
+/// What a reader makes: a frame scaled to a size as RGBA, or the decoded picture as it comes (YUV planes, for
+/// the GPU to convert and place).
+#[derive(Clone)]
+enum Made {
+    Rgba(Frame),
+    Raw(Arc<VideoFrame>),
+}
+
+type Slot = Arc<OnceLock<Result<Made, String>>>;
+/// (path, frame, width, height, raw): a raw lane's size is the picture's own (for the memory count).
+type AheadKey = (String, i64, usize, usize, bool);
+type LaneKey = (String, usize, usize, bool);
 
 /// Frames made ahead (oldest first, so the oldest go first) and one reader per file and size.
 #[derive(Default)]
@@ -57,17 +67,22 @@ impl Ahead {
             return s.clone();
         }
         let s: Slot = Arc::new(OnceLock::new());
-        self.bytes += key.2 * key.3 * 4;
+        self.bytes += bytes_of(&key);
         self.slots.insert(key.clone(), s.clone());
         self.order.push_back(key);
         while self.bytes > KEEP_BYTES && self.order.len() > 8 {
             if let Some(old) = self.order.pop_front() {
-                self.bytes -= old.2 * old.3 * 4;
+                self.bytes -= bytes_of(&old);
                 self.slots.remove(&old);
             }
         }
         s
     }
+}
+
+/// What a frame made ahead takes (raw pictures: 8-bit 4:2:0, about 1.5 bytes a pixel).
+fn bytes_of(k: &AheadKey) -> usize {
+    if k.4 { k.2 * k.3 * 3 / 2 } else { k.2 * k.3 * 4 }
 }
 
 /// The read-ahead's threads (a quarter of the cores, at least two).
@@ -129,12 +144,46 @@ impl Library {
     /// parallel) then don't make one decoder jump back and forth (asked out of order, it starts again from a key
     /// frame), and a clip of several videos decodes them side by side.
     pub fn video_frame_ahead(self: &Arc<Self>, path: &str, seconds: f64, w: usize, h: usize) -> Result<Frame, String> {
-        let rate = self.open(path)?.info().video.as_ref().map(|v| v.frame_rate.num as f64 / v.frame_rate.den.max(1) as f64).filter(|r| *r > 0.0).unwrap_or(25.0);
+        match self.ahead(path, seconds, Some((w, h)))? {
+            Made::Rgba(f) => Ok(f),
+            Made::Raw(_) => Err("read-ahead mixed up its frames".into()),
+        }
+    }
+
+    /// The decoded picture shown at `seconds` as it comes from the decoder (planar YUV for most video), read ahead
+    /// as `video_frame_ahead` does: for the GPU, which converts and places it in one pass.
+    pub fn video_raw_ahead(self: &Arc<Self>, path: &str, seconds: f64) -> Result<Arc<VideoFrame>, String> {
+        match self.ahead(path, seconds, None)? {
+            Made::Raw(v) => Ok(v),
+            Made::Rgba(_) => Err("read-ahead mixed up its frames".into()),
+        }
+    }
+
+    /// The decoded picture shown at `seconds`, as it comes.
+    pub fn video_raw(&self, path: &str, seconds: f64) -> Result<Arc<VideoFrame>, String> {
+        let src = self.open(path)?;
+        let rate = rate_of(&src);
+        let t = (seconds + 0.5 / rate).max(0.0);
+        src.video_frame(FrameRequest::full(Tick::from_seconds_f64(t))).map_err(|e| format!("{path}: {e}"))
+    }
+
+    fn make(&self, path: &str, n: i64, rate: f64, size: Option<(usize, usize)>) -> Result<Made, String> {
+        let s = n as f64 / rate;
+        match size {
+            Some((w, h)) => self.video_frame(path, s, w, h).map(Made::Rgba),
+            None => self.video_raw(path, s).map(Made::Raw),
+        }
+    }
+
+    fn ahead(self: &Arc<Self>, path: &str, seconds: f64, size: Option<(usize, usize)>) -> Result<Made, String> {
+        let src = self.open(path)?;
+        let rate = rate_of(&src);
         // The frame `video_frame` picks for `seconds`.
         let n = ((seconds + 0.5 / rate).max(0.0) * rate).floor() as i64;
-        let lane: LaneKey = (path.to_string(), w, h);
+        let (w, h) = size.unwrap_or_else(|| src.info().video.as_ref().map_or((1920, 1080), |v| (v.width as usize, v.height as usize)));
+        let lane: LaneKey = (path.to_string(), w, h, size.is_none());
         let mut a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
-        let slot = a.slot((path.to_string(), n, w, h));
+        let slot = a.slot((path.to_string(), n, w, h, size.is_none()));
         if let Some(v) = slot.get() {
             self.want(&mut a, &lane, n, rate);
             return v.clone();
@@ -148,7 +197,7 @@ impl Library {
             // memory. Made here instead.
             if a.lanes.get(&lane).is_none_or(|l| !l.running || l.next > n) {
                 drop(a);
-                return slot.get_or_init(|| self.video_frame(path, n as f64 / rate, w, h)).clone();
+                return slot.get_or_init(|| self.make(path, n, rate, size)).clone();
             }
             a = self.made.wait(a).unwrap_or_else(|e| e.into_inner());
         }
@@ -173,6 +222,7 @@ impl Library {
 
     /// A reader: decode frames in order until there's nothing more wanted.
     fn read(&self, lane: LaneKey, rate: f64) {
+        let size = (!lane.3).then_some((lane.1, lane.2));
         loop {
             let (i, slot) = {
                 let mut a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
@@ -184,9 +234,9 @@ impl Library {
                 }
                 let i = l.next;
                 l.next += 1;
-                (i, a.slot((lane.0.clone(), i, lane.1, lane.2)))
+                (i, a.slot((lane.0.clone(), i, lane.1, lane.2, lane.3)))
             };
-            slot.get_or_init(|| self.video_frame(&lane.0, i as f64 / rate, lane.1, lane.2));
+            slot.get_or_init(|| self.make(&lane.0, i, rate, size));
             self.made.notify_all();
         }
     }
@@ -230,6 +280,45 @@ fn open_streaming(path: &Path) -> Result<SharedSource, String> {
 /// Whether a source's picture (if it has one) decodes.
 fn decodable(src: &SharedSource) -> bool {
     !src.info().has_video() || src.video_frame(FrameRequest::full(Tick(0))).is_ok()
+}
+
+/// An 8-bit planar Y'CbCr picture's planes, with the constants FilmCraft's display conversion (`to_rgba8`) turns
+/// it into R'G'B' 0–255 with: (luma scale, luma offset, Cr→R, Cr→G, Cb→G, Cb→B).
+pub struct YuvPlanes<'a> {
+    pub y: &'a [u8],
+    pub u: &'a [u8],
+    pub v: &'a [u8],
+    pub cw: usize,
+    pub ch: usize,
+    pub coeffs: [f32; 6],
+}
+
+/// The planes of a picture that converts as plain 8-bit Y'CbCr (no alpha, BT.709 or sRGB transfer: the pictures
+/// `to_rgba8` converts directly), else None (convert it with `to_rgba8`).
+pub fn yuv_planes(f: &VideoFrame) -> Option<YuvPlanes<'_>> {
+    let PixelData::Yuv8 { planes, chroma, alpha: None } = &f.data else { return None };
+    if !matches!(f.color.transfer, filmcraft_color::Transfer::Bt709 | filmcraft_color::Transfer::Srgb) || f.par.0 != f.par.1 {
+        return None;
+    }
+    let (w, h) = (f.width as usize, f.height as usize);
+    let (sx, sy) = chroma.shifts();
+    let (cw, ch) = (w.div_ceil(1 << sx), h.div_ceil(1 << sy));
+    if planes[0].len() < w * h || planes[1].len() < cw * ch || planes[2].len() < cw * ch {
+        return None;
+    }
+    let (kr, kb) = f.color.matrix.kr_kb();
+    let kg = 1.0 - kr - kb;
+    let (ys, yo, cs) = match f.color.range {
+        filmcraft_color::Range::Limited => (255.0 / 219.0, 16.0, 255.0 / 224.0),
+        filmcraft_color::Range::Full => (1.0, 0.0, 1.0),
+    };
+    let (crr, cbb) = (2.0 * (1.0 - kr) * cs, 2.0 * (1.0 - kb) * cs);
+    Some(YuvPlanes { y: &planes[0], u: &planes[1], v: &planes[2], cw, ch, coeffs: [ys, yo, crr, crr * kr / kg, cbb * kb / kg, cbb] })
+}
+
+/// A source's picture rate (25 when it doesn't say).
+fn rate_of(src: &SharedSource) -> f64 {
+    src.info().video.as_ref().map(|v| v.frame_rate.num as f64 / v.frame_rate.den.max(1) as f64).filter(|r| *r > 0.0).unwrap_or(25.0)
 }
 
 /// The ffmpeg fallback: an ffmpeg the user has, never bundled.

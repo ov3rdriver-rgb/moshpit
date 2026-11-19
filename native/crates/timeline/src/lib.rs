@@ -40,6 +40,17 @@ pub trait Provider {
     fn image(&self, m: &Media) -> Option<Frame>;
     /// Frame `index` of a video, counted at `fps` (the comp's rate) from the start of the file, scaled to `w`×`h`.
     fn video(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize) -> Option<Frame>;
+    /// The same video frame already placed in a `w`×`h` frame by a clip's Fit (`fit`: the resolved base mix), when
+    /// the host can do that faster than scaling it to cover the frame and fitting it after (on the GPU). None: the
+    /// timeline scales and fits it itself.
+    fn video_fitted(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize, fit: &Params) -> Option<Frame> {
+        let _ = (m, index, fps, w, h, fit);
+        None
+    }
+    /// A GPU the host renders with (a session not given one by `with_gpu` uses this).
+    fn gpu(&self) -> Option<&dyn Gpu> {
+        None
+    }
 }
 
 // ---------- the stage cache ----------
@@ -229,13 +240,15 @@ enum Fetched {
     /// The source is gone: skip it.
     Gone,
     Got(Frame, Option<String>),
+    /// Already placed by the clip's Fit (`Provider::video_fitted`).
+    Fitted(Frame, Option<String>),
     /// Only the key was asked for.
     Key(Option<String>),
 }
 
 impl<'a> Session<'a> {
     pub fn new(tl: &'a Timeline, provider: &'a dyn Provider) -> Session<'a> {
-        Session { tl, provider, sampler: None, gpu: None, cache: None, only_track: None, images: RefCell::new(HashMap::new()), fits: RefCell::new(HashMap::new()) }
+        Session { tl, provider, sampler: None, gpu: provider.gpu(), cache: None, only_track: None, images: RefCell::new(HashMap::new()), fits: RefCell::new(HashMap::new()) }
     }
     /// Keep a stage cache of up to `max_bytes` across renders (frames played in order continue from it).
     pub fn with_cache(mut self, max_bytes: usize) -> Self {
@@ -401,7 +414,7 @@ impl<'s, 'a> Render<'s, 'a> {
 
     /// A source's raw frame at comp frame `f` (clip-local `local`), with a stage-cache key when it has one.
     #[allow(clippy::too_many_arguments)]
-    fn fetch_source(&self, s: &NodeSource, c: &Comp, local: f64, f: f64, below: Option<&Frame>, time: Option<&ClipTime>, pixels: bool) -> Fetched {
+    fn fetch_source(&self, s: &NodeSource, c: &Comp, local: f64, f: f64, below: Option<&Frame>, time: Option<&ClipTime>, pixels: bool, fit: Option<&Params>) -> Fetched {
         let (w, h) = (self.w, self.h);
         if s.is_composite() {
             return Fetched::Gone;
@@ -428,6 +441,11 @@ impl<'s, 'a> Render<'s, 'a> {
             let key = (m.origin != "live").then(|| format!("{}:{}@{}@{vw}x{vh}", m.hash, m.id, to_js_string(index)));
             if !pixels {
                 return Fetched::Key(key);
+            }
+            if let Some(fp) = fit {
+                if let Some(v) = self.s.provider.video_fitted(&m, index as i64, c.fps, w, h, fp) {
+                    return Fetched::Fitted(v, key);
+                }
             }
             return match self.s.provider.video(&m, index as i64, c.fps, vw, vh) {
                 Some(v) => Fetched::Got(v, key),
@@ -471,10 +489,23 @@ impl<'s, 'a> Render<'s, 'a> {
         let mut fkeys: Vec<Option<String>> = Vec::new();
         let mut ids: Vec<Value> = vec![json!(""), json!(clip.kind), json!(w), json!(h)];
         let mut cacheable = self.cache().is_some();
+        // Sources the provider placed by the clip's Fit already (videos, on the GPU).
+        let mut prefit: Vec<bool> = Vec::new();
+        let fit = Params(resolve(base_params(), &base_of(clip)));
         for s in &clip.sources {
-            match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only) {
+            match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only, Some(&fit)) {
                 Fetched::Gone => continue,
+                Fetched::Fitted(img, key) => {
+                    frames.push(img);
+                    prefit.push(true);
+                    fkeys.push(None);
+                    match key {
+                        Some(k) => ids.push(json!(k)),
+                        None => cacheable = false,
+                    }
+                }
                 Fetched::Got(img, key) => {
+                    prefit.push(false);
                     frames.push(img);
                     fkeys.push(key.clone().filter(|k| k.starts_with(':')));
                     match key {
@@ -495,6 +526,7 @@ impl<'s, 'a> Render<'s, 'a> {
                 if let Some(r) = self.memo(key, || self.clip_image(clip_id, from, None, below, rdepth + 1, false, false)) {
                     frames.push(r);
                     fkeys.push(None);
+                    prefit.push(false);
                 }
             }
             ids.extend([json!("resample"), json!(from), json!(self.sig)]);
@@ -518,6 +550,7 @@ impl<'s, 'a> Render<'s, 'a> {
         let take = if clip.kind == "media" { 1 } else { frames.len() };
         let source_frames: Vec<Frame> = frames.into_iter().take(take).collect();
         fkeys.truncate(take);
+        prefit.truncate(take);
         let long = w.max(h) as f64;
         if cached_only {
             let cache = cache?;
@@ -539,7 +572,16 @@ impl<'s, 'a> Render<'s, 'a> {
             let g = f - n as f64;
             self.memo(format!("{}:{clip_id}:{}:prev:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i + 1), below, 0, true, false))
         };
-        let sources = self.s.fitted(&source_frames, &fkeys, w, h, &still.clip.base);
+        let sources = if prefit.contains(&true) {
+            source_frames
+                .iter()
+                .zip(&fkeys)
+                .zip(&prefit)
+                .map(|((fr, k), done)| if *done { Source::new(fr.clone()) } else { self.s.fitted(std::slice::from_ref(fr), std::slice::from_ref(k), w, h, &still.clip.base).remove(0) })
+                .collect()
+        } else {
+            self.s.fitted(&source_frames, &fkeys, w, h, &still.clip.base)
+        };
         Some(render_fitted(&still, sources, w, h, local, Some(&history), Some(&previous), cache.as_ref(), self.s.gpu).frame)
     }
 
@@ -554,7 +596,7 @@ impl<'s, 'a> Render<'s, 'a> {
                 return None;
             }
             let src = NodeSource { media: Some(fr.media.clone()), ..Default::default() };
-            let Fetched::Got(img, _) = self.fetch_source(&src, &c, f - fr.from, f, None, None, true) else { return None };
+            let Fetched::Got(img, _) = self.fetch_source(&src, &c, f - fr.from, f, None, None, true, None) else { return None };
             if img.width == w && img.height == h {
                 return Some(img);
             }
@@ -714,7 +756,7 @@ impl GraphEnv for ClipGraph<'_, '_, '_> {
             return None;
         }
         let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
-        match self.r.fetch_source(s, &c, g - self.start, g, self.below, Some(&self.time), true) {
+        match self.r.fetch_source(s, &c, g - self.start, g, self.below, Some(&self.time), true, None) {
             Fetched::Got(f, _) => Some(f),
             _ => None,
         }
@@ -729,9 +771,9 @@ impl GraphEnv for ClipGraph<'_, '_, '_> {
         let list: Vec<_> = if k.kind == "media" { k.sources.iter().take(1).collect() } else { k.sources.iter().collect() };
         let mut sources = Vec::new();
         for s in list {
-            match self.r.fetch_source(&NodeSource::of(s), &c, g - k.start, g, self.below, Some(&time), true) {
+            match self.r.fetch_source(&NodeSource::of(s), &c, g - k.start, g, self.below, Some(&time), true, None) {
                 Fetched::Got(f, _) => sources.push(f),
-                Fetched::Gone => {}
+                Fetched::Gone | Fetched::Fitted(..) => {}
                 Fetched::Key(_) => return None,
             }
         }

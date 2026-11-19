@@ -5,7 +5,9 @@
 
 use crate::effect::Ctx;
 use crate::frame::Frame;
+use crate::effect::Source;
 use crate::params::Params;
+use crate::rng::Rng;
 
 /// A picture held on the GPU.
 #[derive(Debug)]
@@ -31,6 +33,13 @@ pub trait Gpu {
     /// `layer` over `acc` with a track blend and opacity.
     fn composite(&self, acc: &Frame, layer: &Frame, blend: &str, opacity: f64) -> Option<Frame> {
         let _ = (acc, layer, blend, opacity);
+        None
+    }
+    /// A clip's base mix (its fitted sources combined, `basemix::base_mix`), when the GPU draws that mode. It
+    /// must leave `rng` where the CPU would (draw from `basemix::collage_pieces`). None: the CPU draws it, and
+    /// `rng` must not have been touched.
+    fn base_mix(&self, srcs: &[Source], w: usize, h: usize, rng: &mut Rng, b: &Params, k: f64) -> Option<Frame> {
+        let _ = (srcs, w, h, rng, b, k);
         None
     }
     /// A dissolve (`wipe` false) or wipe frame mixing `a` (outgoing) into `b` (incoming) at `t`.

@@ -28,16 +28,32 @@ pub fn load_image(path: &str) -> Result<Frame, String> {
     Ok(Frame::from_data(img.width() as usize, img.height() as usize, img.into_raw()))
 }
 
+/// The GPU video pictures are placed on, made once (None without an adapter, or with `MOSHPIT_GPU=off`).
+pub fn shared_gpu() -> Option<Arc<gpu::video::VideoGpu>> {
+    static G: std::sync::OnceLock<Option<Arc<gpu::video::VideoGpu>>> = std::sync::OnceLock::new();
+    G.get_or_init(gpu::video::VideoGpu::new).clone()
+}
+
 /// Pixels for the timeline.
 pub struct Files {
     pub lib: Arc<Library>,
     pub images: RefCell<HashMap<String, Option<Frame>>>,
     pub errors: RefCell<Vec<String>>,
+    /// Converts, scales and places video pictures (`Provider::video_fitted`); None: the CPU does.
+    pub gpu: Option<Arc<gpu::video::VideoGpu>>,
+    /// The same GPU as the engine's (the collage base mix), for renders through this provider.
+    pub mixer: Option<gpu::video::Mixer>,
 }
 
 impl Files {
     pub fn new(lib: Arc<Library>) -> Files {
-        Files { lib, images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) }
+        Files { lib, images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]), gpu: None, mixer: None }
+    }
+    /// Video pictures placed on this GPU.
+    pub fn with_gpu(mut self, gpu: Option<Arc<gpu::video::VideoGpu>>) -> Files {
+        self.mixer = gpu.clone().map(gpu::video::Mixer);
+        self.gpu = gpu;
+        self
     }
     /// Keep a problem to report (once).
     pub fn note(&self, e: String) {
@@ -89,6 +105,37 @@ impl Provider for Files {
             };
         }
         self.lib.video_frame_ahead(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
+    }
+    fn gpu(&self) -> Option<&dyn engine::gpu::Gpu> {
+        self.mixer.as_ref().map(|m| m as &dyn engine::gpu::Gpu)
+    }
+    fn video_fitted(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize, fit: &engine::params::Params) -> Option<Frame> {
+        let g = self.gpu.as_ref()?;
+        let path = m.path.as_deref().filter(|_| m.origin != "live")?;
+        #[cfg(feature = "motion")]
+        if motion::is_motion(path) {
+            return None;
+        }
+        let raw = self.lib.video_raw_ahead(path, index as f64 / fps).map_err(|e| self.note(e)).ok()?;
+        let (sw, sh) = (raw.width as usize, raw.height as usize);
+        let (fw, fh, wf, hf) = (sw as f64, sh as f64, w as f64, h as f64);
+        // Where the picture goes: centred and covering the frame by default, else placed by the clip's Fit.
+        let at = if engine::basemix::fit_is_cover(fit) {
+            let sc = (wf / fw).max(hf / fh);
+            gpu::video::Place { cx: wf / 2.0, cy: hf / 2.0, rw: fw * sc, rh: fh * sc, rot: 0.0 }
+        } else {
+            let (cx, cy, rw, rh, rot) = engine::pipeline::fit_rect(fw, fh, wf, hf, fit);
+            gpu::video::Place { cx, cy, rw, rh, rot }
+        };
+        let rgba;
+        let pic = match media::yuv_planes(&raw) {
+            Some(p) => gpu::video::Picture::Yuv { width: sw, height: sh, y: p.y, u: p.u, v: p.v, cw: p.cw, ch: p.ch, coeffs: p.coeffs },
+            None => {
+                rgba = raw.to_rgba8();
+                gpu::video::Picture::Rgba { width: sw, height: sh, data: &rgba }
+            }
+        };
+        Some(g.place(&pic, w, h, &at))
     }
 }
 

@@ -18,8 +18,6 @@ use engine::{Frame, apply_recipe, flatten, import_preset_v1, render_still};
 use media::Library;
 use media::export::{Exporter, Format};
 use modulate::Timeline;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use timeline::Session;
 
@@ -173,7 +171,9 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         None => tl.comp(&project.main().id).unwrap(),
     };
     let lib = std::sync::Arc::new(Library::new());
-    let files = Files { lib: lib.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+    // --gpu also converts and places video pictures on the GPU.
+    let vgpu = if a.gpu { session::files::shared_gpu() } else { None };
+    let files = Files::new(lib.clone()).with_gpu(vgpu.clone());
     // Audio-driven automation, onset seeds and onset triggers read the comp's songs, analysed once and kept.
     let mut analysis_notes = vec![];
     let sampler = audio::cache::sampler(&lib, &tl, &mut analysis_notes);
@@ -246,7 +246,7 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         }
     } else {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let make = || Files { lib: lib.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+        let make = || Files::new(lib.clone()).with_gpu(vgpu.clone());
         timeline::parallel::render_frames(&tl, &comp.id, &frames, a.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink).map_err(|e| anyhow!(e))?;
     }    eprintln!();
     ex.finish().map_err(|e| anyhow!(e))?;

@@ -44,6 +44,68 @@ pub fn fit_is_cover(b: &Params) -> bool {
     b.is("fit", "cover") && b.num("px") == 0.0 && b.num("py") == 0.0 && b.num("scale") == 1.0 && b.num("turn") == 0.0
 }
 
+/// One collage piece: a rectangle of source `src` (`sx`, `sy`, `sw`, `sh`) drawn into an `ow`×`oh` box centred
+/// on (`tx`, `ty`), turned by `rot` (0 or a quarter turn).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    pub src: usize,
+    pub tx: f64,
+    pub ty: f64,
+    pub rot: f64,
+    pub sx: f64,
+    pub sy: f64,
+    pub sw: f64,
+    pub sh: f64,
+    pub ow: f64,
+    pub oh: f64,
+}
+
+/// The collage's pieces, in drawing order, from `rng` exactly as the collage draws them (so a GPU drawing them
+/// matches the CPU, and leaves `rng` where the CPU would).
+pub fn collage_pieces(n: usize, w: usize, h: usize, rng: &mut Rng, b: &Params, k: f64) -> Vec<Piece> {
+    let (wf, hf) = (w as f64, h as f64);
+    let sn = js_round(b.num("snap") * k).max(2.0);
+    let snap = |v: f64| sn.max(js_round(v / sn) * sn);
+    let mut out = vec![];
+    let mut i = 0.0;
+    while i < b.num("count") {
+        let tw = snap((0.08 + rng.next() * 0.38) * wf);
+        let th = snap((0.08 + rng.next() * 0.38) * hf);
+        let dx = (rng.next() * ((wf - tw) / sn + 1.0).max(1.0)).floor() * sn;
+        let dy = (rng.next() * ((hf - th) / sn + 1.0).max(1.0)).floor() * sn;
+        let si = (rng.next() * n as f64).floor() as i64;
+        let z = 1.0 + rng.next() * b.num("zoom");
+        let turn = rng.next() < b.num("rot");
+        let cw = (if turn { th } else { tw }) / z;
+        let ch = (if turn { tw } else { th }) / z;
+        let cx = rng.next() * (wf - cw).max(0.0);
+        let cy = rng.next() * (hf - ch).max(0.0);
+        let rot = if turn { if rng.next() < 0.5 { PI / 2.0 } else { -PI / 2.0 } } else { 0.0 };
+        let (ow, oh) = if turn { (th, tw) } else { (tw, th) };
+        out.push(Piece { src: wrap(si, n as i64) as usize, tx: dx + tw / 2.0, ty: dy + th / 2.0, rot, sx: cx, sy: cy, sw: cw.min(wf), sh: ch.min(hf), ow, oh });
+        i += 1.0;
+    }
+    out
+}
+
+/// The collage drawn from its pieces (`collage_pieces`), on the CPU.
+pub fn draw_collage(srcs: &[Source], w: usize, h: usize, pieces: &[Piece]) -> Frame {
+    let mut c = Canvas::new(w, h);
+    {
+        let mut x = c.ctx();
+        for p in pieces {
+            x.save();
+            x.translate(p.tx, p.ty);
+            if p.rot != 0.0 {
+                x.rotate(p.rot);
+            }
+            x.draw_image_sub(&srcs[p.src].canvas.pix, p.sx, p.sy, p.sw, p.sh, -p.ow / 2.0, -p.oh / 2.0, p.ow, p.oh);
+            x.restore();
+        }
+    }
+    c.to_frame()
+}
+
 /// Combine a clip's sources (fitted to W×H) into one frame. Collage gaps stay transparent.
 pub fn base_mix(srcs: &[Source], w: usize, h: usize, rng: &mut Rng, b: &Params, k: f64) -> Frame {
     let mut c = Canvas::new(w, h);
@@ -107,31 +169,8 @@ pub fn base_mix(srcs: &[Source], w: usize, h: usize, rng: &mut Rng, b: &Params, 
                 }
             }
             "collage" => {
-                let sn = js_round(b.num("snap") * k).max(2.0);
-                let snap = |v: f64| sn.max(js_round(v / sn) * sn);
-                let mut i = 0.0;
-                while i < b.num("count") {
-                    let tw = snap((0.08 + rng.next() * 0.38) * wf);
-                    let th = snap((0.08 + rng.next() * 0.38) * hf);
-                    let dx = (rng.next() * ((wf - tw) / sn + 1.0).max(1.0)).floor() * sn;
-                    let dy = (rng.next() * ((hf - th) / sn + 1.0).max(1.0)).floor() * sn;
-                    let si = (rng.next() * n as f64).floor() as i64;
-                    let z = 1.0 + rng.next() * b.num("zoom");
-                    let turn = rng.next() < b.num("rot");
-                    let cw = (if turn { th } else { tw }) / z;
-                    let ch = (if turn { tw } else { th }) / z;
-                    let cx = rng.next() * (wf - cw).max(0.0);
-                    let cy = rng.next() * (hf - ch).max(0.0);
-                    x.save();
-                    x.translate(dx + tw / 2.0, dy + th / 2.0);
-                    if turn {
-                        x.rotate(if rng.next() < 0.5 { PI / 2.0 } else { -PI / 2.0 });
-                    }
-                    let (ow, oh) = if turn { (th, tw) } else { (tw, th) };
-                    x.draw_image_sub(s(si), cx, cy, cw.min(wf), ch.min(hf), -ow / 2.0, -oh / 2.0, ow, oh);
-                    x.restore();
-                    i += 1.0;
-                }
+                drop(x);
+                return draw_collage(srcs, w, h, &collage_pieces(n, w, h, rng, b, k));
             }
             "layer" => {
                 x.draw_image(s(0), 0.0, 0.0);

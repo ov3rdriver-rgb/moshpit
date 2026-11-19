@@ -3,6 +3,8 @@
 //! `engine::gpu::Gpu`, so the chain runner keeps runs of these effects on the card. Each effect's random numbers
 //! are drawn on the CPU from its own RNG in the CPU effect's order, so seeds behave the same.
 
+pub mod video;
+
 use engine::effect::Ctx;
 use engine::effects::pixel::mosh_field;
 use engine::gpu::{Gpu, GpuImage};

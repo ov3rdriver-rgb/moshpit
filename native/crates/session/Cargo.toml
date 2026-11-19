@@ -19,6 +19,7 @@ timeline.workspace = true
 audio.workspace = true
 rayon.workspace = true
 media.workspace = true
+gpu.workspace = true
 model.workspace = true
 serde_json.workspace = true
 # WebP, BMP, TIFF and GIF stills and progressive JPEGs (MIT OR Apache-2.0; already built for EffectCraft).

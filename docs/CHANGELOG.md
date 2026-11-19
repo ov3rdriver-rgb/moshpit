@@ -739,3 +739,24 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 ## Native: video read-ahead (2026-11-19)
 
 - Video frames now come through one reader per file and size (`media::Library::video_frame_ahead`). Each reader decodes its file's frames in order, a few ahead of the latest requested, on its own small thread pool. Playback and export render up to 12 frames at once, which used to make one decoder jump back and forth to key frames. About 10% faster on a clip collaging four 1080×1920 videos (9.1 to 10.2 fps at 960 px). Rendering is still all on the CPU, and the full-size YUV-to-RGBA conversion, resize and fit of each video is most of that clip's cost. `cargo run --release -p media --example sourcecost -- <files>` times those steps.
+
+## Native: video and the collage on the GPU (2026-11-19)
+
+- Video pictures are converted, scaled and placed on the GPU (`gpu::video::VideoGpu`), one compute pass per picture:
+  - The decoder's YUV planes go to the GPU as they are, with the same BT.601/709/2020 and range constants as FilmCraft's own RGBA conversion. Other formats are converted on the CPU first.
+  - The clip's Fit (cover, contain, scale, turn, offset) is applied in the same pass. This replaces the full-size RGBA conversion, the cover resize and the canvas fit.
+  - Readers keep decoded pictures raw (`media::Library::video_raw_ahead`).
+- The collage base mix is drawn on the GPU (`gpu::video::Mixer`, the engine's new `Gpu::base_mix` hook). The pieces come from `basemix::collage_pieces`, the same random numbers in the same order, and the CPU now draws from that list too.
+- The app's monitor, playback and exports, `cli play`, and `cli render --gpu` use the GPU. `MOSHPIT_GPU=off` keeps the CPU, and so does a machine without a GPU adapter. A render picks up its media provider's GPU (`Provider::gpu`) when it isn't given one.
+- A clip collaging four 1080×1920 videos, measured with `cli play --headless` on an RTX 3060 laptop:
+
+  | Size | Before (CPU) | Now (GPU) |
+  |---|---|---|
+  | 960 px | 9.7 fps | 24 fps |
+  | 1280 px | about 13 fps | 24 fps |
+  | 1920 px | 2.3 fps | 23.8 fps |
+
+- Tests:
+  - `crates/session/tests/gpu_video.rs`: GPU placement against the CPU's cover / fit, delta ≤ 0.8 and SSIM ≥ 0.997.
+  - `crates/gpu/tests/video.rs`: the GPU collage against the CPU's, delta ≤ 0.06, with the generator left in the same state.
+  - Both are skipped without an adapter.

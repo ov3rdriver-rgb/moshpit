@@ -5,8 +5,6 @@ use anyhow::{Result, anyhow, bail};
 use eframe::egui;
 use modulate::Timeline;
 use session::player::{MakeProvider, Options, Player};
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -46,7 +44,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let sampler = audio::cache::sampler(&lib, &tl, &mut notes).map(|s| Arc::new(s) as Arc<dyn modulate::FeatureSampler + Send + Sync>);
     let sound = c.audio.iter().any(|t| !t.clips.is_empty()).then(|| Arc::new(media::mix::mixdown(&lib, &tl, c, 0.0, c.frames)));
     let l2 = lib.clone();
-    let make: MakeProvider = Arc::new(move || Box::new(Files { lib: l2.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) }));
+    // Video pictures are converted and placed on the GPU when there is one (MOSHPIT_GPU=off: the CPU).
+    let vgpu = session::files::shared_gpu();
+    let video_on = vgpu.as_ref().map_or("video on the CPU".to_string(), |g| format!("video on {}", g.adapter));
+    let make: MakeProvider = Arc::new(move || Box::new(Files::new(l2.clone()).with_gpu(vgpu.clone())));
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
     let opts = Options { comp: c.id.clone(), from, long_side: size, threads, looping: !headless, muted, to: None, loop_from: None, cache_bytes: 2 << 30 };
     let player = Player::start(tl.clone(), opts, make, sampler, sound).map_err(|e| anyhow!(e))?;
@@ -73,7 +74,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         player.stop();
         let mean_late = if lat.is_empty() { 0.0 } else { lat.iter().sum::<f64>() / lat.len() as f64 / c.fps * 1000.0 };
         println!(
-            "{}: {:.1} s at {} px on {threads} threads, {clock}{}: shown {} ({:.1} fps of {}), dropped {}, rendered {}, shown {:.0} ms after their time on average",
+            "{}: {:.1} s at {} px on {threads} threads, {video_on}, {clock}{}: shown {} ({:.1} fps of {}), dropped {}, rendered {}, shown {:.0} ms after their time on average",
             c.name,
             el,
             size.map_or("full".into(), |s| format!("{s}")),

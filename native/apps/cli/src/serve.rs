@@ -8,8 +8,6 @@ use control::{Control, Doc, Renderer, Server};
 use media::Library;
 use modulate::Timeline;
 use serde_json::json;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use timeline::Session;
@@ -21,7 +19,7 @@ struct Native {
 impl Renderer for Native {
     fn render(&self, project: &model::Project, comp: &str, frame: f64, long_side: f64) -> Result<engine::Frame, String> {
         let tl = Timeline::of(project)?;
-        let files = Files { lib: self.lib.clone(), images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]) };
+        let files = Files::new(self.lib.clone()).with_gpu(None);
         let mut notes = vec![];
         let sampler = audio::cache::sampler(&self.lib, &tl, &mut notes);
         let mut session = Session::new(&tl, &files);

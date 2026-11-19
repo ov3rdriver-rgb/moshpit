@@ -99,8 +99,20 @@ fn face_data(id: fontdb::ID) -> Option<Arc<(Vec<u8>, u32)>> {
     Some(d)
 }
 
-/// The face for a spec, then fallbacks for missing glyphs.
+/// The face for a spec, then fallbacks for missing glyphs (looked up once per families and weight).
 fn faces(spec: &FontSpec) -> Vec<fontdb::ID> {
+    static SEEN: OnceLock<Mutex<HashMap<(Vec<String>, u16), Vec<fontdb::ID>>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (spec.families.clone(), spec.weight);
+    if let Some(v) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return v.clone();
+    }
+    let v = find_faces(spec);
+    seen.lock().unwrap_or_else(|e| e.into_inner()).insert(key, v.clone());
+    v
+}
+
+fn find_faces(spec: &FontSpec) -> Vec<fontdb::ID> {
     let fams: Vec<&str> = spec.families.iter().map(String::as_str).collect();
     let mut out = Vec::new();
     if let Some(id) = query(&fams, spec.weight).or_else(|| query(&["sans-serif"], spec.weight)) {

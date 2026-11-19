@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use timeline::Session;
 
 const USAGE: &str = "usage:
-  cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten]
+  cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten] [--times]
   cli render <project.mosh> -o <out.mp4 | out.mov | out.webm | out.gif | out_%05d.png> [--format h264|prores4444|vp9|gif|png-seq]
              [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|video|none] [--encoder auto|hardware|software]
              [--effort fast|balanced|best] [--gpu] [--range <in>-<out>] [--watch]
@@ -72,6 +72,7 @@ struct Args {
     effort: media::export::Effort,
     encoder: media::export::Encoder,
     watch: bool,
+    times: bool,
 }
 
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
@@ -107,6 +108,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--seed" => a.seed = Some(val("--seed")?.parse().context("--seed")?),
             "--no-flatten" => a.flatten = false,
             "--gpu" => a.gpu = true,
+            "--times" => a.times = true,
             "--encoder" => {
                 let v = val("--encoder")?;
                 a.encoder = media::export::Encoder::parse(&v).ok_or_else(|| anyhow!("--encoder is auto, hardware or software, not {v}"))?;
@@ -195,7 +197,25 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
         if let Some(s) = &sampler {
             session = session.with_sampler(s);
         }
+        engine::timing::enable(a.times);
+        let t0 = std::time::Instant::now();
         let mut out = session.render(&comp.id, f, a.size).map_err(|e| anyhow!(e))?;
+        if a.times {
+            // Each effect's time, as the rack shows it, and the whole frame (decoding included).
+            eprintln!("frame {f}: {:.1} ms in all", t0.elapsed().as_secs_f64() * 1000.0);
+            for t in &comp.tracks {
+                for k in &t.clips {
+                    if f < k.start || f >= k.start + k.length {
+                        continue;
+                    }
+                    for fx in &k.chain {
+                        if let Some(ms) = engine::timing::ms(&fx.id) {
+                            eprintln!("  {:<12} {:<12} {:>8.1} ms", t.name, fx.kind, ms);
+                        }
+                    }
+                }
+            }
+        }
         if a.flatten {
             out = flatten(&out, &comp.background);
         }

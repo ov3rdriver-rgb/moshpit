@@ -760,3 +760,13 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - `crates/session/tests/gpu_video.rs`: GPU placement against the CPU's cover / fit, delta ≤ 0.8 and SSIM ≥ 0.997.
   - `crates/gpu/tests/video.rs`: the GPU collage against the CPU's, delta ≤ 0.06, with the generator left in the same state.
   - Both are skipped without an adapter.
+
+## Native: text drawn at its own size (2026-11-19)
+
+- `fill_text` drew every string through a mask the size of the whole canvas: it allocated it, ran the text gamma over all of it, and blended a full-canvas rectangle. Now:
+  - only the text's box (plus 2 px) is gamma-corrected and blended;
+  - the mask is a blank kept per thread and cleared after use;
+  - font lookups are cached per family list and weight.
+- Same pixels: parity, probes and the timeline oracle pass unchanged.
+- 90 labels on a 1280×720 canvas take 2.7 ms, down from about 200 (`cargo run --release -p engine --example textcost`). Tracker with point labels drops from 226 to about 12 ms a frame. A project with Tracker labels over four collaged 1080×1920 videos now plays at 24 fps at 1280 px throughout; it was 12 fps.
+- `cli render … --frame <n> --times` prints each effect's milliseconds for that frame, as the rack shows them. The first render in a process includes loading the system fonts.

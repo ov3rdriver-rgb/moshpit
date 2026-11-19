@@ -752,24 +752,54 @@ impl<'a> Ctx<'a> {
         // Glyph coverage boosted (coverage^(1/1.6)), approximating the weight of Chrome's Windows text: plain
         // area coverage reads lighter. Tuned on the parity tests; hinting is not reproduced.
         let (w, h) = (self.c.pix.width(), self.c.pix.height());
-        let mut m = Mask::new(w, h).unwrap();
-        m.fill_path(&path, FillRule::Winding, true, self.st.t);
-        let lut: Vec<u8> = (0..256).map(|v| ((v as f32 / 255.0).powf(1.0 / TEXT_GAMMA) * 255.0 + 0.5) as u8).collect();
-        for v in m.data_mut() {
-            *v = lut[*v as usize];
+        // Only the text's box (with a pixel of anti-aliasing round it) is touched: outside it the coverage is 0,
+        // so the gamma, the clip and the fill change nothing there, and a label costs its own size, not the frame's.
+        let Some(b) = path.clone().transform(self.st.t).map(|p| p.bounds()) else { return };
+        let (x0, y0) = ((b.left().floor() as i64 - 2).max(0) as u32, (b.top().floor() as i64 - 2).max(0) as u32);
+        let (x1, y1) = ((b.right().ceil() as i64 + 2).min(w as i64).max(0) as u32, (b.bottom().ceil() as i64 + 2).min(h as i64).max(0) as u32);
+        if x1 <= x0 || y1 <= y0 {
+            return;
         }
-        if let Some(c) = &self.st.clip {
-            for (v, cv) in m.data_mut().iter_mut().zip(c.data()) {
-                *v = ((*v as u32 * *cv as u32 + 127) / 255) as u8;
+        // A blank mask the canvas' size, kept per thread: only the box is drawn in, and it is blanked again after.
+        let mut m = TEXT_MASK.with(|s| s.borrow_mut().take()).filter(|m| m.width() == w && m.height() == h).unwrap_or_else(|| Mask::new(w, h).unwrap());
+        m.fill_path(&path, FillRule::Winding, true, self.st.t);
+        let lut = text_lut();
+        let clip = self.st.clip.as_ref().map(|c| c.data());
+        let data = m.data_mut();
+        for y in y0..y1 {
+            let row = (y * w) as usize;
+            for i in row + x0 as usize..row + x1 as usize {
+                let mut v = lut[data[i] as usize];
+                if let Some(c) = clip {
+                    v = ((v as u32 * c[i] as u32 + 127) / 255) as u8;
+                }
+                data[i] = v;
             }
         }
         let mut paint = self.fill_paint();
         paint.anti_alias = false;
-        self.c.pix.fill_rect(Rect::from_xywh(0.0, 0.0, w as f32, h as f32).unwrap(), &paint, Transform::identity(), Some(&m));
+        self.c.pix.fill_rect(Rect::from_xywh(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32).unwrap(), &paint, Transform::identity(), Some(&m));
+        let data = m.data_mut();
+        for y in y0..y1 {
+            let row = (y * w) as usize;
+            data[row + x0 as usize..row + x1 as usize].fill(0);
+        }
+        TEXT_MASK.with(|s| *s.borrow_mut() = Some(m));
     }
 }
 
 const TEXT_GAMMA: f32 = 1.6;
+
+thread_local! {
+    /// fill_text's scratch mask (all zero between uses).
+    static TEXT_MASK: std::cell::RefCell<Option<Mask>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Coverage to drawn alpha for text (`TEXT_GAMMA`), made once.
+fn text_lut() -> &'static [u8; 256] {
+    static L: std::sync::OnceLock<[u8; 256]> = std::sync::OnceLock::new();
+    L.get_or_init(|| std::array::from_fn(|v| ((v as f32 / 255.0).powf(1.0 / TEXT_GAMMA) * 255.0 + 0.5) as u8))
+}
 
 fn norm_rect(x: f64, y: f64, w: f64, h: f64) -> Option<Rect> {
     let (x, w) = if w < 0.0 { (x + w, -w) } else { (x, w) };

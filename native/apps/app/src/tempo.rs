@@ -102,6 +102,12 @@ pub fn controls(ui: &mut egui::Ui, s: &Snap, taps: &mut Vec<f64>, detecting: boo
     if r.drag_stopped() || r.lost_focus() {
         actions.push(Action::EndMerge);
     }
+    // Half or double time, as DJ apps have (a detected tempo can be either reading of the same song).
+    for (label, k, tip) in [("÷2", 0.5, "Half the tempo (half time)"), ("×2", 2.0, "Double the tempo (double time)")] {
+        if ui.small_button(label).on_hover_text(tip).clicked() {
+            actions.push(Action::Run("tempo.set".into(), json!({ "bpm": (bpm * k).clamp(20.0, 400.0) })));
+        }
+    }
     if ui.button("Tap").on_hover_text("Tap the beat (three taps or more)").clicked() {
         let now = ui.input(|i| i.time);
         taps.retain(|x| now - x < 3.0);

@@ -37,8 +37,9 @@ pub struct Transient {
     pub band: String,
 }
 
-/// What the analysis holds: version 2 added the beat grid, downbeats and transients.
-pub const VERSION: u32 = 2;
+/// What the analysis holds: version 2 added the beat grid, downbeats and transients; version 3 picks the tempo from
+/// the strongest periodicity's family and fits it through the beats (fast songs no longer read as 2/3).
+pub const VERSION: u32 = 3;
 
 /// The media package's AudioAnalysis (and modulate's FeatureData reads the same JSON).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -219,8 +220,13 @@ pub fn analyze(pcm: &[f32], rate: f64) -> Analysis {
         }
     }
     let bytes = |a: &[f32]| norm(a).iter().map(|v| q(*v as f64)).collect::<Vec<u8>>();
-    let tempo = estimate_tempo(&nflux, hz);
+    let mut tempo = estimate_tempo(&nflux, hz);
     let beats = track_beats(&nflux, hz, tempo.bpm);
+    // The tempo the tracked beats keep on average (a line fitted through them, as a DJ app fits its grid): finer
+    // than the autocorrelation at fast tempos (a 174 BPM track read 175 from it).
+    if let Some(fit) = fitted_bpm(&beats).filter(|f| (f / tempo.bpm - 1.0).abs() < 0.03) {
+        tempo.bpm = js_round(fit * 10.0) / 10.0;
+    }
     let downbeats = find_downbeats(&beats, &rise[0], &hop_chroma, hz);
     let transients = classify(&onsets, &nflux, &rise, &centroid, hz);
     Analysis {
@@ -291,6 +297,22 @@ pub fn track_beats(env: &[f32], hz: f64, bpm: f64) -> Vec<f64> {
         out.insert(0, t.max(0.0));
     }
     out
+}
+
+/// The tempo of a beat grid: 60 over the slope of a line fitted through the beat times (16 beats at least).
+pub fn fitted_bpm(beats: &[f64]) -> Option<f64> {
+    let n = beats.len();
+    if n < 16 {
+        return None;
+    }
+    let (mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0);
+    for (i, t) in beats.iter().enumerate() {
+        let x = i as f64;
+        (sx, sy, sxx, sxy) = (sx + x, sy + t, sxx + x * x, sxy + x * t);
+    }
+    let n = n as f64;
+    let slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+    (slope > 0.0).then(|| 60.0 / slope)
 }
 
 /// The downbeats among the beats (4/4): of the four ways to group the beats into bars, the one whose first beats
@@ -418,8 +440,13 @@ pub fn estimate_key(chroma: &[f32; 12]) -> Key {
     Key { name: format!("{} {}", NOTE_NAMES[best.0], best.1), root: best.0, mode: best.1.to_string(), confidence: js_round(confidence * 100.0) / 100.0 }
 }
 
-/// Tempo from the onset envelope: autocorrelation over 60–200 BPM, weighted toward 90–150, refined to 0.1 BPM;
-/// then the beat phase that lines up best with the envelope.
+/// Tempo from the onset envelope: autocorrelation over 60–200 BPM, refined to 0.1 BPM, then the beat phase that
+/// lines up best with the envelope.
+///
+/// Which tempo of a song's family it reports: the strongest raw periodicity, or its double or half when that
+/// lands in 90–180 BPM and is nearly as strong, as DJ software does (jungle's 87 reads as 174). Never a
+/// two-thirds or three-halves relative: weighting every tempo toward 120 BPM, as this did before, let a weaker
+/// 2/3 relation win (a 174 BPM jungle track read as 115.4).
 pub fn estimate_tempo(env: &[f32], hz: f64) -> Tempo {
     let n = env.len();
     if (n as f64) < hz * 4.0 {
@@ -439,31 +466,72 @@ pub fn estimate_tempo(env: &[f32], hz: f64) -> Tempo {
             s += x[i] as f64 * (x[j0] as f64 * (1.0 - f) + x[j0 + 1] as f64 * f);
             i += 1;
         }
-        let w = (-0.5 * ((bpm / 120.0).log2() / 0.7).powi(2)).exp();
-        s * w
+        s
     };
-    let (mut best, mut best_s) = (120.0, f64::NEG_INFINITY);
+    // The best tempo within ±`reach` of `around`, to 0.1 BPM, and its score.
+    let refine = |around: f64, reach: f64| {
+        let (mut best, mut best_s) = (around, f64::NEG_INFINITY);
+        let mut bpm = (around - reach).max(60.0);
+        while bpm <= (around + reach).min(200.0) + 1e-9 {
+            let s = score(bpm);
+            if s > best_s {
+                (best, best_s) = (bpm, s);
+            }
+            bpm += 0.1;
+        }
+        (best, best_s)
+    };
+    let (mut peak, mut peak_s) = (120.0, f64::NEG_INFINITY);
     let mut all = Vec::new();
     let mut bpm = 60.0;
     while bpm <= 200.0 {
         let s = score(bpm);
         all.push(s);
-        if s > best_s {
-            best_s = s;
-            best = bpm;
+        if s > peak_s {
+            (peak, peak_s) = (bpm, s);
         }
         bpm += 0.5;
     }
-    let mut bpm = best - 0.5;
-    let top = best + 0.5;
-    while bpm <= top {
-        let s = score(bpm);
-        if s > best_s {
-            best_s = s;
-            best = bpm;
+    let _ = (peak, peak_s);
+    // Candidates: the strongest periodicities (local peaks), with their doubles and halves.
+    let grid: Vec<f64> = (0..all.len()).map(|i| 60.0 + i as f64 * 0.5).collect();
+    let mut peaks: Vec<usize> = (1..all.len().saturating_sub(1)).filter(|&i| all[i] > all[i - 1] && all[i] >= all[i + 1] && all[i] > 0.0).collect();
+    peaks.sort_by(|a, b| all[*b].total_cmp(&all[*a]));
+    let mut cands: Vec<(f64, f64)> = vec![];
+    for &i in peaks.iter().take(5) {
+        for b in [grid[i], grid[i] * 2.0, grid[i] / 2.0] {
+            if (60.0..=200.0).contains(&b) && !cands.iter().any(|(c, _)| (c - b).abs() < 1.0) {
+                cands.push(refine(b, 0.6));
+            }
         }
-        bpm += 0.1;
     }
+    // Which one the music keeps hitting: the mean of the envelope on its beat grid at its best phase. A tempo's
+    // 2/3 or 3/2 relative lands on a hit only every other step.
+    let on_grid = |bpm: f64| {
+        let period = 60.0 / bpm * hz;
+        let mut best = 0.0f64;
+        let mut p = 0.0;
+        while p < period {
+            let (mut s, mut k, mut t) = (0.0f64, 0.0f64, p);
+            while t < n as f64 {
+                s += env.get(js_round(t) as usize).map_or(0.0, |v| *v as f64);
+                k += 1.0;
+                t += period;
+            }
+            best = best.max(s / k.max(1.0));
+            p += 1.0;
+        }
+        best
+    };
+    let (peak, peak_s) = cands.iter().copied().max_by(|a, b| on_grid(a.0).total_cmp(&on_grid(b.0))).unwrap_or((120.0, 0.0));
+    // Its double and half, where they're nearly as strong; the one in 90–180 BPM is reported.
+    let family: Vec<(f64, f64)> = [peak / 2.0, peak, peak * 2.0]
+        .into_iter()
+        .filter(|b| (60.0..=200.0).contains(b))
+        .map(|b| if b == peak { (peak, peak_s) } else { refine(b, 1.0) })
+        .filter(|(_, s)| *s >= peak_s * 0.7)
+        .collect();
+    let (best, best_s) = family.iter().copied().find(|(b, _)| (90.0..180.0).contains(b)).unwrap_or((peak, peak_s));
     let mut sorted = all.clone();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let median = sorted[sorted.len() >> 1];

@@ -112,3 +112,15 @@ fn drifting_groove() {
     println!("drift: tracked {:.0}%, fixed grid {:.0}%", tracked * 100.0, grid * 100.0);
     assert!(tracked > 0.85 && tracked > grid, "the tracked beats follow the drift");
 }
+
+#[test]
+fn fast_tempos_read_as_themselves() {
+    // Drum and bass at 174 BPM, and a 90 BPM groove: their own tempos, not a 2/3 or 3/2 relative (a 174 BPM jungle
+    // track used to read 115.4).
+    for bpm in [174.0, 90.0, 140.0] {
+        let (pcm, _) = groove(24.0, 0.1, &|i| i as f64 * 60.0 / bpm);
+        let a = audio::analyze(&pcm, RATE);
+        println!("{bpm}: read {}", a.tempo.bpm);
+        assert!((a.tempo.bpm - bpm).abs() < 0.6, "{bpm} BPM read as {}", a.tempo.bpm);
+    }
+}

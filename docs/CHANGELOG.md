@@ -939,3 +939,14 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - The ranges: position and anchor across the comp, scale 0–400%, opacity and percents 0–100, angles 0–360°, colours 0–1, sliders their range.
   - The command layer reads these targets through a hook the host installs (`session::files::install_motion`), so a new curve starts where the property is.
 - **Tests:** `crates/motion/tests/edit.rs` (ranges, drives); `motion-rack-native.mjs` (a ramp clip moving a text layer, undo).
+
+## Native: tempo detection fixed for fast songs (2026-11-24)
+
+- **The bug:** a 174 BPM jungle track ("Jungle Temple") read 115.4: two thirds of its tempo. The old search weighted every tempo toward 120 BPM, which let a weaker 2/3 relative win.
+- **How the tempo is picked now** (analysis version 3; analyses kept from before are redone):
+  1. The candidates are the strongest periodicities, plus their doubles and halves.
+  2. The winner is the one the music hits most on its own beat grid. A 2/3 or 3/2 grid lands on a hit only every other step.
+  3. The reported tempo is its double or half when that lands in 90–180 BPM and is nearly as strong, as DJ software does: jungle's 87 reads as 174.
+  4. The BPM comes from a line fitted through the tracked beats.
+- **Results:** Jungle Temple reads 174, and test grooves at 174, 140, 124, 120 and 90 read as themselves. The TypeScript reference beat (made at 124) read 125 before.
+- **×2 and ÷2** next to the BPM field switch between half time and double time.

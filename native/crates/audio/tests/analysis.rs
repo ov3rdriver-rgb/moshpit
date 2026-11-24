@@ -18,7 +18,11 @@ fn analysis_matches_typescript() {
     assert_eq!(a.flux, w.flux);
     assert_eq!(a.bands, w.bands);
     assert_eq!(a.onsets, w.onsets);
-    assert_eq!(a.tempo, w.tempo);
+    // The tempo is changed on purpose (DECISIONS.md: TypeScript parity): the beat was made at 124 BPM, which the
+    // native analysis reads (fitted through its tracked beats); TypeScript's read 125. The phase, read at the
+    // right tempo now, is within 30 ms of TypeScript's; the confidence matches.
+    assert_eq!(a.tempo.bpm, 124.0, "the synthetic beat's own tempo");
+    assert!((a.tempo.offset - w.tempo.offset).abs() <= 0.03 && a.tempo.confidence == w.tempo.confidence, "{:?} vs {:?}", a.tempo, w.tempo);
     assert_eq!(a.key, w.key);
     let p: Vec<u8> = serde_json::from_value(want["peaks"].clone()).unwrap();
     assert_eq!(audio::peaks(&pcm, rate, 100.0), p);

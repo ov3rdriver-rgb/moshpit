@@ -102,6 +102,7 @@ fn typescript_timeline() {
             continue;
         }
         let tl = load(id);
+        let changed = engine::effects::uses_changed(&std::fs::read_to_string(dir().join(format!("{id}.mosh"))).unwrap());
         let images = tl
             .media
             .iter()
@@ -134,7 +135,18 @@ fn typescript_timeline() {
                 Some(i) => i,
                 None => Session::new(&tl, &provider).with_sampler(&sampler).render("main", f, None).unwrap(),
             };
-            let want = load_png(dir().join(file)).unwrap();
+            // A case using an effect changed on purpose is held to the native engine's own golden (written on the
+            // first run, or with GOLDEN_UPDATE=1), so it still catches changes nobody meant.
+            let want = if changed {
+                let native = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/oracle-native");
+                std::fs::create_dir_all(&native).unwrap();
+                if std::env::var("GOLDEN_UPDATE").is_ok() || !native.join(file).exists() {
+                    engine::io::save_png(native.join(file), &img).unwrap();
+                }
+                load_png(native.join(file)).unwrap()
+            } else {
+                load_png(dir().join(file)).unwrap()
+            };
             if save {
                 engine::io::save_png(out_dir.join(file), &img).unwrap();
                 std::fs::copy(dir().join(file), out_dir.join(format!("{name}.ref.png"))).unwrap();

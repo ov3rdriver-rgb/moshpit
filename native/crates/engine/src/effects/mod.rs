@@ -10,6 +10,7 @@ pub mod look;
 pub mod modes;
 pub mod motion;
 pub mod pixel;
+pub mod sort;
 pub mod subject;
 pub mod time;
 pub mod track;
@@ -32,6 +33,7 @@ pub fn effects() -> &'static [EffectDef] {
         by.extend(track::defs());
         by.extend(glitch::defs());
         by.extend(glyphs::defs());
+        by.extend(sort::defs());
         by.extend(look::defs());
         by.extend(modes::defs());
         by.extend(blobs::defs());
@@ -50,6 +52,16 @@ pub fn effects() -> &'static [EffectDef] {
         assert!(by.is_empty(), "effects not in the order list");
         out
     })
+}
+
+/// Effects changed on purpose since the native app took over (DECISIONS.md): the TypeScript references that use
+/// them no longer apply (the Tracking overlay lost its blob mode to the Blob tracker; ASCII became Glyphs; Pixel
+/// sort was rebuilt).
+pub const CHANGED: [&str; 3] = ["tracker", "ascii", "pixelsort"];
+
+/// Whether stored JSON (a preset, a still, a project) uses an effect changed on purpose.
+pub fn uses_changed(json: &str) -> bool {
+    CHANGED.iter().any(|k| json.contains(&format!("\"{k}\"")))
 }
 
 /// The effects only the native engine has, in the order they follow TypeScript's.

@@ -40,6 +40,6 @@ impl model::Resolver for Schemas {
         params::resolve(basemix::base_params(), v)
     }
     fn upgrade(&self, t: &str, v: &model::Obj) -> Option<(String, model::Obj)> {
-        effects::blobs::upgrade(t, v).or_else(|| effects::glyphs::upgrade(t, v))
+        effects::blobs::upgrade(t, v).or_else(|| effects::glyphs::upgrade(t, v)).or_else(|| effects::sort::upgrade(t, v))
     }
 }

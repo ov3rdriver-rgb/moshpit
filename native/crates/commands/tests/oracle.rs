@@ -148,7 +148,7 @@ fn changed_on_purpose(v: &mut Value) {
                 o.insert("type".into(), Value::from("tracker"));
                 o.remove("params");
             }
-            if o.get("type").and_then(Value::as_str) == Some("ascii") && o.contains_key("params") {
+            if o.get("type").and_then(Value::as_str).is_some_and(|t| engine::effects::CHANGED.contains(&t)) && o.contains_key("params") {
                 o.remove("params");
             }
             for x in o.values_mut() {

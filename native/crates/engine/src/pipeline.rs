@@ -159,10 +159,11 @@ pub fn render_mixed(
     RenderResult { frame: out, notes }
 }
 
-/// Effects that read a clip's sources themselves (face swap, Datamosh's motion source, Track's pin): a clip with
-/// one of these needs its sources as pictures.
-pub fn reads_sources(kind: &str) -> bool {
-    matches!(kind, "face" | "datamosh" | "track")
+/// Effects that read a clip's sources themselves (face swap, Datamosh's motion source, Track's pin, a pixel sort
+/// triggered or ordered by another source): a clip with one of these needs its sources as pictures.
+pub fn reads_sources(fx: &EffectInstance) -> bool {
+    let from_source = |k: &str| fx.params.get(k).and_then(|v| v.as_f64()).is_some_and(|v| v >= 0.0);
+    matches!(fx.kind.as_str(), "face" | "datamosh" | "track") || (fx.kind == "pixelsort" && (from_source("trigFrom") || from_source("sortFrom")))
 }
 
 /// Where a chain keeps its stages: any key-value store of frames (a host keeps one per render session).

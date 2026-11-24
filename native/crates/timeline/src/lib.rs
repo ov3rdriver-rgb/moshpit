@@ -600,7 +600,7 @@ impl<'s, 'a> Render<'s, 'a> {
     /// A clip's sources placed and mixed by the provider in one go, when they are all videos it can draw, nothing
     /// in the chain reads them, and the base mix has a plan (single, collage, blocks, strips).
     fn premix(&self, clip: &Clip, c: &Comp, local: f64, time: &ClipTime, fit: &Params) -> Option<Frame> {
-        if clip.resample_from.is_some() || clip.chain.iter().any(|fx| fx.on && engine::pipeline::reads_sources(&fx.kind)) {
+        if clip.resample_from.is_some() || clip.chain.iter().any(|fx| fx.on && engine::pipeline::reads_sources(fx)) {
             return None;
         }
         let take = if clip.kind == "media" { 1 } else { clip.sources.len() };

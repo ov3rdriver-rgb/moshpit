@@ -826,3 +826,29 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 - **Speed:** each glyph is drawn once per style and size into a cached stencil, and cells are stamped from those. About 35–47 ms per 1080p frame on one thread (`cargo run --release -p engine --example glyphcost`).
 - **Old projects:** "colour from picture" off becomes the single-ink colour mode; the other settings keep their keys.
 - **Tests:** 16 Glyphs goldens and an old-settings test in `engine/tests/modes.rs` (`MODES_LONG=1024` saves the renders at a size you can read). The three old ASCII parity cases are now in `CHANGED`.
+
+## Native: Pixel sort rebuilt (2026-11-24)
+
+- Pixel sort (`engine/src/effects/sort.rs`) sorts strips along **any angle**: every pixel belongs to one line at that angle, lines are cached per size and angle, and they sort in parallel.
+- **Simple and Advanced controls:** Simple shows the threshold band, Affect and Angle.
+- **Detection:**
+  - thresholds 0–1, sorting inside or outside them;
+  - trigger and sort-by keys: luminosity, red, green, blue, min, max, saturation, hue; sort-by also has XOR;
+  - trigger from / sort from another source of the clip;
+  - fill to the edge, and only inside or outside the cut-out.
+- **Strips:**
+  - stretch (factor, priority);
+  - pop, everywhere or ramped along the strip;
+  - blur along strips;
+  - block width and height (a grid of tiles);
+  - invert, mirror;
+  - lower resolution, optionally pixelating the background too;
+  - cycle, growth, offset and random offset (seeded), feather at start and end;
+  - noise breaks (amount, scale, detail).
+- **Output:** sorted, gradient, first, last, matte or map; preserve alpha.
+- **Speed:** keys and the band are computed once per frame, and strips are bucket-sorted. 11.6 ms per 1080p frame in `cli bench`'s effect list (was 27.3), and the half-res preview with pixel sort runs at 31.8 fps (was 26.5). `cargo run --release -p engine --example sortcost` times settings on a harsh synthetic image.
+- **Old projects:** direction becomes the angle, 0–255 thresholds become 0–1, the sort key, max streak becomes block width, reverse becomes invert, and edge strips stay sorted.
+- **Tests:**
+  - effects changed on purpose are one list, `engine::effects::CHANGED` (tracker, ascii, pixelsort); parity, schema and recipe checks skip cases that use them, and loader and command comparisons leave out their settings;
+  - the timeline oracle's cases that use them, and the CLI's Classic mosh recipe render, are held to native goldens (`crates/timeline/tests/oracle-native`, `apps/cli/tests/goldens`; `GOLDEN_UPDATE=1` rewrites them);
+  - nine Pixel sort goldens and an old-settings test are in `engine/tests/modes.rs`.

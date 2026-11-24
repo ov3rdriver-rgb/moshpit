@@ -72,7 +72,7 @@ fn norm(v: &Value) -> Value {
 
 /// Effects changed on purpose since the native app took over (DECISIONS.md): their TypeScript schema no longer
 /// applies.
-const CHANGED: &[&str] = &["tracker", "ascii"];
+const CHANGED: &[&str] = &engine::effects::CHANGED;
 
 #[test]
 fn every_effect_schema_matches_typescript() {
@@ -145,5 +145,25 @@ fn loads_a_busy_project_exactly_as_the_typescript_loader() {
     let text = std::fs::read_to_string(fx.join("v6-busy.mosh")).unwrap();
     let p = model::from_file(&text, &|r| r.replace("../art/", "/art/"), &engine::Schemas).unwrap();
     let expected: Value = serde_json::from_str(&std::fs::read_to_string(fx.join("v6-busy.expected.json")).unwrap()).unwrap();
-    assert_eq!(norm(&serde_json::to_value(&p).unwrap()), norm(&expected));
+    let (mut got, mut want) = (serde_json::to_value(&p).unwrap(), expected);
+    without_changed(&mut got);
+    without_changed(&mut want);
+    assert_eq!(norm(&got), norm(&want));
+}
+
+/// Effects changed on purpose keep their place in a project but not their TypeScript settings.
+fn without_changed(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            if o.get("type").and_then(Value::as_str).is_some_and(|t| CHANGED.contains(&t) || t == "blobs") {
+                o.insert("type".into(), json!("changed"));
+                o.remove("params");
+            }
+            for x in o.values_mut() {
+                without_changed(x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(without_changed),
+        _ => {}
+    }
 }

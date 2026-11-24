@@ -74,6 +74,15 @@ const CASES: &[(&str, &str)] = &[
     ("ascii-lines", r#"{"chars": "lines & circles", "cell": 14}"#),
     ("ascii-pinstripe", r#"{"chars": "pinstripe", "colour": "gradient"}"#),
     ("ascii-bars", r#"{"chars": "vertical bars", "mixWith": "horizontal bars", "mix": 0.5}"#),
+    ("pixelsort", r#"{}"#),
+    ("pixelsort-angle", r#"{"mode": "advanced", "angle": 30, "sortBy": "hue"}"#),
+    ("pixelsort-stretch", r#"{"mode": "advanced", "stretch": true, "factor": 3, "pop": 0.8, "popWhere": "gradually"}"#),
+    ("pixelsort-grid", r#"{"mode": "advanced", "blockW": 40, "blockH": 40, "angle": 0}"#),
+    ("pixelsort-pixel", r#"{"mode": "advanced", "res": 8, "resBg": true}"#),
+    ("pixelsort-noise", r#"{"mode": "advanced", "noise": 0.6, "mirror": true, "featherEnd": 0.5}"#),
+    ("pixelsort-gradient", r#"{"mode": "advanced", "output": "gradient", "angle": -45}"#),
+    ("pixelsort-matte", r#"{"mode": "advanced", "output": "matte", "affect": "outside"}"#),
+    ("pixelsort-offset", r#"{"mode": "advanced", "offsetRand": 80, "growth": 0.6, "cycle": 0.3}"#),
     ("blobs", r#"{}"#),
     ("blobs-tree", r#"{"shape": "ellipse", "fill": "x-ray", "marker": "polygon", "links": "tree", "route": "smooth bend", "label": "coordinates", "grid": "edge"}"#),
     ("blobs-traces", r#"{"from": "every colour", "shape": "corners", "fill": "hatch", "marker": "cross", "stretch": true, "links": "full", "route": "traces", "label": "matrix", "grid": "cartesian", "units": "percent", "byBlob": true}"#),
@@ -138,7 +147,7 @@ fn half_size_looks_the_same() {
         engine::effects::look::box_blur(&mut small, 3.0, 2);
         let d = compare(&full, &small);
         // Blob trackers find blobs on a grid of the picture: a few more or fewer at half size, with their readouts.
-        let limit = if matches!(kind(id), "blobs" | "ascii") { 16.0 } else { 12.0 };
+        let limit = if matches!(kind(id), "blobs" | "ascii" | "pixelsort") { 16.0 } else { 12.0 };
         assert!(d.delta < limit && d.ssim > 0.55, "{id}: half size delta {:.2} ssim {:.3}", d.delta, d.ssim);
     }
 }
@@ -198,4 +207,14 @@ fn old_ascii_opens_as_glyphs() {
     assert_eq!((&p["colour"], &p["chars"], &p["cell"], &p["invert"], &p["bg"]), (&json!("single"), &json!("blocks"), &json!(10), &json!(true), &json!("picture")));
     assert!(!p.contains_key("colorize"));
     assert!(engine::effects::glyphs::upgrade("ascii", json!({ "colour": "steps" }).as_object().unwrap()).is_none(), "new settings are left alone");
+}
+
+#[test]
+fn old_pixel_sorts_open_as_today() {
+    let old = json!({ "dir": "horizontal", "key": "hue", "lo": 51, "hi": 204, "chunk": 120, "rev": true });
+    let (kind, p) = engine::effects::sort::upgrade("pixelsort", old.as_object().unwrap()).expect("converted");
+    assert_eq!(kind, "pixelsort");
+    assert_eq!((&p["angle"], &p["trigger"], &p["sortBy"], &p["blockW"], &p["invert"], &p["mode"]), (&json!(0), &json!("hue"), &json!("hue"), &json!(120.0), &json!(true), &json!("advanced")));
+    assert!((p["lo"].as_f64().unwrap() - 0.2).abs() < 1e-9 && (p["hi"].as_f64().unwrap() - 0.8).abs() < 1e-9);
+    assert!(engine::effects::sort::upgrade("pixelsort", json!({ "angle": 45 }).as_object().unwrap()).is_none(), "new settings are left alone");
 }

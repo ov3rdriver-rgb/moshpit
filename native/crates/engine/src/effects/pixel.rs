@@ -9,34 +9,6 @@ use std::f64::consts::PI;
 
 // ---------- pixel sort ----------
 
-fn key_of(v: u32, key: &str) -> u8 {
-    let (r, g, b) = ((v & 255) as f64, ((v >> 8) & 255) as f64, ((v >> 16) & 255) as f64);
-    match key {
-        "hue" => {
-            let mx = r.max(g).max(b);
-            let mn = r.min(g).min(b);
-            let d = mx - mn;
-            if d == 0.0 {
-                return 0;
-            }
-            let mut h = if mx == r {
-                ((g - b) / d) % 6.0
-            } else if mx == g {
-                (b - r) / d + 2.0
-            } else {
-                (r - g) / d + 4.0
-            };
-            h *= 42.5;
-            if h < 0.0 {
-                h += 255.0;
-            }
-            to_i32(h) as u8
-        }
-        "red" => r as u8,
-        "blue" => b as u8,
-        _ => (((v & 255) * 77 + ((v >> 8) & 255) * 150 + ((v >> 16) & 255) * 29) >> 8) as u8,
-    }
-}
 
 /// Scratch for sort_runs: a key histogram and a run's values.
 pub struct SortScratch {
@@ -109,66 +81,7 @@ pub fn sort_runs(u: &mut [u32], idx: &[usize], keys: &[u8], l: usize, lo: usize,
     }
 }
 
-/// key_of with the key chosen once.
-fn key_fn(key: &str) -> fn(u32) -> u8 {
-    match key {
-        "hue" => |v| key_of(v, "hue"),
-        "red" => |v| (v & 255) as u8,
-        "blue" => |v| ((v >> 16) & 255) as u8,
-        _ => |v| (((v & 255) * 77 + ((v >> 8) & 255) * 150 + ((v >> 16) & 255) * 29) >> 8) as u8,
-    }
-}
 
-fn pixelsort(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
-    let (w, h) = (img.width, img.height);
-    let mut u = img.to_u32();
-    let (lo, hi) = (p.num("lo").min(p.num("hi")) as usize, p.num("lo").max(p.num("hi")) as usize);
-    let vert = p.is("dir", "vertical");
-    let (l, n) = if vert { (h, w) } else { (w, h) };
-    let mut keys = vec![0u8; l];
-    let idx: Vec<usize> = (0..l).collect();
-    let mut scratch = sort_scratch(l);
-    let max_run = if p.num("chunk") > 0.0 { Some(js_round(p.num("chunk") * c.k).max(2.0)) } else { None };
-    let key = key_fn(p.str("key"));
-    let rev = p.bool("rev");
-    if !vert {
-        for row in u.chunks_exact_mut(w) {
-            for (k, v) in keys.iter_mut().zip(row.iter()) {
-                *k = key(*v);
-            }
-            sort_runs(row, &idx, &keys, l, lo, hi, max_run, &mut c.rng, rev, &mut scratch);
-        }
-    } else {
-        // Columns in groups of 16, gathered a cache line at a time, sorted in order (the RNG is read in column
-        // order, as before), then put back.
-        const G: usize = 16;
-        let mut cols = vec![0u32; G * h];
-        let mut x0 = 0;
-        while x0 < n {
-            let g = G.min(n - x0);
-            for y in 0..h {
-                for (j, v) in u[y * w + x0..y * w + x0 + g].iter().enumerate() {
-                    cols[j * h + y] = *v;
-                }
-            }
-            for j in 0..g {
-                let col = &mut cols[j * h..(j + 1) * h];
-                for (k, v) in keys.iter_mut().zip(col.iter()) {
-                    *k = key(*v);
-                }
-                sort_runs(col, &idx, &keys, l, lo, hi, max_run, &mut c.rng, rev, &mut scratch);
-            }
-            for y in 0..h {
-                for (j, v) in u[y * w + x0..y * w + x0 + g].iter_mut().enumerate() {
-                    *v = cols[j * h + y];
-                }
-            }
-            x0 += g;
-        }
-    }
-    img = Frame::from_u32(w, h, &u);
-    img
-}
 
 // ---------- datamosh ----------
 
@@ -523,19 +436,7 @@ pub fn defs() -> Vec<EffectDef> {
             datamosh,
         ),
         // (jpeg sits between datamosh and pixelsort in the menu; see effects/mod.rs)
-        EffectDef::new(
-            "pixelsort",
-            "Pixel sort",
-            vec![
-                enum_p("dir", "Direction", &["vertical", "horizontal"], "vertical"),
-                enum_p("key", "Sort by", &["brightness", "hue", "red", "blue"], "brightness"),
-                num("lo", "Threshold low", 0.0, 255.0, 70.0, 1.0),
-                num("hi", "Threshold high", 0.0, 255.0, 205.0, 1.0),
-                num("chunk", "Max streak", 0.0, 800.0, 0.0, 1.0),
-                boolean("rev", "Reverse", false),
-            ],
-            pixelsort,
-        ),
+
         EffectDef::new(
             "rgb",
             "RGB split",

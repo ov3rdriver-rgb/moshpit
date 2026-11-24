@@ -6,6 +6,7 @@
 //! results on the sample portrait (packages/engine/oracle/vision.oracle.ts) for the tests to match.
 
 pub mod tflite;
+pub mod detect;
 
 use effectcraft_segment::face::Roi;
 use effectcraft_segment::mediapipe::FaceLandmarker;
@@ -28,6 +29,9 @@ pub struct Models {
     segmenter: tflite::Model,
     /// The segmenter on the GPU, where there is one (about 12 ms a run on a laptop RTX 3060, against 100 on its CPU).
     seg_gpu: Option<tflite::gpu::GpuModel>,
+    /// Objects and bodies, when their models are installed (`efficientdet_lite0.tflite`, `pose_landmarker_lite.task`).
+    detector: Option<detect::Detector>,
+    landmarks: Option<detect::Landmarks>,
 }
 
 /// Where the models are: MOSHPIT_MODELS, else `models` next to the executable (a packaged app), else the Electron
@@ -55,7 +59,10 @@ impl Models {
         let segmenter = tflite::Model::read(&read("selfie_multiclass_256x256.tflite")?)?;
         // The GPU unless MOSHPIT_VISION_GPU=off (or there's none: the CPU interpreter then).
         let seg_gpu = if std::env::var("MOSHPIT_VISION_GPU").is_ok_and(|v| v == "off") { None } else { tflite::gpu::GpuModel::new(&segmenter).ok() };
-        Ok(Models { landmarker, segmenter, seg_gpu })
+        let gpu = !std::env::var("MOSHPIT_VISION_GPU").is_ok_and(|v| v == "off");
+        let detector = std::fs::read(dir.join("efficientdet_lite0.tflite")).ok().map(|b| tflite::Model::read(&b)).transpose()?.map(|m| detect::Detector::new(m, gpu));
+        let landmarks = std::fs::read(dir.join("pose_landmarker_lite.task")).ok().map(|b| detect::Landmarks::from_task(&b)).transpose()?;
+        Ok(Models { landmarker, segmenter, seg_gpu, detector, landmarks })
     }
 
     /// Where the segmenter runs: the GPU adapter's name, or "CPU".
@@ -103,6 +110,18 @@ impl Models {
         let whole = Roi { center: [w as f32 / 2.0, h as f32 / 2.0], size: w.max(h) as f32, angle: 0.0 };
         let up = up as f64;
         Ok(self.landmarker.detect(&rgb, w, h, &whole)?.into_iter().map(|d| [d.bbox[0] as f64 * up, d.bbox[1] as f64 * up, (d.bbox[2] - d.bbox[0]) as f64 * up, (d.bbox[3] - d.bbox[1]) as f64 * up]).collect())
+    }
+
+    /// Objects (most confident first, down to 0.1), when the detector is installed.
+    pub fn objects(&self, f: &Frame) -> Option<Result<Vec<engine::vision::Object>, String>> {
+        self.detector.as_ref().map(|d| d.objects(f, 0.1))
+    }
+
+    /// Bodies (up to four) in people's boxes (x, y, w, h), where the pose model is at least `need` sure of one,
+    /// when it is installed.
+    pub fn poses(&self, f: &Frame, people: &[[f64; 4]], need: f64) -> Option<Result<Vec<engine::vision::Pose>, String>> {
+        let lm = self.landmarks.as_ref()?;
+        Some(people.iter().take(4).map(|b| lm.pose(f, *b, need)).filter_map(Result::transpose).collect())
     }
 
     /// The class of every pixel (an index into [`SEG_CLASSES`]), at the frame's size.
@@ -199,6 +218,18 @@ fn mesh_of(points: Vec<[f64; 2]>) -> FaceMesh {
     FaceMesh { points, outline, bbox: [x0, y0, x1 - x0, y1 - y0] }
 }
 
+/// The box around everything the segmenter didn't call background, if that's at least 2% of the frame.
+fn body_box(mask: &[u8], w: usize, h: usize) -> Option<[f64; 4]> {
+    let (mut x0, mut y0, mut x1, mut y1, mut n) = (w, h, 0, 0, 0usize);
+    for (i, &c) in mask.iter().enumerate() {
+        if c != 0 {
+            let (x, y) = (i % w, i / w);
+            (x0, y0, x1, y1, n) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y), n + 1);
+        }
+    }
+    (n * 50 >= w * h).then(|| [x0 as f64, y0 as f64, (x1 - x0 + 1) as f64, (y1 - y0 + 1) as f64])
+}
+
 /// A frame's fingerprint (util.ts ingerprint): its size and two hashes of up to 4096 sampled pixels.
 pub fn fingerprint(f: &Frame) -> String {
     let n = f.width * f.height;
@@ -250,15 +281,17 @@ pub struct Host {
     faces: Memo<Vec<FaceMesh>>,
     boxes: Memo<Vec<[f64; 4]>>,
     seg: Memo<Vec<u8>>,
+    objects: Memo<Option<Vec<engine::vision::Object>>>,
+    poses: Memo<Option<Vec<engine::vision::Pose>>>,
 }
 
 impl Host {
     pub fn new(models: Arc<Models>) -> Host {
-        Host { models: OnceLock::from(Ok(models)), dir: None, faces: Memo::new(), boxes: Memo::new(), seg: Memo::new() }
+        Host { models: OnceLock::from(Ok(models)), dir: None, faces: Memo::new(), boxes: Memo::new(), seg: Memo::new(), objects: Memo::new(), poses: Memo::new() }
     }
     /// A host that loads the models from dir the first time an effect asks.
     pub fn lazy(dir: PathBuf) -> Host {
-        Host { models: OnceLock::new(), dir: Some(dir), faces: Memo::new(), boxes: Memo::new(), seg: Memo::new() }
+        Host { models: OnceLock::new(), dir: Some(dir), faces: Memo::new(), boxes: Memo::new(), seg: Memo::new(), objects: Memo::new(), poses: Memo::new() }
     }
     fn models(&self) -> Result<&Models, String> {
         self.models
@@ -274,6 +307,28 @@ impl engine::vision::Vision for Host {
     }
     fn face_boxes(&self, f: &Frame) -> Option<Result<Vec<[f64; 4]>, String>> {
         Some(self.boxes.get(&fingerprint(f), || self.models()?.face_boxes(f)))
+    }
+    fn objects(&self, f: &Frame) -> Option<Result<Vec<engine::vision::Object>, String>> {
+        self.objects.get(&fingerprint(f), || self.models()?.objects(f).transpose()).transpose()
+    }
+    fn poses(&self, f: &Frame) -> Option<Result<Vec<engine::vision::Pose>, String>> {
+        // People: the detector's, else (a drawn figure, a silhouette) where the segmenter sees a body, else the whole
+        // frame (a body that fills it). A guessed box needs the pose model to be much surer.
+        let objects = match self.objects(f)? {
+            Ok(o) => o,
+            Err(e) => return Some(Err(e)),
+        };
+        self.poses
+            .get(&fingerprint(f), || {
+                let mut people: Vec<[f64; 4]> = objects.iter().filter(|o| o.class == 0 && o.score >= 0.3).map(|o| o.bbox).collect();
+                let mut need = 0.5;
+                if people.is_empty() {
+                    people.push(body_box(&self.segment(f)?, f.width, f.height).unwrap_or([0.0, 0.0, f.width as f64, f.height as f64]));
+                    need = 0.99;
+                }
+                self.models()?.poses(f, &people, need).transpose()
+            })
+            .transpose()
     }
     fn mesh_edges(&self) -> &[[usize; 2]] {
         &EDGES

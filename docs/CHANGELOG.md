@@ -865,3 +865,29 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - mask and scanlines fade out when they'd be finer than 1.5 px, so small previews don't show moiré.
 - **Solo** in the rack: S on an effect leaves only it on in its chain, and S again turns the others back on as they were. Soloing another effect in the same chain keeps the first set of others to restore. Each is one undo step. Checked in the real window with clicks through `app.input`.
 - Tests: seven goldens in `engine/tests/modes.rs`; both effects in `modes-native.mjs`.
+
+## Native: Blob tracker sees objects, bodies and faces (2026-11-24)
+
+- New sources in **Detect** (`engine/src/effects/blobs.rs`):
+  - **faces**: the face detector's boxes, or the skin-tone finder without models;
+  - **people**: the selfie segmenter's mask. A person's parts are grouped on a coarse grid with small gaps closed, because the segmenter often loses a neck or an arm;
+  - **objects**: 80 COCO kinds (EfficientDet-Lite0). Each object has a name and a confidence. **Min confidence** and **Only these objects** (names, comma-separated) filter them;
+  - **pose**: 33-point bodies. **Skeleton** draws the bones with the chosen route style and puts markers on the visible joints;
+  - **saliency**: where the picture stands out (opponent colour against the frame's mean and the surroundings), with no model. **Heatmap** overlays the map in turbo colours.
+- Readouts gain **name**, **confidence** and **name + confidence**.
+- **Draw on** chooses the background: the picture, black or transparent. **Matte** draws nothing; the boxes become the alpha, so later effects with cut-out options follow the objects.
+- **Palette** replaces the colour-by-blob switch. The options are one colour, the blob's own colour, random, poppy, military, pastel, turbo, red alert, neon, sunset, retro and night vision. Objects of the same kind share a colour, and random colours stay put from frame to frame. Old settings convert on load: `byBlob` becomes `palette: "blob colour"`.
+- Styling: **corner radius** for rectangles and squares (matte uses it too), and an **own fill colour** for hatching and solid fills.
+- Vision (`vision/src/detect.rs`):
+  - `Models::objects` runs MediaPipe's object detector on our TFLite interpreter. The file has no post-processing operator, so anchors, box decoding and NMS are in Rust. Input is the frame stretched to 320 and sampled at pixel corners; on the drawn test scenes the classes, boxes and confidences match MediaPipe's ObjectDetector to three decimals.
+  - `Models::poses` runs the pose landmarks model from `pose_landmarker_lite.task`. A minimal reader pulls the model out of the stored zip. MediaPipe's own pose detector is sparse and this interpreter can't run it, so bodies are found differently:
+    - in the detector's person boxes;
+    - else in the segmenter's body box;
+    - else in the whole frame, where a much surer presence is required.
+    - On the drawn figure the points land within 2.8% of MediaPipe's.
+  - Both are memoised by frame in `Host`. The engine's `Vision` trait gains `objects` and `poses`, with `OBJECT_CLASSES` and `POSE_EDGES`.
+- Models: `efficientdet_lite0.tflite` and `pose_landmarker_lite.task` are added to `pnpm models` (Apache-2.0, checksum-pinned). Without them the new sources say so in the effect's note. `cargo run -p vision --example ops -- <model.tflite>` lists a model's operators and whether the interpreter loads it.
+- Tests:
+  - `vision/tests/detect.rs` checks against `tests/oracle/detect.json` from the new `packages/engine/oracle/detect.oracle.ts`, and runs the Blob tracker through every model source;
+  - three new goldens and an output-mode test in `engine/tests/modes.rs`;
+  - saliency and drawing on black in `modes-native.mjs`.

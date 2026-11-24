@@ -13,6 +13,10 @@ const MODELS = {
   'selfie_multiclass_256x256.tflite': 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite',
   // The short-range face detector (BlazeFace): boxes in a few ms, for face glitches that don't need the mesh.
   'blaze_face_short_range.tflite': 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
+  // Objects (80 COCO kinds, EfficientDet-Lite0) and body pose (its landmarks model; people come from the object
+  // detector), for the Blob tracker.
+  'efficientdet_lite0.tflite': 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float32/1/efficientdet_lite0.tflite',
+  'pose_landmarker_lite.task': 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
 };
 const pinsFile = join(dirname(fileURLToPath(import.meta.url)), 'pins.json');
 const pins = existsSync(pinsFile) ? JSON.parse(await readFile(pinsFile, 'utf8')) : {};

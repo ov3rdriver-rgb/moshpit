@@ -92,9 +92,12 @@ const CASES: &[(&str, &str)] = &[
     ("crt-broken", r#"{"roll": 0.5, "interference": 0.8, "dropout": 0.8, "flicker": 0.6}"#),
     ("blobs", r#"{}"#),
     ("blobs-tree", r#"{"shape": "ellipse", "fill": "x-ray", "marker": "polygon", "links": "tree", "route": "smooth bend", "label": "coordinates", "grid": "edge"}"#),
-    ("blobs-traces", r#"{"from": "every colour", "shape": "corners", "fill": "hatch", "marker": "cross", "stretch": true, "links": "full", "route": "traces", "label": "matrix", "grid": "cartesian", "units": "percent", "byBlob": true}"#),
+    ("blobs-traces", r#"{"from": "every colour", "shape": "corners", "fill": "hatch", "marker": "cross", "stretch": true, "links": "full", "route": "traces", "label": "matrix", "grid": "cartesian", "units": "percent", "palette": "blob colour"}"#),
     ("blobs-glitch", r#"{"from": "dark", "thr": 150, "shape": "circle", "fill": "glitch", "links": "star", "route": "step bend", "label": "hex", "marker": "dot"}"#),
     ("blobs-patch", r#"{"fill": "random patch", "links": "nearest", "route": "spline", "label": "area", "count": 20, "minSize": 2}"#),
+    ("blobs-saliency", r#"{"from": "saliency", "thr": 120, "heat": 0.5, "palette": "neon", "radius": 12, "label": "name + confidence"}"#),
+    ("blobs-black", r##"{"output": "black", "palette": "poppy", "fill": "solid", "fillOwn": true, "fillColor": "#ff00ff", "radius": 30, "links": "tree"}"##),
+    ("blobs-palette", r#"{"from": "every colour", "shape": "square", "radius": 8, "palette": "turbo", "label": "name", "fill": "duotone"}"#),
 ];
 
 fn kind(id: &str) -> &str {
@@ -190,11 +193,36 @@ fn registered_after_typescripts() {
 }
 
 #[test]
+fn blob_tracker_outputs() {
+    // On nothing: only the graphics (and the fills inside the boxes) are opaque.
+    let clear = render("blobs", json!({ "output": "transparent" }), 256.0);
+    let opaque = clear.data.chunks_exact(4).filter(|q| q[3] > 0).count();
+    assert!(opaque > 50 && opaque < clear.len() / 2, "transparent: {opaque} opaque pixels");
+    // Matte: the picture unchanged inside the boxes, transparent outside, nothing drawn.
+    let plain = render("color", json!({}), 256.0);
+    let matte = render("blobs", json!({ "output": "matte", "pad": 4 }), 256.0);
+    let kept: Vec<usize> = (0..matte.len()).filter(|&i| matte.data[i * 4 + 3] == 255).collect();
+    assert!(!kept.is_empty() && kept.len() < matte.len(), "matte keeps the boxes ({} pixels)", kept.len());
+    assert!(kept.iter().all(|&i| matte.data[i * 4..i * 4 + 3] == plain.data[i * 4..i * 4 + 3]), "matte draws nothing");
+    assert!(matte.data.chunks_exact(4).all(|q| q[3] == 0 || q[3] == 255));
+    // Rounded corners keep less of the box.
+    let round = render("blobs", json!({ "output": "matte", "pad": 4, "radius": 40 }), 256.0);
+    let rk = round.data.chunks_exact(4).filter(|q| q[3] == 255).count();
+    assert!(rk < kept.len(), "rounded corners keep {rk} of {}", kept.len());
+    // A model source with no models installed (tests never install one) finds nothing and says why.
+    let none = render("blobs", json!({ "from": "objects" }), 256.0);
+    assert_eq!(compare(&none, &plain).delta, 0.0, "no object model: nothing drawn");
+}
+
+#[test]
 fn old_blob_overlays_open_as_blob_trackers() {
+    let (_, p) = engine::effects::blobs::upgrade("blobs", json!({ "byBlob": true, "count": 3 }).as_object().unwrap()).expect("converted");
+    assert_eq!((&p["palette"], &p["count"], p.get("byBlob")), (&json!("blob colour"), &json!(3), None));
+    assert!(engine::effects::blobs::upgrade("blobs", json!({ "count": 3 }).as_object().unwrap()).is_none());
     let old = json!({ "mode": "blobs", "from": "dark", "color": "blob colour", "labels": false, "invert": true, "count": 5 });
     let (kind, p) = engine::effects::blobs::upgrade("tracker", old.as_object().unwrap()).expect("converted");
     assert_eq!(kind, "blobs");
-    assert_eq!((&p["from"], &p["count"], &p["byBlob"], &p["label"], &p["fill"]), (&json!("dark"), &json!(5), &json!(true), &json!("none"), &json!("invert")));
+    assert_eq!((&p["from"], &p["count"], &p["palette"], &p["label"], &p["fill"]), (&json!("dark"), &json!(5), &json!("blob colour"), &json!("none"), &json!("invert")));
     assert!(engine::effects::blobs::upgrade("tracker", json!({ "mode": "mesh" }).as_object().unwrap()).is_none());
     // Through the project loader, as a file opens.
     let file = json!({ "app": "moshpit", "version": 6, "mainComp": "c", "patterns": {}, "media": [], "comps": [{ "id": "c", "name": "Main", "fps": 24, "frames": 10, "longSide": 512,

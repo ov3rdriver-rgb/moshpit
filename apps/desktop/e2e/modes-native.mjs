@@ -74,6 +74,14 @@ try {
     await run('effect.remove', { effect: fx });
   }
 
+  // The Blob tracker's saliency source with its heatmap, drawn on black, and as a matte (alpha only).
+  for (const params of [{ from: 'saliency', heat: 0.6, label: 'name + confidence', palette: 'neon' }, { output: 'black', palette: 'poppy', radius: 20 }]) {
+    const fx = await run('effect.add', { target: clip, type: 'blobs', params });
+    const got = await pixels('blobs-extra.png');
+    assert.ok(diff(got, plain) > 2, `blobs ${JSON.stringify(params)} changes the picture (${diff(got, plain).toFixed(2)})`);
+    await run('effect.remove', { effect: fx });
+  }
+
   // Dry/wet grows Twist out of the plain picture.
   await run('effect.add', { target: clip, type: 'twist', params: { angle: 360 } });
   await run('look.set', { comp, set: { wet: 0 } });
@@ -96,7 +104,7 @@ try {
   await rpc('app.select', { clip });
   await frames(4);
   await rpc('app.screenshot', { out: join(repo, 'native/target/modes-window.png') });
-  console.log(`modes e2e: ${MODES.length} image modes listed and rendered, dry/wet on twist, a moving 3D wrap`);
+  console.log(`modes e2e: ${MODES.length} image modes listed and rendered, blob saliency and on black, dry/wet on twist, a moving 3D wrap`);
   ws.close();
 } finally {
   app.kill();

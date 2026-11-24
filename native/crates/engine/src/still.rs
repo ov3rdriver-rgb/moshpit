@@ -140,7 +140,7 @@ pub fn recipes() -> &'static [(&'static str, Value)] {
             ("Blob tracker", json!({ "bg": "black", "base": { "mode": "layer", "op": "difference", "alpha": 0.8 }, "stack": [
                 ["crush", { "mono": true, "levels": 6 }], ["blobs", { "from": "bright", "thr": 150, "count": 10, "fill": "invert", "color": "#ffffff", "shape": "corners", "marker": "cross", "stretch": true, "route": "step bend", "label": "coordinates", "grid": "edge" }], ["rgb", { "rx": 6, "bx": -6, "by": 0 }]] })),
             ("Colour blob tracker", json!({ "bg": "black", "base": { "mode": "single", "a": 2 }, "stack": [
-                ["blobs", { "from": "every colour", "groups": 7, "sat": 0.4, "count": 14, "minSize": 8, "byBlob": true, "width": 2, "shape": "ellipse", "fill": "x-ray", "fillAmt": 0.6, "marker": "polygon", "links": "tree", "route": "traces", "label": "hex" }],
+                ["blobs", { "from": "every colour", "groups": 7, "sat": 0.4, "count": 14, "minSize": 8, "palette": "blob colour", "width": 2, "shape": "ellipse", "fill": "x-ray", "fillAmt": 0.6, "marker": "polygon", "links": "tree", "route": "traces", "label": "hex" }],
                 ["noise", { "grain": 0.06, "scan": 0.2 }]] })),
             ("Classic mosh", json!({ "bg": "transparent", "base": { "mode": "strips", "count": 6 }, "stack": [
                 ["face", { "action": "melt" }], ["datamosh", {}], ["jpeg", {}], ["pixelsort", {}], ["rgb", {}], ["noise", {}]] })),

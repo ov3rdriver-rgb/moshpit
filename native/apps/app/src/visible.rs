@@ -19,6 +19,11 @@ fn truthy(p: &Value, k: &str) -> bool {
     }
 }
 
+/// The Blob tracker draws routed lines: connections, or a body's skeleton.
+fn routed(p: &Value) -> bool {
+    s(p, "links") != "none" || (s(p, "from") == "pose" && truthy(p, "skeleton"))
+}
+
 /// Whether `key` shows, given the params it lives with (missing params count as their defaults, which callers
 /// fill in before asking).
 pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
@@ -65,17 +70,27 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         ("ascii", "glitchBy") => p["glitch"].as_f64().unwrap_or(0.0) > 0.0,        ("blobs", "target" | "tol") => s(p, "from") == "colour",
         ("blobs", "groups") => s(p, "from") == "every colour",
         ("blobs", "sat") => matches!(s(p, "from"), "colour" | "every colour"),
-        ("blobs", "thr") => matches!(s(p, "from"), "bright" | "dark" | "motion"),
+        ("blobs", "thr") => matches!(s(p, "from"), "bright" | "dark" | "motion" | "saliency"),
+        ("blobs", "minSize") => !matches!(s(p, "from"), "faces" | "objects" | "pose"),
+        ("blobs", "minScore") => matches!(s(p, "from"), "objects" | "pose"),
+        ("blobs", "classes") => s(p, "from") == "objects",
+        ("blobs", "skeleton") => s(p, "from") == "pose",
+        ("blobs", "heat") => s(p, "from") == "saliency",
+        ("blobs", "radius") => matches!(s(p, "shape"), "rectangle" | "square"),
+        ("blobs", "fillOwn") => s(p, "shape") != "none" && matches!(s(p, "fill"), "hatch" | "solid"),
+        ("blobs", "fillColor") => s(p, "shape") != "none" && matches!(s(p, "fill"), "hatch" | "solid") && p["fillOwn"].as_bool().unwrap_or(false),
+        ("blobs", "color") => matches!(s(p, "palette"), "" | "one colour"),
         ("blobs", "gate" | "smooth") => p["trail"].as_f64().unwrap_or(0.0) > 0.0,
         ("blobs", "pad" | "fill") => s(p, "shape") != "none",
         ("blobs", "fillAmt") => s(p, "shape") != "none" && s(p, "fill") != "none",
         ("blobs", "markerSize" | "markerRot") => s(p, "marker") != "none",
         ("blobs", "stretch") => matches!(s(p, "marker"), "plus" | "cross"),
         ("blobs", "sides" | "markerFill") => s(p, "marker") == "polygon",
-        ("blobs", "route" | "maxLink") => s(p, "links") != "none",
-        ("blobs", "bend") => s(p, "links") != "none" && matches!(s(p, "route"), "spline" | "smooth bend"),
-        ("blobs", "balance") => s(p, "links") != "none" && matches!(s(p, "route"), "spline" | "smooth bend" | "step bend"),
-        ("blobs", "corner") => s(p, "links") != "none" && matches!(s(p, "route"), "smooth bend" | "step bend" | "traces"),
+        ("blobs", "maxLink") => s(p, "links") != "none",
+        ("blobs", "route") => routed(p),
+        ("blobs", "bend") => routed(p) && matches!(s(p, "route"), "spline" | "smooth bend"),
+        ("blobs", "balance") => routed(p) && matches!(s(p, "route"), "spline" | "smooth bend" | "step bend"),
+        ("blobs", "corner") => routed(p) && matches!(s(p, "route"), "smooth bend" | "step bend" | "traces"),
         ("blobs", "gridStep") => s(p, "grid") != "off",
         ("blobs", "units") => s(p, "grid") != "off" || matches!(s(p, "label"), "coordinates" | "dimensions" | "matrix"),
         ("blobs", "font" | "fontSize") => s(p, "label") != "none" || s(p, "grid") != "off",

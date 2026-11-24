@@ -1,6 +1,7 @@
-// The Motion window (MG1): a new motion comp from the bin lands on the timeline as a clip and opens EffectCraft's
-// editor; an edit made there (a text layer, through the editor's own command) comes back as one undo step, the
-// clip's picture changes, undo puts it back, and the comp's document is saved inside the project and reopens.
+// Motion graphics in the rack (MG1): + Motion makes a motion comp on the timeline with its clip selected; the
+// rack's operations (through app.motion) add a text layer that shows on the timeline, key its position so it
+// moves, put an EffectCraft effect on it; each is one undo step (undo puts the picture back), and the comp's
+// document is saved inside the project and reopens. The rack itself is screenshotted.
 // Needs `cargo build --release -p app` in native/ (NATIVE_APP picks another exe).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -17,7 +18,7 @@ const repo = join(root, '../..');
 const { PNG } = createRequire(join(repo, 'node_modules/.pnpm/pngjs@7.0.0/node_modules/pngjs/package.json'))('pngjs');
 const exe = process.env.NATIVE_APP ?? join(repo, 'native/target/release', process.platform === 'win32' ? 'app.exe' : 'app');
 if (!existsSync(exe)) throw new Error(`${exe} is missing: run cargo build --release -p app in native/`);
-const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-motioned-'));
+const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-motionrack-'));
 const controlFile = join(dir, 'control.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -50,42 +51,61 @@ const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math
 let session = await launch();
 try {
   const { rpc } = session;
-  const pixels = async (name) => { const out = join(dir, name); await rpc('render', { frame: 5, size: 256, out }); return PNG.sync.read(await readFile(out)).data; };
+  const pixels = async (name, frame = 0) => { const out = join(dir, name); await rpc('render', { frame, size: 256, out }); return PNG.sync.read(await readFile(out)).data; };
   const comp = (await rpc('state')).comp;
-  await rpc('run', { name: 'comp.set', args: { comp, frames: 60, longSide: 512 } });
-  const empty = await pixels('empty.png');
+  await rpc('run', { name: 'comp.set', args: { comp, frames: 90, longSide: 512 } });
 
-  // A new motion comp: in the bin with its document, on the timeline, open in the Motion window.
+  // + Motion: a motion comp in the bin (its document kept in the project), on the timeline, its clip selected.
   const made = await rpc('app.motion', { new: true });
-  await frames(rpc, 4);
+  await frames(rpc);
   const media = (await rpc('app.project')).media.find((m) => m.origin === 'motion');
-  assert.ok(media?.motion?.project, 'the motion comp keeps its document in the project');
-  assert.equal(made.editing, media.id, 'the Motion window edits it');
-  const clips = (await rpc('app.project')).comps[0].tracks.flatMap((t) => t.clips);
-  assert.ok(clips.some((k) => k.sources?.some((x) => x.media === media.id)), 'it is on the timeline');
+  assert.ok(media?.motion?.project && made.media === media.id, 'the motion comp keeps its document in the project');
+  assert.deepEqual(made.layers, [], 'it starts empty');
   const fresh = await pixels('fresh.png');
 
-  // An edit in the editor (a big white text layer): written back as one undo step, the picture changes.
-  await rpc('app.motion', { exec: { command: 'layer.newText', args: { text: 'MOSH', size: 300, fill: '#ffffff' } } });
-  await frames(rpc, 6);
-  const edited = (await rpc('app.project')).media.find((m) => m.id === media.id);
-  assert.notEqual(edited.hash, media.hash, 'the edit came back (its hash follows the document)');
+  // A text layer from the rack's operations: one undo step, drawn on the timeline.
+  const text = (await rpc('app.motion', { edit: { op: 'add', kind: 'text' } })).made;
+  await frames(rpc);
   const withText = await pixels('text.png');
-  assert.ok(diff(withText, fresh) > 0.5, `the text shows on the timeline (${diff(withText, fresh).toFixed(2)})`);
-
-  // Undo here: the document and the picture go back, and the editor follows.
+  assert.ok(diff(withText, fresh) > 0.5, `the text shows (${diff(withText, fresh).toFixed(2)})`);
   await rpc('undo');
-  await frames(rpc, 4);
-  assert.equal((await rpc('app.project')).media.find((m) => m.id === media.id).hash, media.hash, 'undo restores the document');
-  const undone = await pixels('undone.png');
-  assert.ok(diff(undone, fresh) < 0.3, `and the picture (${diff(undone, fresh).toFixed(2)})`);
+  await frames(rpc);
+  assert.ok(diff(await pixels('undone.png'), fresh) < 0.3, 'undo takes it away');
   await rpc('redo');
-  await frames(rpc, 4);
+  await frames(rpc);
 
-  // Saved inside the project, reopened in a new session: the same picture.
+  // Key its position (the rack's key toggle) at 0 s and move it at 2 s: frames 0 and 60 differ.
+  const project = await rpc('app.project');
+  const doc = project.media.find((m) => m.id === media.id).motion.project;
+  const findProp = (node, name) => {
+    if (node?.node === 'Prop' && node.name === name) return node;
+    for (const c of node?.children ?? []) { const f = findProp(c, name); if (f) return f; }
+    return null;
+  };
+  // Find the text layer's Position uid in the document (comps' layers carry their props trees).
+  let pos = null;
+  const walk = (v) => { if (pos || !v || typeof v !== 'object') return; if (v.id === text && v.props) { pos = findProp(v.props, 'Position'); return; } for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x); };
+  walk(doc);
+  assert.ok(pos?.uid, 'the text layer has a Position');
+  await rpc('app.motion', { edit: { op: 'animate', layer: text, prop: pos.uid, on: true, t: 0 } });
+  await rpc('app.motion', { edit: { op: 'set', layer: text, prop: pos.uid, value: { t: 'Vec3', v: [200, 150, 0] }, t: 2 } });
+  await frames(rpc);
+  const a = await pixels('key-a.png', 0);
+  const b = await pixels('key-b.png', 60);
+  assert.ok(diff(a, b) > 0.5, `the text moves between its keys (${diff(a, b).toFixed(2)})`);
+  const listed = (await rpc('app.motion', {})).layers;
+  assert.ok(listed[0].animated && listed[0].kind === 'text', 'the rack lists it, animated');
+
+  // An EffectCraft effect on it.
+  const fxPick = await rpc('app.motion', { edit: { op: 'effect', layer: text, effect: 'ec.blur.gaussian' } }).catch((e) => e);
+  assert.ok(!(fxPick instanceof Error), `an EffectCraft effect goes on (${fxPick.message ?? 'ok'})`);
+
+  // The rack shows the layers (a screenshot for a look), then save inside the project and reopen.
+  await frames(rpc, 4);
+  await rpc('app.screenshot', { out: join(repo, 'native/target/motion-rack-window.png') });
   const file = join(dir, 'motion.mosh');
   await rpc('save', { path: file });
-  await rpc('app.screenshot', { out: join(repo, 'native/target/motion-editor-window.png') });
+  const saved = await pixels('saved.png', 60);
   session.ws.close();
   session.app.kill();
   await sleep(500);
@@ -93,9 +113,9 @@ try {
   session = await launch([file]);
   await frames(session.rpc, 4);
   const out = join(dir, 'reopened.png');
-  await session.rpc('render', { frame: 5, size: 256, out });
-  assert.ok(diff(PNG.sync.read(await readFile(out)).data, withText) < 0.5, 'the reopened project draws the same text');
-  console.log('motion editor e2e: new motion comp, an edit in the Motion window, undo/redo, saved and reopened');
+  await session.rpc('render', { frame: 60, size: 256, out });
+  assert.ok(diff(PNG.sync.read(await readFile(out)).data, saved) < 0.5, 'the reopened project draws the same');
+  console.log('motion rack e2e: + Motion, a text layer, keys, an effect, undo/redo, saved and reopened');
   session.ws.close();
 } finally {
   session.app.kill();

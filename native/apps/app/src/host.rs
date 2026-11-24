@@ -370,8 +370,7 @@ impl Inbox {
                     let _ = r.reply.send(res);
                 }
                 "app.motion" => {
-                    // {new?: true, open?: media, close?: true, exec?: {command, args}}: the Motion window (exec runs one
-                    // of EffectCraft's commands in its editor, as a gesture there would). Answers what it edits.
+                    // {new?: true, edit?: op, media?}: a new motion comp, and the rack's motion operations on one.
                     #[cfg(feature = "motion")]
                     actions.push(Action::Motion(r.params.clone(), r.reply.clone()));
                     #[cfg(not(feature = "motion"))]

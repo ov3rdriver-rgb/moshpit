@@ -19,7 +19,7 @@ mod host;
 mod mixer;
 mod missing;
 #[cfg(feature = "motion")]
-mod motion_window;
+mod motion_rack;
 mod monitor;
 mod nodes;
 mod panels;
@@ -58,12 +58,9 @@ use theme::T;
 /// What the panels ask for; run after drawing.
 pub enum Action {
     Run(String, Value),
-    /// A new motion comp on the timeline at the playhead, opened in the Motion window.
+    /// A new motion comp on the timeline at the playhead, its clip selected (the rack shows its layers).
     #[cfg(feature = "motion")]
     NewMotion,
-    /// A motion comp (a media id) opened in the Motion window.
-    #[cfg(feature = "motion")]
-    OpenMotion(String),
     /// app.motion from the control API, and where its answer goes.
     #[cfg(feature = "motion")]
     Motion(Value, host::Reply),
@@ -376,9 +373,6 @@ pub struct App {
     scrub: scrub::Scrub,
     /// The revision the comp's length was last checked at.
     grown_rev: u64,
-    /// The Motion window (EffectCraft's editor on a motion comp).
-    #[cfg(feature = "motion")]
-    motion: motion_window::Motion,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -517,26 +511,8 @@ impl App {
                 #[cfg(feature = "motion")]
                 Action::Motion(p, reply) => {
                     drop(d);
-                    let mut res = Ok(Value::Null);
-                    if p["close"] == true {
-                        self.motion.close();
-                    }
-                    if p["new"] == true {
-                        res = self.new_motion(s).map(|_| Value::Null);
-                    }
-                    if let Some(id) = p["open"].as_str() {
-                        res = self.motion.open(id, &self.snap(), &self.lib.clone()).map(|_| Value::Null);
-                    }
-                    if let Some(e) = p.get("exec").filter(|e| e.is_object()) {
-                        res = self.motion.exec(e["command"].as_str().unwrap_or(""), &e["args"]);
-                    }
-                    let _ = reply.send(res.map(|r| json!({ "editing": self.motion.editing(), "result": r })));
+                    let _ = reply.send(self.motion_api(&p, s));
                     Ok(())
-                }
-                #[cfg(feature = "motion")]
-                Action::OpenMotion(id) => {
-                    drop(d);
-                    self.motion.open(&id, s, &self.lib)
                 }
                 Action::Automate(target, kind) => {
                     drop(d);
@@ -1042,8 +1018,35 @@ impl App {
 
     /// A new generator (controller.ts addGenerator): into the bin at the comp's size, then onto the timeline at the
     /// playhead, one undo step.
+    /// app.motion: `{new: true}` makes a motion comp (as + Motion); `{edit: op, media?}` applies one of the rack's
+    /// operations (`motion::edit::Op`) to a motion comp (the selected clip's when no media is given), one undo step.
+    /// Answers the motion comp's media id, what the edit made (a new layer's id) and its layers.
+    #[cfg(feature = "motion")]
+    fn motion_api(&mut self, p: &Value, s: &Snap) -> Result<Value, String> {
+        if p["new"] == true {
+            self.new_motion(s)?;
+        }
+        let s = self.snap();
+        let media = match p["media"].as_str() {
+            Some(m) => m.to_string(),
+            None => s.selected_clip().and_then(|(_, k)| motion_rack::media_of(&s, k)).and_then(|m| m["id"].as_str()).map(str::to_string).ok_or("Select a clip of a motion comp (or pass media).")?,
+        };
+        let mut made = Value::Null;
+        if let Some(e) = p.get("edit").filter(|e| e.is_object()) {
+            let op: motion::edit::Op = serde_json::from_value(e.clone()).map_err(|e| format!("app.motion edit: {e}"))?;
+            let m = s.project["media"].as_array().into_iter().flatten().find(|m| m["id"] == media.as_str()).ok_or("No such motion comp.")?;
+            let mut project = motion::project_of(&m["motion"])?;
+            made = json!(motion::edit::apply(&mut project, &op)?);
+            let doc = motion::doc_of(&project, m["motion"]["dir"].as_str());
+            self.ctl.doc().run("media.motion", &session::files::motion_update(&media, &doc)?)?;
+        }
+        let s = self.snap();
+        let m = s.project["media"].as_array().into_iter().flatten().find(|m| m["id"] == media.as_str()).cloned().unwrap_or_default();
+        Ok(json!({ "media": media, "made": made, "layers": motion_rack::layers_json(&m) }))
+    }
+
     /// A new motion comp: one empty composition at the comp's size, rate and length, on the timeline at the playhead
-    /// (one undo step), opened in the Motion window.
+    /// (one undo step), its clip selected so the rack shows its layers.
     #[cfg(feature = "motion")]
     fn new_motion(&mut self, s: &Snap) -> Result<(), String> {
         let (w, h) = commands::doc::comp_size(&s.project, &s.comp, s.comp["longSide"].as_f64().unwrap_or(1024.0), 0);
@@ -1059,8 +1062,10 @@ impl App {
         let placed = self.place_as(media.as_str().unwrap_or(""), &self.snap(), Some(&key));
         self.ctl.doc().end_merge();
         placed?;
-        self.motion.open(media.as_str().unwrap_or(""), &self.snap(), &self.lib.clone())?;
-        self.status = format!("Added {name}: it's open in the Motion window.");
+        let snap = self.snap();
+        let clip = snap.project["comps"].as_array().into_iter().flatten().flat_map(|c| c["tracks"].as_array().into_iter().flatten()).flat_map(|t| t["clips"].as_array().into_iter().flatten()).find(|k| k["sources"][0]["media"] == media).and_then(|k| k["id"].as_str()).map(str::to_string);
+        self.ctl.doc().selected = clip;
+        self.status = format!("Added {name}: add text and shapes to it on the rack.");
         Ok(())
     }
 
@@ -1831,7 +1836,7 @@ impl eframe::App for App {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let s = self.snap();
         let mut actions = vec![];
@@ -2036,9 +2041,6 @@ impl eframe::App for App {
         }
         let bg = s.comp["background"].as_str().unwrap_or("").to_string();
         self.perform.output_window(&ctx, self.monitor.texture(), &bg);
-        // The Motion window (EffectCraft's editor on a motion comp), in its own OS window.
-        #[cfg(feature = "motion")]
-        self.motion.show(&ctx, frame, &s, &mut actions);
         if let Some(d) = &mut self.export_dialog {
             match d.show(&ctx, &s) {
                 exports::Choice::Open => {}
@@ -2269,8 +2271,6 @@ fn main() -> eframe::Result {
                 status_log: vec![],
                 scrub: scrub::Scrub::new(lib.clone()),
                 grown_rev: 0,
-            #[cfg(feature = "motion")]
-            motion: Default::default(),
                 bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,

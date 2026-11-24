@@ -892,18 +892,15 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - three new goldens and an output-mode test in `engine/tests/modes.rs`;
   - saliency and drawing on black in `modes-native.mjs`.
 
-## Native: the Motion window, EffectCraft's editor in the app (MG1, 2026-11-24)
+## Native: motion graphics in the rack (MG1, 2026-11-24)
 
-- **The editor:** EffectCraft's own editor (`effectcraft-ui-egui`) runs in the app, in a Motion window of its own (an egui viewport), on a motion comp.
-- **Bin and timeline:**
-  - **+ Motion** in the bin makes a new motion comp at the comp's size and rate, puts it on the timeline, and opens it in the Motion window.
-  - Double-click a motion comp in the bin, or use **Edit in the Motion window** on its clip, to reopen it.
-- **Storage:** motion comps live inside the `.mosh` project, in the media item's `motion` field. Importing an `.ecproj` copies it in. Footage paths are still read from the file's folder.
-- **Edits:** each finished edit in the editor is written back with the native-only command `media.motion`, as one undo step. The comp's hash follows its document, so the timeline and monitor redraw at once. Our undo and redo reload the editor.
-- **Dependencies:** the workspace builds on EffectCraft's egui and winit forks (their `[patch]` entries repeated at our root). The wasm-bindgen family is held at their 0.2.129.
-- **Control API:** `app.motion {new?, open?, close?, exec?: {command, args}}`. `exec` runs one of the editor's commands.
-- **Tests:** `motion-editor-native.mjs` covers:
-  - a new comp;
-  - a text layer added in the editor showing on the timeline;
-  - undo and redo;
-  - save and reopen.
+- **+ Motion** in the bin makes a motion comp at the comp's size and rate, puts it on the timeline, and selects its clip. Motion comps are kept inside the `.mosh` file, in the media item's `motion`. An imported `.ecproj` is copied in.
+- **The rack's Motion layers section** (with a motion clip selected):
+  - **Layers:** add text, rectangle, ellipse, star, polygon, solid or null; pick, rename (double-click), show/hide, reorder, duplicate, delete.
+  - **The picked layer's properties**, generated from EffectCraft's property tree: transform, the text (content, size, tracking, fill, font, justification, stroke), shape contents and effects.
+  - **Keys and expressions:** a key toggle at the playhead (right-click stops animating), previous/next key, an expression per property, and `+ Effect…` from EffectCraft's library (searchable).
+- **Edits:** every edit runs `motion::edit` on the document and writes it back with the native-only `media.motion`, one undo step each (a drag is one step), and draws at once.
+- **Removed:** a first version that ran EffectCraft's own editor in a separate Motion window was built and dropped the same day: a second window was poor for the workflow (DECISIONS.md). Its egui and winit forks went with it.
+- **Control API and tests:**
+  - `app.motion {new?, edit?: op, media?}` drives the same operations.
+  - The tests are `crates/motion/tests/edit.rs` and `motion-rack-native.mjs`.

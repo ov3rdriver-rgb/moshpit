@@ -17,7 +17,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub mod demo;
+pub mod edit;
 pub use effectcraft_project::Project;
+/// EffectCraft's value and project types, for the rack.
+pub use effectcraft_keyframe as keyframe;
+pub use effectcraft_project as ec;
 
 /// Decoded media for footage layers, implemented over Moshpit's media library by the session.
 pub trait Media: Send + Sync {

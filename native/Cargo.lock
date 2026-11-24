@@ -133,6 +133,7 @@ dependencies = [
  "mimalloc",
  "model",
  "modulate",
+ "motion",
  "platform",
  "rfd",
  "serde_json",
@@ -2885,6 +2886,7 @@ name = "motion"
 version = "0.0.1"
 dependencies = [
  "effectcraft-color",
+ "effectcraft-effects",
  "effectcraft-expr",
  "effectcraft-keyframe",
  "effectcraft-project",
@@ -2892,6 +2894,8 @@ dependencies = [
  "effectcraft-render",
  "effectcraft-time",
  "engine",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

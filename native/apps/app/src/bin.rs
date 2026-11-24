@@ -60,7 +60,7 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
             }
         }
         #[cfg(feature = "motion")]
-        if ui.small_button("+ Motion").on_hover_text("A new motion comp (AE-style: text, shapes, keyframes, expressions) at the comp's size, opened in the Motion window").clicked() {
+        if ui.small_button("+ Motion").on_hover_text("A new motion comp (AE-style: text, shapes, keyframes, expressions) at the comp's size, on the timeline; its layers are on the rack").clicked() {
             actions.push(Action::NewMotion);
         }
     });
@@ -151,22 +151,16 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
                 })
                 .response
                 .interact(egui::Sense::click_and_drag())
-                .on_hover_text(if m["origin"] == "motion" { "Drag onto a track (Alt inserts) or the rack. Double-click edits it in the Motion window; + puts it at the playhead" } else { "Drag onto a track (Alt inserts) or the rack (a source of the clip). Click to pick it for F9 insert, F10 overwrite, F11 replace, F12 on top, Shift+F12 append; double-click puts it at the playhead" });
+                .on_hover_text("Drag onto a track (Alt inserts) or the rack (a source of the clip). Click to pick it for F9 insert, F10 overwrite, F11 replace, F12 on top, Shift+F12 append; double-click puts it at the playhead");
             rects.insert(id.clone(), json!([r.rect.left(), r.rect.top(), r.rect.right(), r.rect.bottom()]));
             r.dnd_set_drag_payload(crate::drops::BinItem::Media(id.clone()));
             if r.clicked() {
                 actions.push(Action::BinSelect(Some(id.clone())));
             }
-            let motion = m["origin"] == "motion";
             if r.double_clicked() {
-                // A motion comp opens in the Motion window; anything else goes on the timeline.
-                actions.push(if motion { Action::OpenMotion(id.clone()) } else { Action::Place(id.clone()) });
+                actions.push(Action::Place(id.clone()));
             }
             r.context_menu(|ui| {
-                if motion && ui.button("Edit in the Motion window").clicked() {
-                    actions.push(Action::OpenMotion(id.clone()));
-                    ui.close();
-                }
                 if ui.button("Put on the timeline").clicked() {
                     actions.push(Action::Place(id.clone()));
                     ui.close();

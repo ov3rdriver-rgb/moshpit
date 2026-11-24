@@ -297,14 +297,15 @@ It stays the daily driver until N4. Bug fixes and small features continue; large
 
 ## Motion graphics (MG1–MG4), after E0
 
-The owner's plan (2026-11-24): EffectCraft's editor embedded in the app (DECISIONS.md); motion comps nested in Moshpit comps, with Moshpit's glitch and music timeline on top. Order: MG1 → MG4, the N6 switch-over items after.
+The owner's plan (2026-11-24): motion graphics edited in our rack over EffectCraft's project model and renderer (DECISIONS.md); motion comps nested in Moshpit comps, with Moshpit's glitch and music timeline on top. Order: MG1 → MG4, the N6 switch-over items after.
 
-### MG1: Embed the editor, large
-- [x] The workspace builds on EffectCraft's egui fork (the commit their editor pins), with `effectcraft-ui-egui` and the craft libraries; every native test still passes (2026-11-24: their `[patch]` entries repeated at our root, the wasm-bindgen family held at their 0.2.129).
-- [x] Motion comps live inside the `.mosh` project (no separate `.ecproj` needed; importing one copies it in); the bin makes a new one (origin `motion`, the document in the item's `motion`, an optional field, so no migration; `media.motion` writes edits).
-- [x] Double-clicking a motion comp in the bin (or Edit in the Motion window on its clip) opens EffectCraft's editor on it in the app (a Motion window), on our GPU device.
-- [x] Edits there show in our timeline and monitor at once, one undo step each in our history; save and reopen keep them (`motion-editor-native.mjs`). Still open: the editor's own File menu acts on its session, its theme shares the context with ours (swapped per frame), and it composites on the CPU (our GPU device isn't handed over yet).
-
+### MG1: Motion graphics in the rack, large
+Replaces the first MG1 (EffectCraft's editor in a Motion window, built and tried 2026-11-24; the owner found the second window poor for the workflow: DECISIONS.md).
+- [x] The Motion window, `effectcraft-ui-egui`, `effectcraft-engine` and EffectCraft's egui/winit forks are gone; the workspace is back on stock egui.
+- [x] Motion comps live inside the `.mosh` project (importing an `.ecproj` copies it in); the bin makes a new one; `media.motion` writes edits, one undo step each.
+- [x] With a clip of a motion comp selected, the rack shows its layers (add text, shape, solid, null; rename, reorder, duplicate, delete, show/hide) and the selected layer's properties, generated from its property tree: transform, text, shape contents, effects (EffectCraft's library).
+- [x] Keyframes at the playhead (a key toggle per property, previous/next key), expressions per property; edits draw on the monitor at once (`motion::edit`, `apps/app/src/motion_rack.rs`; `crates/motion/tests/edit.rs`, `motion-rack-native.mjs`).
+- [ ] Next: keys as a lane on our timeline (on the beat grid), dragging layers on the monitor, the pen tool, text animators, masks, parenting.
 ### MG2: Both ways, and music, large
 - [ ] Moshpit media and comps as footage inside motion comps.
 - [ ] Tempo, beats and audio features in expressions (`beat`, `bar`, `audio("kick")`) and our modulators (LFOs, audio followers, MIDI, OSC) on motion-comp properties.

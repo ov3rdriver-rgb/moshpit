@@ -15,6 +15,7 @@ expressions = ["dep:effectcraft-expr"]
 [dependencies]
 engine = { workspace = true }
 serde_json = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 # EffectCraft (MIT OR Apache-2.0), pinned to one commit; updated on purpose only.
 effectcraft-project = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 effectcraft-render = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
@@ -22,4 +23,5 @@ effectcraft-keyframe = { git = "https://github.com/storytold/effectcraft", rev =
 effectcraft-time = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 effectcraft-raster = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 effectcraft-color = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
+effectcraft-effects = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 effectcraft-expr = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102", optional = true }

@@ -1979,19 +1979,6 @@ impl View {
                         ui.close();
                     }
                 }
-                // A motion comp: edit it in the Motion window.
-                #[cfg(feature = "motion")]
-                {
-                    let motion = find_clip(s, id).and_then(|(_, _, k)| {
-                        k["sources"].as_array()?.iter().filter_map(|x| x["media"].as_str()).find(|m| s.project["media"].as_array().is_some_and(|ms| ms.iter().any(|it| it["id"] == *m && it["origin"] == "motion"))).map(str::to_string)
-                    });
-                    if let Some(m) = motion
-                        && ui.button("Edit in the Motion window").clicked()
-                    {
-                        actions.push(Action::OpenMotion(m));
-                        ui.close();
-                    }
-                }
                 // A group (a clip of a comp nothing else uses): its tracks come back in its place.
                 if commands::group_of(&s.project, id).ok().flatten().is_some() && ui.button("Ungroup").on_hover_text("Put the group's tracks back in its place (its chain goes)").clicked() {
                     actions.push(Action::Run("track.ungroup".into(), clip.clone()));

@@ -178,3 +178,16 @@ The owner chose option 1: authoring of AE-style motion graphics uses EffectCraft
 - **Rejected:**
   - Building our own panels first: too slow to reach AE parity.
   - Editing in EffectCraft as a separate app: two apps, no shared timeline.
+
+## Motion graphics in the rack, not EffectCraft's editor (2026-11-24, owner's call, replacing the entry above)
+
+The owner tried the embedded editor in its own Motion window and found the workflow poor: a second window, with a second look and a second set of menus. Motion graphics are edited in our own rack instead.
+
+- **The rack:** when a clip of a motion comp is selected, the rack shows its layers and the selected layer's properties, generated from EffectCraft's property tree the way effect controls are generated from our schemas. It also holds keyframes at the playhead and expressions.
+- **Underneath:** EffectCraft's project model and renderer, and its effects library and expressions.
+- **Dropped:**
+  - the Motion window;
+  - `effectcraft-ui-egui` and `effectcraft-engine`;
+  - EffectCraft's egui and winit forks, so the workspace is back on stock egui 0.37;
+  - the pinned wasm-bindgen.
+- **Added back as rack features over time:** their pen tool, graph editor, text animators and Character/Paragraph panels.

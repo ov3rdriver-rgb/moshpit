@@ -39,11 +39,14 @@ pub struct View {
     /// Soloed effects, by chain (target): the one playing alone, and the others that were on before (switched back
     /// on when the solo ends).
     solo: std::collections::HashMap<String, (String, Vec<String>)>,
+    /// The motion section (a clip of a motion comp): its layers and properties.
+    #[cfg(feature = "motion")]
+    motion: crate::motion_rack::State,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { size_free: false, preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default() }
+        View { size_free: false, preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), #[cfg(feature = "motion")] motion: Default::default() }
     }
 }
 
@@ -1105,6 +1108,11 @@ impl View {
             });
         }
 
+        // A clip of a motion comp: its layers and their properties.
+        #[cfg(feature = "motion")]
+        if let Some(m) = crate::motion_rack::media_of(s, clip) {
+            self.motion.show(ui, s, clip, m, actions);
+        }
         ui.separator();
         theme::heading(ui, "Sources");
         for (i, src) in sources.iter().enumerate() {

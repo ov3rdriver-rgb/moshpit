@@ -144,7 +144,7 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
                         }
                         line += &format!(" · used {uses}×");
                         ui.label(RichText::new(line).small().color(T.dim));
-                        if let Some(t) = thumbs.tempo(m).filter(|_| m.get("audio").is_some_and(|a| a.is_object()) || m["video"]["hasAudio"] == true) {
+                        if let Some(t) = thumbs.tempo(ui.ctx(), m) {
                             ui.label(RichText::new(t).small().color(T.accent));
                         }
                     });

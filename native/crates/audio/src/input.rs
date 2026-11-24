@@ -227,4 +227,7 @@ impl<S: FeatureSampler> FeatureSampler for LiveSampler<S> {
     fn onsets(&self, track: &str) -> Vec<f64> {
         if track == LIVE_TRACK { vec![] } else { self.inner.as_ref().map_or(vec![], |s| s.onsets(track)) }
     }
+    fn hits(&self, track: &str, kind: &str) -> Vec<f64> {
+        if track == LIVE_TRACK { vec![] } else { self.inner.as_ref().map_or(vec![], |s| s.hits(track, kind)) }
+    }
 }

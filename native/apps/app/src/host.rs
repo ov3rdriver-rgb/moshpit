@@ -175,6 +175,7 @@ impl Inbox {
                         "split" => Some(Action::Split),
                         "closeGap" => Some(Action::CloseGap),
                         "addMosh" => Some(Action::AddMosh),
+                        "detectTempo" => Some(Action::DetectTempo),
                         "transition" => Some(Action::ToggleTransition),
                         "link" => p["clip"].as_str().map(|c| Action::ToggleLink(c.to_string())),
                         "group" => p["tracks"].as_array().map(|t| Action::GroupTracks(t.iter().filter_map(Value::as_str).map(str::to_string).collect())),

@@ -17,11 +17,13 @@ pub const PEAKS: f64 = 100.0;
 enum Job {
     Picture { key: String, item: Value, seconds: f64 },
     Wave { key: String, path: String },
+    Analysis { hash: String, path: String },
 }
 
 enum Made {
     Picture(String, Result<engine::Frame, String>),
     Wave(String, Result<Vec<f32>, String>),
+    Analysis(String, Result<audio::Analysis, String>),
 }
 
 pub struct Thumbs {
@@ -29,8 +31,9 @@ pub struct Thumbs {
     rx: Receiver<Made>,
     pictures: HashMap<String, Option<TextureHandle>>,
     waves: HashMap<String, Option<Arc<Vec<f32>>>>,
-    /// BPM and key lines from the analyses kept on disk (read once; None: not analysed yet).
-    tempos: HashMap<String, Option<String>>,
+    /// Analyses of sounds (tempo, key, beats, downbeats, transients) by media hash: made in the background the
+    /// first time a sound is shown, as the Electron app analysed on import, and kept on disk.
+    analyses: HashMap<String, Option<Arc<audio::Analysis>>>,
     asked: HashSet<String>,
 }
 
@@ -83,6 +86,7 @@ impl Thumbs {
                 let made = match j {
                     Job::Picture { key, item, seconds } => Made::Picture(key, picture(&lib, &item, seconds)),
                     Job::Wave { key, path } => Made::Wave(key, peaks(&lib, &path)),
+                    Job::Analysis { hash, path } => Made::Analysis(hash.clone(), audio::cache::analysis_for(&lib, &path, &hash)),
                 };
                 if done.send(made).is_err() {
                     return;
@@ -90,7 +94,7 @@ impl Thumbs {
                 ctx.request_repaint();
             }
         });
-        Thumbs { tx, rx, pictures: HashMap::new(), waves: HashMap::new(), tempos: HashMap::new(), asked: HashSet::new() }
+        Thumbs { tx, rx, pictures: HashMap::new(), waves: HashMap::new(), analyses: HashMap::new(), asked: HashSet::new() }
     }
 
     fn take(&mut self, ctx: &egui::Context) {
@@ -102,6 +106,9 @@ impl Thumbs {
                 }
                 Made::Wave(key, r) => {
                     self.waves.insert(key, r.ok().map(Arc::new));
+                }
+                Made::Analysis(hash, r) => {
+                    self.analyses.insert(hash, r.ok().map(Arc::new));
                 }
             }
         }
@@ -125,28 +132,51 @@ impl Thumbs {
         None
     }
 
-    /// "128 BPM · F minor" for an item with sound that has been analysed (Detect, or audio-driven renders).
-    pub fn tempo(&mut self, m: &Value) -> Option<String> {
-        let hash = m["hash"].as_str()?.to_string();
-        self.tempos
-            .entry(hash.clone())
-            .or_insert_with(|| {
-                audio::cache::cached(&hash).map(|a| {
-                    let mut t = format!("{:.0} BPM", a.tempo.bpm);
-                    if let Some(k) = a.key.filter(|k| k.confidence >= 0.05) {
-                        t += &format!(" · {}", k.name);
-                    }
-                    t
-                })
-            })
-            .clone()
+    /// A sound's analysis (an item with audio, or a video with sound), once it's made: kept on disk from before, or
+    /// made now in the background.
+    pub fn analysis(&mut self, ctx: &egui::Context, m: &Value) -> Option<Arc<audio::Analysis>> {
+        self.take(ctx);
+        let has_sound = m.get("audio").is_some_and(|a| a.is_object()) || m["video"]["hasAudio"] == true;
+        let (hash, path) = (m["hash"].as_str()?.to_string(), m["path"].as_str()?);
+        if !has_sound {
+            return None;
+        }
+        if let Some(a) = self.analyses.get(&hash) {
+            return a.clone();
+        }
+        if let Some(a) = audio::cache::cached(&hash) {
+            let a = Arc::new(a);
+            self.analyses.insert(hash, Some(a.clone()));
+            return Some(a);
+        }
+        if self.asked.insert(format!("analysis:{hash}")) {
+            let _ = self.tx.send(Job::Analysis { hash, path: path.to_string() });
+        }
+        None
     }
 
-    /// Forget the tempo lines (after a detection, so they read the new analyses).
+    /// "128 BPM · F minor" for an item with sound ("analysing…" while that runs).
+    pub fn tempo(&mut self, ctx: &egui::Context, m: &Value) -> Option<String> {
+        if m.get("audio").is_none_or(|a| !a.is_object()) && m["video"]["hasAudio"] != true {
+            return None;
+        }
+        Some(match self.analysis(ctx, m) {
+            Some(a) => {
+                let mut t = format!("{:.0} BPM", a.tempo.bpm);
+                if let Some(k) = a.key.as_ref().filter(|k| k.confidence >= 0.05) {
+                    t += &format!(" · {}", k.name);
+                }
+                t
+            }
+            None => "analysing…".into(),
+        })
+    }
+
+    /// Forget the analyses read (after a detection made new ones).
     pub fn forget_tempos(&mut self) {
-        self.tempos.clear();
+        self.analyses.clear();
+        self.asked.retain(|k| !k.starts_with("analysis:"));
     }
-
     /// The waveform of a media item with sound (peaks at PEAKS a second, 0-1), when it's ready.
     pub fn wave(&mut self, ctx: &egui::Context, m: &Value) -> Option<Arc<Vec<f32>>> {
         self.take(ctx);

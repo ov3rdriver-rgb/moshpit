@@ -13,7 +13,15 @@ use std::sync::mpsc::{Receiver, channel};
 /// The comp-time offset of the first downbeat from a clip's analysis: the clip's first beat folded into one beat
 /// period, and a beat just before zero (analysis jitter) taken as zero.
 pub fn comp_offset(bpm: f64, analysed_offset: f64, clip_start_seconds: f64, clip_in: f64) -> f64 {
-    let period = 60.0 / bpm;
+    fold_offset(60.0 / bpm, analysed_offset, clip_start_seconds, clip_in)
+}
+
+/// The same folded into one bar (eats beats): the first downbeat's place, so the bar lines match the song's.
+pub fn bar_offset(bpm: f64, beats: f64, downbeat: f64, clip_start_seconds: f64, clip_in: f64) -> f64 {
+    fold_offset(60.0 / bpm * beats.max(1.0), downbeat, clip_start_seconds, clip_in)
+}
+
+fn fold_offset(period: f64, analysed_offset: f64, clip_start_seconds: f64, clip_in: f64) -> f64 {
     let first = clip_start_seconds + (analysed_offset - clip_in);
     let mut o = first.rem_euclid(period);
     if period - o < 0.05 {
@@ -48,8 +56,12 @@ pub fn detect_media(m: &Value, start: f64, clip_in: f64, lib: &Arc<Library>, ctx
     std::thread::spawn(move || {
         let r = audio::cache::analysis_for(&lib, &path, &hash).map(|a| {
             let bpm = a.tempo.bpm;
-            let offset = comp_offset(bpm, a.tempo.offset, start, clip_in);
-            let mut msg = format!("Tempo {bpm} BPM");
+            // The first detected downbeat sets bar 1 (analyses before downbeats: the first beat).
+            let offset = match a.downbeats.first() {
+                Some(d) => bar_offset(bpm, 4.0, *d, start, clip_in),
+                None => comp_offset(bpm, a.tempo.offset, start, clip_in),
+            };
+            let mut msg = format!("Tempo {bpm} BPM, bar 1 on the downbeat");
             if let Some(k) = &a.key {
                 msg += &format!(", key {}", k.name);
             }
@@ -135,5 +147,7 @@ mod tests {
         assert_eq!(comp_offset(120.0, 0.1, 0.0, 0.3), 0.3);
         // Just before a beat: zero.
         assert_eq!(comp_offset(120.0, 0.48, 0.0, 0.0), 0.0);
+    // A downbeat 2.3 s in at 120 BPM (bars of 2 s): bar 1 at 0.3 s.
+    assert_eq!(bar_offset(120.0, 4.0, 2.3, 0.0, 0.0), 0.3);
     }
 }

@@ -7,8 +7,12 @@ use crate::{Action, Snap};
 use eframe::egui::{self, RichText};
 use serde_json::{Value, json};
 
-const TRIGGER_SOURCES: [(&str, &str); 6] = [
-    ("onset", "Onsets: hits detected in an audio track (kicks, snares, plucks)"),
+const TRIGGER_SOURCES: [(&str, &str); 10] = [
+    ("onset", "Onsets: every hit detected in an audio track (kicks, snares, plucks)"),
+    ("kick", "Kicks: the low hits of an audio track (detected, like a DJ app's red transients)"),
+    ("snare", "Snares: the mid hits of an audio track (snares, claps)"),
+    ("hat", "Hats: the high hits of an audio track (hats, cymbals, shakers)"),
+    ("downbeat", "Downbeats: the first beat of each bar detected in an audio track's sound (follows the song, not the comp tempo)"),
     ("beat", "Every beat of the comp tempo"),
     ("bar", "Every bar of the comp tempo"),
     ("marker", "Every timeline marker"),
@@ -266,7 +270,7 @@ pub fn triggers(ui: &mut egui::Ui, s: &Snap, actions: &mut Vec<Action>) {
                         }
                     });
                     match source.as_str() {
-                        "onset" => {
+                        "onset" | "kick" | "snare" | "hat" | "downbeat" => {
                             let cur = t["track"].as_str().unwrap_or("").to_string();
                             let audio = s.comp["audio"].as_array().cloned().unwrap_or_default();
                             let name = match cur.as_str() {

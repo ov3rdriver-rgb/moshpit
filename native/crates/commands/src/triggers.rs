@@ -6,7 +6,8 @@ use crate::*;
 use model::ids::uid;
 use serde_json::{Value, json};
 
-pub const TRIGGER_SOURCES: [&str; 6] = ["onset", "beat", "bar", "marker", "midi note", "osc"];
+/// The last four are native only: detected kicks, snares and hats (transients by band) and bars (downbeats) of a track's sound.
+pub const TRIGGER_SOURCES: [&str; 10] = ["onset", "beat", "bar", "marker", "midi note", "osc", "kick", "snare", "hat", "downbeat"];
 pub const TRIGGER_ACTIONS: [&str; 6] = ["reseed", "toggle", "gate", "recipe", "resample", "take"];
 const SHAPE: &str = "{on?, source?: \"onset\"|\"beat\"|\"bar\"|\"marker\", track?, every?, chance?, action?: \"reseed\"|\"toggle\"|\"gate\"|\"recipe\"|\"resample\"|\"take\", effect?, clip?, recipes?: string[], hold?}";
 

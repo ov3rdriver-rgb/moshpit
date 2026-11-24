@@ -51,6 +51,7 @@ fn synth_analysis() -> FeatureData {
         bands: (0..8).map(|b| a(&|i| i * (b + 3) * 7 + b * 50)).collect(),
         flux: a(&|i| i * 13),
         onsets: vec![0.25, 0.61, 1.0, 1.37, 1.92, 2.5, 3.1, 3.6, 4.4],
+        ..Default::default()
     }
 }
 

@@ -99,6 +99,9 @@ impl FeatureSampler for Focus<'_> {
     fn onsets(&self, track: &str) -> Vec<f64> {
         self.inner.onsets(track)
     }
+    fn hits(&self, track: &str, kind: &str) -> Vec<f64> {
+        self.inner.hits(track, kind)
+    }
 }
 
 /// Each effect's strength settings and their neutral (dry) values: what Dry/wet and Chaos scale. Effects missing

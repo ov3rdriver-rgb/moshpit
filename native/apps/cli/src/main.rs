@@ -299,6 +299,8 @@ fn analyze_cmd(args: Vec<String>) -> Result<()> {
     }
     let key = a.key.as_ref().map(|k| format!("{} ({:.0}% sure)", k.name, k.confidence * 100.0)).unwrap_or_default();
     println!("{input}: {:.1} s, {} BPM ({:.0}% sure), first beat at {} s, {} onsets, key {key}, in {} ms", a.duration, a.tempo.bpm, a.tempo.confidence * 100.0, a.tempo.offset, a.onsets.len(), t.elapsed().as_millis());
+    let band = |b: &str| a.transients.iter().filter(|x| x.band == b).count();
+    println!("  {} beats, {} bars (first downbeat at {} s), transients: {} low, {} mid, {} high", a.beats.len(), a.downbeats.len(), a.downbeats.first().map_or("-".into(), |d| d.to_string()), band("low"), band("mid"), band("high"));
     Ok(())
 }
 

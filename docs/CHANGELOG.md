@@ -904,3 +904,26 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 - **Control API and tests:**
   - `app.motion {new?, edit?: op, media?}` drives the same operations.
   - The tests are `crates/motion/tests/edit.rs` and `motion-rack-native.mjs`.
+
+## Native: beats, bars and transients, DJ-software style (2026-11-24)
+
+- **What the analysis finds** (`audio/src/analysis.rs`, analysis version 2; analyses kept from before are made again):
+  - **Beat grid:** every beat, tracked by dynamic programming (Ellis 2007), so the grid follows drift and pushed beats. On a song speeding up from 118 to 124 BPM the tracked beats hit 100% while one fixed grid hits 50%.
+  - **Downbeats:** the first beat of each 4/4 bar, from where the low end hits and the harmony changes.
+  - **Transients:** each hit with its strength and band:
+    - **low** (kicks, bass): the low end rises at least half as much as the mids;
+    - **high** (hats, cymbals) or **mid** (snares, claps): split by the centre of the hit's energy, at a line found from each song.
+    - Faint ones (tails, ghost notes) are left out.
+  - The onsets, tempo and key are unchanged and still match the TypeScript analysis.
+- **The app:**
+  - Sounds are analysed in the background the first time they're shown (as the Electron app did on import). The bin shows "analysing…", then BPM and key.
+  - **Detect** puts bar 1 on the first detected downbeat.
+  - Audio clips show their beats (faint), downbeats (orange) and transients: red low, yellow mid, cyan high. **Beats & hits** in the timeline's view options turns them off.
+  - Downbeats and clear transients are snap targets.
+- **Triggers:** new sources **kick**, **snare**, **hat** and **downbeat** (a track's detected low, mid and high hits, and its bars).
+- **CLI:** `cli analyze` reports beats, bars and transients by band.
+- **Test material:** `cargo run -p audio --example groove -- out.wav` writes a test groove.
+- **Tests:**
+  - `audio/tests/beats.rs`: a steady and a drifting groove with known beats, bars, kicks, snares and hats;
+  - `modulate/tests/hits.rs`: hit triggers placed through clips;
+  - `beats-native.mjs`: in the window.

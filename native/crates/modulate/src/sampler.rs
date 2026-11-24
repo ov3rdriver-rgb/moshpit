@@ -20,6 +20,19 @@ pub trait FeatureSampler {
     fn onset_count(&self, track: &str, seconds: f64) -> f64;
     /// Every onset on the track, in comp seconds, ascending.
     fn onsets(&self, track: &str) -> Vec<f64>;
+    /// Detected hits of one kind on the track, in comp seconds, ascending: "kick", "snare" and "hat" (the
+    /// transients in the low, mid and high bands) and "downbeat" (the first beat of each detected bar).
+    fn hits(&self, _track: &str, _kind: &str) -> Vec<f64> {
+        vec![]
+    }
+}
+
+/// A transient as the analysis keeps it.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Hit {
+    pub t: f64,
+    #[serde(default)]
+    pub band: String,
 }
 
 /// The analysis of one audio file (the media package's AudioAnalysis): values 0–255 at `rate` per second.
@@ -31,6 +44,11 @@ pub struct FeatureData {
     pub flux: Vec<f64>,
     /// Seconds into the file.
     pub onsets: Vec<f64>,
+    /// The transients with their bands, and the downbeats (analyses from version 2).
+    #[serde(default)]
+    pub transients: Vec<Hit>,
+    #[serde(default)]
+    pub downbeats: Vec<f64>,
 }
 
 /// A sampler over a timeline's audio tracks, with analysis looked up by media hash.
@@ -49,6 +67,22 @@ impl FileSampler {
             }
         }
         FileSampler { tracks, hash_of: media.iter().cloned().collect(), analysis }
+    }
+    /// Times (seconds into each file, from of) as comp seconds, for the clips that play them, ascending.
+    fn times(&self, track: &str, of: &dyn Fn(&FeatureData) -> Vec<f64>) -> Vec<f64> {
+        let Some((t, fps)) = self.tracks.get(track) else { return vec![] };
+        let mut out = Vec::new();
+        for k in &t.clips {
+            let Some(d) = self.data(&k.media) else { continue };
+            let (from, to) = (k.in_, k.in_ + k.length / fps);
+            for o in of(d) {
+                if o >= from && o < to {
+                    out.push(o - k.in_ + k.start / fps);
+                }
+            }
+        }
+        out.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        out
     }
     fn data(&self, media: &str) -> Option<&FeatureData> {
         self.analysis.get(self.hash_of.get(media).map(String::as_str).unwrap_or(""))
@@ -75,19 +109,17 @@ impl FeatureSampler for FileSampler {
         v / 255.0
     }
     fn onsets(&self, track: &str) -> Vec<f64> {
-        let Some((t, fps)) = self.tracks.get(track) else { return vec![] };
-        let mut out = Vec::new();
-        for k in &t.clips {
-            let Some(d) = self.data(&k.media) else { continue };
-            let (from, to) = (k.in_, k.in_ + k.length / fps);
-            for o in &d.onsets {
-                if *o >= from && *o < to {
-                    out.push(o - k.in_ + k.start / fps);
-                }
-            }
-        }
-        out.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        out
+        self.times(track, &|d| d.onsets.clone())
+    }
+    fn hits(&self, track: &str, kind: &str) -> Vec<f64> {
+        let band = match kind {
+            "kick" => "low",
+            "snare" => "mid",
+            "hat" => "high",
+            "downbeat" => return self.times(track, &|d| d.downbeats.clone()),
+            _ => return vec![],
+        };
+        self.times(track, &|d| d.transients.iter().filter(|h| h.band == band).map(|h| h.t).collect())
     }
     fn onset_count(&self, track: &str, seconds: f64) -> f64 {
         let Some((t, fps)) = self.tracks.get(track) else { return 0.0 };

@@ -28,6 +28,18 @@ pub struct Key {
     pub confidence: f64,
 }
 
+/// A transient (a hit), DJ-software style: when, how hard (0–1), and where in the spectrum it mostly is: "low"
+/// (kicks, bass), "mid" (snares, claps, vocals) or "high" (hats, cymbals).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Transient {
+    pub t: f64,
+    pub strength: f64,
+    pub band: String,
+}
+
+/// What the analysis holds: version 2 added the beat grid, downbeats and transients.
+pub const VERSION: u32 = 2;
+
 /// The media package's AudioAnalysis (and modulate's FeatureData reads the same JSON).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Analysis {
@@ -41,6 +53,18 @@ pub struct Analysis {
     /// Absent in analyses made before key detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<Key>,
+    /// Every beat (seconds), tracked through the song so the grid follows small tempo drifts (empty before
+    /// version 2).
+    #[serde(default)]
+    pub beats: Vec<f64>,
+    /// The first beat of each bar (4/4), picked from the beats where the low end hits and the harmony moves.
+    #[serde(default)]
+    pub downbeats: Vec<f64>,
+    /// The hits, with their strength and band.
+    #[serde(default)]
+    pub transients: Vec<Transient>,
+    #[serde(default)]
+    pub version: u32,
 }
 
 /// JavaScript's Math.round.
@@ -117,7 +141,14 @@ pub fn analyze(pcm: &[f32], rate: f64) -> Analysis {
         let p = js_round(12.0 * (((k as f64 * rate) / N as f64) / 440.0).log2()) as i64;
         *pc = (((p % 12) + 12 + 9) % 12) as i8;
     }
+    // Per hop: rises in the low (under 150 Hz), mid (150–2500 Hz) and high bands, and the pitch classes.
+    let (lo_edge, hi_edge) = (bin_of(150.0), bin_of(2500.0));
+    let mut rise = [vec![0f32; hops], vec![0f32; hops], vec![0f32; hops]];
+    // Where the rise above the low band sits (Hz, rise-weighted): hats high, snares lower.
+    let mut centroid = vec![0f32; hops];
+    let mut hop_chroma = vec![[0f32; 12]; hops];
     let mut prev = vec![0f32; N / 2];
+    let mut prev_lin = vec![0f32; N / 2];
     let (mut re, mut im) = (vec![0f32; N], vec![0f32; N]);
     let (lo_rms, hi_rms) = (N as f64 / 2.0 - hop / 2.0, N as f64 / 2.0 + hop / 2.0);
     for h in 0..hops {
@@ -136,18 +167,33 @@ pub fn analyze(pcm: &[f32], rate: f64) -> Analysis {
         fft(&mut re, &mut im);
         let mut mag = vec![0f32; N / 2];
         let mut fl = 0f64;
+        let (mut cw, mut cs) = (0f64, 0f64);
         for k in 1..N / 2 {
-            mag[k] = engine::util::hypot(re[k] as f64, im[k] as f64).ln_1p() as f32;
+            let lin = engine::util::hypot(re[k] as f64, im[k] as f64);
+            mag[k] = lin.ln_1p() as f32;
             let d = mag[k] as f64 - prev[k] as f64;
             if d > 0.0 {
                 fl += d;
             }
+            // The bands' rises in plain magnitude (log rises favour whichever band was quiet).
+            let dl = lin - prev_lin[k] as f64;
+            if dl > 0.0 {
+                let b = if k < lo_edge { 0 } else if k < hi_edge { 1 } else { 2 };
+                rise[b][h] += dl as f32;
+                if k >= lo_edge {
+                    cw += dl * k as f64 * rate / N as f64;
+                    cs += dl;
+                }
+            }
+            prev_lin[k] = lin as f32;
             if pitch_class[k] >= 0 {
                 let p = pitch_class[k] as usize;
                 chroma[p] = (chroma[p] as f64 + mag[k] as f64) as f32;
+                hop_chroma[h][p] += mag[k];
             }
         }
         flux[h] = fl as f32;
+        centroid[h] = if cs > 0.0 { (cw / cs) as f32 } else { 0.0 };
         for (b, band) in bands.iter_mut().enumerate() {
             let mut e = 0f64;
             for v in &mag[edges[b]..(edges[b] + 1).max(edges[b + 1])] {
@@ -173,6 +219,10 @@ pub fn analyze(pcm: &[f32], rate: f64) -> Analysis {
         }
     }
     let bytes = |a: &[f32]| norm(a).iter().map(|v| q(*v as f64)).collect::<Vec<u8>>();
+    let tempo = estimate_tempo(&nflux, hz);
+    let beats = track_beats(&nflux, hz, tempo.bpm);
+    let downbeats = find_downbeats(&beats, &rise[0], &hop_chroma, hz);
+    let transients = classify(&onsets, &nflux, &rise, &centroid, hz);
     Analysis {
         rate: hz,
         duration: pcm.len() as f64 / rate,
@@ -180,12 +230,167 @@ pub fn analyze(pcm: &[f32], rate: f64) -> Analysis {
         bands: bands.iter().map(|b| bytes(b)).collect(),
         flux: nflux.iter().map(|v| q(*v as f64)).collect(),
         onsets: onsets.iter().map(|t| js_round(t * 1000.0) / 1000.0).collect(),
-        tempo: estimate_tempo(&nflux, hz),
+        tempo,
         key: Some(estimate_key(&chroma)),
+        beats: beats.iter().map(|t| js_round(t * 1000.0) / 1000.0).collect(),
+        downbeats: downbeats.iter().map(|t| js_round(t * 1000.0) / 1000.0).collect(),
+        transients,
+        version: VERSION,
     }
 }
 
-/// The key whose Krumhansl-Kessler profile correlates best with the chroma.
+/// Beat tracking by dynamic programming (Ellis, "Beat Tracking by Dynamic Programming", 2007): each hop's best
+/// score is its onset strength plus the best earlier beat's, penalised by how far the gap is from one beat period
+/// (on a log scale); the beats are read back from the best hop in the last period. The grid follows the music, so
+/// small drifts and pushed beats land where they are.
+pub fn track_beats(env: &[f32], hz: f64, bpm: f64) -> Vec<f64> {
+    let n = env.len();
+    if (n as f64) < hz * 4.0 || bpm <= 0.0 {
+        return vec![];
+    }
+    let period = 60.0 / bpm * hz;
+    // The envelope over its spread (as librosa does), so the tightness below means the same for any song.
+    let mean = env.iter().map(|v| *v as f64).sum::<f64>() / n as f64;
+    let sd = (env.iter().map(|v| (*v as f64 - mean).powi(2)).sum::<f64>() / n as f64).sqrt().max(1e-9);
+    let local: Vec<f64> = env.iter().map(|v| *v as f64 / sd).collect();
+    let (lo, hi) = ((period * 0.5).round().max(1.0) as usize, (period * 2.0).round() as usize);
+    let mut score = vec![0f64; n];
+    let mut back = vec![usize::MAX; n];
+    const TIGHT: f64 = 100.0;
+    for i in 0..n {
+        let (mut best, mut from) = (0.0, usize::MAX);
+        for gap in lo..=hi.min(i) {
+            let j = i - gap;
+            let pen = (gap as f64 / period).ln();
+            let s = score[j] - TIGHT * pen * pen;
+            if from == usize::MAX || s > best {
+                best = s;
+                from = j;
+            }
+        }
+        score[i] = local[i] + if from != usize::MAX && best > 0.0 { best } else { 0.0 };
+        back[i] = if from != usize::MAX && best > 0.0 { from } else { usize::MAX };
+    }
+    let tail = (n as f64 - period).max(0.0) as usize;
+    let mut i = (tail..n).max_by(|a, b| score[*a].total_cmp(&score[*b])).unwrap_or(n - 1);
+    let mut out = vec![];
+    loop {
+        out.push(i as f64 / hz);
+        if back[i] == usize::MAX {
+            break;
+        }
+        i = back[i];
+    }
+    out.reverse();
+    // Before the first tracked beat, the grid continues backwards at the start's period (an intro).
+    while let Some(&first) = out.first() {
+        let t = first - period / hz;
+        if t < -0.5 / hz {
+            break;
+        }
+        out.insert(0, t.max(0.0));
+    }
+    out
+}
+
+/// The downbeats among the beats (4/4): of the four ways to group the beats into bars, the one whose first beats
+/// have the strongest low-end hits and the biggest change of harmony from the bar before.
+pub fn find_downbeats(beats: &[f64], low: &[f32], chroma: &[[f32; 12]], hz: f64) -> Vec<f64> {
+    if beats.len() < 8 {
+        return beats.first().copied().into_iter().collect();
+    }
+    let at = |t: f64| ((t * hz).round() as usize).min(low.len().saturating_sub(1));
+    // The low-end hit at each beat (the strongest rise within 30 ms).
+    let hit: Vec<f64> = beats.iter().map(|&b| (at(b).saturating_sub(3)..=(at(b) + 3).min(low.len() - 1)).map(|i| low[i] as f64).fold(0.0, f64::max)).collect();
+    // The harmony of each beat's span, and how much it changes from the beat before (chords move on the bar).
+    let span = |i: usize| -> [f64; 12] {
+        let (a, b) = (at(beats[i]), if i + 1 < beats.len() { at(beats[i + 1]) } else { chroma.len() });
+        let mut c = [0f64; 12];
+        for h in chroma.iter().take(b.max(a + 1)).skip(a) {
+            for k in 0..12 {
+                c[k] += h[k] as f64;
+            }
+        }
+        c
+    };
+    let spans: Vec<[f64; 12]> = (0..beats.len()).map(span).collect();
+    let change = |i: usize| -> f64 {
+        if i < 1 {
+            return 0.0;
+        }
+        let (a, b) = (&spans[i], &spans[i - 1]);
+        let dot: f64 = (0..12).map(|k| a[k] * b[k]).sum();
+        let (na, nb) = (a.iter().map(|v| v * v).sum::<f64>().sqrt(), b.iter().map(|v| v * v).sum::<f64>().sqrt());
+        if na * nb > 0.0 { 1.0 - dot / (na * nb) } else { 0.0 }
+    };
+    let z = |v: &[f64]| {
+        let m = v.iter().sum::<f64>() / v.len() as f64;
+        let sd = (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64).sqrt().max(1e-9);
+        v.iter().map(|x| (x - m) / sd).collect::<Vec<f64>>()
+    };
+    let (hz_hit, hz_change) = (z(&hit), z(&(0..beats.len()).map(change).collect::<Vec<_>>()));
+    let phase = (0..4)
+        .max_by(|&a, &b| {
+            let s = |p: usize| (p..beats.len()).step_by(4).map(|i| hz_hit[i] + 0.5 * hz_change[i]).sum::<f64>() / ((beats.len() - p).div_ceil(4)) as f64;
+            s(a).total_cmp(&s(b))
+        })
+        .unwrap_or(0);
+    beats.iter().skip(phase).step_by(4).copied().collect()
+}
+
+/// The onsets as transients (the faint ones left out): each one's strength (the onset envelope there) and its band. A hit is low when its
+/// low end (under 150 Hz) rises at least half as much as its mids (kicks, bass); otherwise it's high when the rise
+/// above the low end centres high (hats, cymbals, shakers) and mid below that (snares, claps, vocals). Where the
+/// line between those lies depends on the song (its mix, its sample rate), so it's found from the song: the
+/// non-low hits' centres split into two groups, the line halfway between them; 5 kHz when they don't split clearly.
+/// Two groups of values (1D k-means from the lowest and highest): their centres, lowest first.
+fn two_groups(v: &[f64]) -> Option<(f64, f64)> {
+    if v.len() < 4 {
+        return None;
+    }
+    let (mut a, mut b) = (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    for _ in 0..20 {
+        let mid = (a + b) / 2.0;
+        let (lo, hi): (Vec<f64>, Vec<f64>) = v.iter().partition(|x| **x <= mid);
+        if lo.is_empty() || hi.is_empty() {
+            return None;
+        }
+        (a, b) = (lo.iter().sum::<f64>() / lo.len() as f64, hi.iter().sum::<f64>() / hi.len() as f64);
+    }
+    Some((a, b))
+}
+
+pub fn classify(onsets: &[f64], env: &[f32], rise: &[Vec<f32>; 3], centroid: &[f32], hz: f64) -> Vec<Transient> {
+    let hop = |t: f64| ((t * hz).round() as usize).min(env.len().saturating_sub(1));
+    // The strongest rise within ±10 ms, and the centroid where it is.
+    let peak = |r: &Vec<f32>, h: usize| (h.saturating_sub(1)..=(h + 1).min(r.len() - 1)).max_by(|a, b| r[*a].total_cmp(&r[*b])).unwrap_or(h);
+    let feat = |t: f64| {
+        let h = hop(t);
+        (rise[0][peak(&rise[0], h)] as f64, rise[1][peak(&rise[1], h)] as f64, centroid[peak(&rise[2], h)] as f64)
+    };
+    // The groups come from the clear hits only (a quarter of a strong one's rise or more): faint tails would make
+    // a group of their own.
+    let size = |t: f64| {
+        let h = hop(t);
+        rise[1][peak(&rise[1], h)] as f64 + rise[2][peak(&rise[2], h)] as f64
+    };
+    let mut sizes: Vec<f64> = onsets.iter().map(|t| size(*t)).collect();
+    sizes.sort_by(|a, b| a.total_cmp(b));
+    let strong = sizes.get(((sizes.len() as f64 * 0.9) as usize).min(sizes.len().saturating_sub(1))).copied().unwrap_or(0.0) * 0.25;
+    let cs: Vec<f64> = onsets.iter().filter(|t| size(**t) >= strong).map(|t| feat(*t)).filter(|(lo, mid, _)| *lo < 0.5 * mid).map(|f| f.2).collect();
+    let line = two_groups(&cs).filter(|(a, b)| b - a > 800.0).map_or(5000.0, |(a, b)| (a + b) / 2.0);
+    onsets
+        .iter()
+        .map(|&t| {
+            let h = hop(t);
+            let (lo, mid, c) = feat(t);
+            let band = if lo >= 0.5 * mid { "low" } else if c > line { "high" } else { "mid" };
+            Transient { t: js_round(t * 1000.0) / 1000.0, strength: js_round(env[h] as f64 * 100.0) / 100.0, band: band.to_string() }
+        })
+        // Faint ones (a fifth of the loudest hit or less: tails, ghost notes) aren't transients.
+        .filter(|x| x.strength >= 0.2)
+        .collect()
+}/// The key whose Krumhansl-Kessler profile correlates best with the chroma.
 pub fn estimate_key(chroma: &[f32; 12]) -> Key {
     let c: Vec<f64> = chroma.iter().map(|v| *v as f64).collect();
     let mean = c.iter().sum::<f64>() / 12.0;

@@ -22,10 +22,12 @@ fn event_times(tr: &Trigger, comp: &Comp, tempo: &Tempo, markers: &[Marker], s: 
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
             v
         }
-        "onset" => {
+        "onset" | "kick" | "snare" | "hat" | "downbeat" => {
             let track = tr.track.clone().or_else(|| comp.audio.iter().find(|a| !a.clips.is_empty()).map(|a| a.id.clone()));
             match (track, s) {
-                (Some(t), Some(s)) => s.onsets(&t).into_iter().filter(|x| *x <= up_to).collect(),
+                (Some(t), Some(s)) if tr.source == "onset" => s.onsets(&t).into_iter().filter(|x| *x <= up_to).collect(),
+                // Detected kicks, snares, hats or bars of the track's sound.
+                (Some(t), Some(s)) => s.hits(&t, &tr.source).into_iter().filter(|x| *x <= up_to).collect(),
                 _ => vec![],
             }
         }

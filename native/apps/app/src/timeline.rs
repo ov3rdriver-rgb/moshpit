@@ -230,6 +230,8 @@ pub struct View {
     /// Filmstrips on picture clips and waveforms on sound clips are off.
     pub no_strips: bool,
     pub no_waves: bool,
+    /// The beat grid and transients on sound clips are off.
+    pub no_beats: bool,
     width: f32,
     /// The grid snapping was on before the magnet turned it off.
     snap_was: Option<SnapMode>,
@@ -736,6 +738,9 @@ impl View {
                 }
                 if ui.checkbox(&mut !self.no_waves, "Waveforms").on_hover_text("Waveforms on sound clips").clicked() {
                     self.no_waves = !self.no_waves;
+                }
+                if ui.checkbox(&mut !self.no_beats, "Beats & hits").on_hover_text("Each sound's detected beats (downbeats bright) and its transients along the bottom: red low (kicks), yellow mid (snares), cyan high (hats). They're also snap targets").clicked() {
+                    self.no_beats = !self.no_beats;
                 }
                 ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
             });
@@ -1332,6 +1337,46 @@ impl View {
                             let (a, b) = (inn + (f_of(cr.left()) - start) / fps * speed, inn + (f_of(cr.right()) - start) / fps * speed);
                             crate::thumbs::draw_wave(&painter, cr.shrink2(vec2(0.0, 2.0)), &w, a, b, Color32::from_white_alpha(120));
                         }
+                        // The sound's beat grid (downbeats bright, beats faint) and its transients, ticks along the
+                        // bottom coloured by band (low red, mid yellow, high cyan), as DJ software shows them.
+                        if !self.no_beats
+                            && let Some(an) = thumbs.analysis(ui.ctx(), m)
+                        {
+                            let inn = k["in"].as_f64().unwrap_or(0.0);
+                            let speed = k["speed"].as_f64().unwrap_or(1.0).max(1e-6);
+                            let x_at = |sec: f64| x_of(start + (sec - inn) * fps / speed);
+                            let clip = painter.with_clip_rect(cr);
+                            let px_per_s = (x_at(inn + 1.0) - x_at(inn)).abs();
+                            if px_per_s * 60.0 / an.tempo.bpm.max(1.0) as f32 > 4.0 {
+                                for b in &an.beats {
+                                    let x = x_at(*b);
+                                    if x >= cr.left() && x <= cr.right() {
+                                        clip.line_segment([pos2(x, cr.top() + 2.0), pos2(x, cr.bottom() - 2.0)], Stroke::new(1.0, Color32::from_white_alpha(28)));
+                                    }
+                                }
+                            }
+                            for d in &an.downbeats {
+                                let x = x_at(*d);
+                                if x >= cr.left() && x <= cr.right() {
+                                    clip.line_segment([pos2(x, cr.top() + 1.0), pos2(x, cr.bottom() - 1.0)], Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 140, 60, 150)));
+                                }
+                            }
+                            if px_per_s > 30.0 {
+                                for tr in &an.transients {
+                                    let x = x_at(tr.t);
+                                    if x < cr.left() || x > cr.right() {
+                                        continue;
+                                    }
+                                    let col = match tr.band.as_str() {
+                                        "low" => Color32::from_rgb(255, 80, 80),
+                                        "high" => Color32::from_rgb(80, 220, 255),
+                                        _ => Color32::from_rgb(255, 214, 80),
+                                    };
+                                    let len = 3.0 + 7.0 * tr.strength as f32;
+                                    clip.line_segment([pos2(x, cr.bottom() - 1.0), pos2(x, cr.bottom() - 1.0 - len)], Stroke::new(1.5, col));
+                                }
+                            }
+                        }
                     }
                     // A sound clip's gain line (dragged up and down) and fade handles (dragged along the top).
                     if *lane == Lane::Sound && cr.width() > 30.0 && cr.height() > 14.0 {
@@ -1489,6 +1534,24 @@ impl View {
                 [(id.clone(), st), (id, st + len)]
             })
             .collect();
+        // Sounds' downbeats and stronger transients snap too (not to the clip being dragged itself).
+        let mut edges = edges;
+        if !self.no_beats {
+            for k in lists.iter().filter(|(l, _)| *l == Lane::Sound).flat_map(|(_, ts)| ts.iter().flat_map(clips)) {
+                let Some(m) = k["media"].as_str().and_then(|mid| s.media(mid)) else { continue };
+                let Some(an) = thumbs.analysis(ui.ctx(), m) else { continue };
+                let (st, len) = (k["start"].as_f64().unwrap_or(0.0), k["length"].as_f64().unwrap_or(0.0));
+                let (inn, speed) = (k["in"].as_f64().unwrap_or(0.0), k["speed"].as_f64().unwrap_or(1.0).max(1e-6));
+                let id = k["id"].as_str().unwrap_or("").to_string();
+                let hits = an.downbeats.iter().copied().chain(an.transients.iter().filter(|t| t.strength >= 0.3).map(|t| t.t));
+                for sec in hits {
+                    let f = st + (sec - inn) * fps / speed;
+                    if f >= st && f <= st + len {
+                        edges.push((id.clone(), f.round()));
+                    }
+                }
+            }
+        }
         let mode = self.snap.0;
         let snap_to = |f: f64, ignore: &str| -> f64 {
             let others: Vec<f64> = edges.iter().filter(|(id, _)| id != ignore).map(|e| e.1).collect();

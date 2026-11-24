@@ -19,7 +19,7 @@ pub fn cached(hash: &str) -> Option<Analysis> {
     if key.is_empty() {
         return None;
     }
-    serde_json::from_str(&std::fs::read_to_string(dir().join(format!("{key}.json"))).ok()?).ok()
+    serde_json::from_str(&std::fs::read_to_string(dir().join(format!("{key}.json"))).ok()?).ok().filter(|a: &Analysis| a.version >= crate::analysis::VERSION)
 }
 
 /// The analysis of a file (made now and kept if there is none for its hash).
@@ -27,7 +27,10 @@ pub fn analysis_for(lib: &Library, path: &str, hash: &str) -> Result<Analysis, S
     let key: String = hash.chars().take(24).collect();
     let file = dir().join(format!("{key}.json"));
     if let Ok(text) = std::fs::read_to_string(&file) {
-        if let Ok(a) = serde_json::from_str::<Analysis>(&text) {
+        // Kept analyses older than this one's version are made again (they lack the beat grid and transients).
+        if let Ok(a) = serde_json::from_str::<Analysis>(&text)
+            && a.version >= crate::analysis::VERSION
+        {
             return Ok(a);
         }
     }
@@ -43,7 +46,15 @@ pub fn analysis_for(lib: &Library, path: &str, hash: &str) -> Result<Analysis, S
 /// The modulation crate's view of an analysis.
 pub fn features(a: &Analysis) -> FeatureData {
     let f = |v: &[u8]| v.iter().map(|x| *x as f64).collect::<Vec<f64>>();
-    FeatureData { rate: a.rate, rms: f(&a.rms), bands: a.bands.iter().map(|b| f(b)).collect(), flux: f(&a.flux), onsets: a.onsets.clone() }
+    FeatureData {
+        rate: a.rate,
+        rms: f(&a.rms),
+        bands: a.bands.iter().map(|b| f(b)).collect(),
+        flux: f(&a.flux),
+        onsets: a.onsets.clone(),
+        transients: a.transients.iter().map(|t| modulate::Hit { t: t.t, band: t.band.clone() }).collect(),
+        downbeats: a.downbeats.clone(),
+    }
 }
 
 /// A sampler over every audio track of the timeline, analysing the files its audio clips play (None when no comp

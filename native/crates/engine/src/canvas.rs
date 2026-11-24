@@ -646,6 +646,17 @@ impl<'a> Ctx<'a> {
             self.path.line_to(x as f32, y as f32);
         }
     }
+    /// A cubic Bézier from the current point (bezierCurveTo).
+    pub fn bezier_to(&mut self, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64) {
+        if self.path.is_empty() {
+            self.path.move_to(c1x as f32, c1y as f32);
+        }
+        self.path.cubic_to(c1x as f32, c1y as f32, c2x as f32, c2y as f32, x as f32, y as f32);
+    }
+    /// Close the current sub-path (closePath).
+    pub fn close_path(&mut self) {
+        self.path.close();
+    }
     /// A full circle (arc(x, y, r, 0, 2π)): the only arc the effects draw.
     pub fn circle(&mut self, x: f64, y: f64, r: f64) {
         self.path.push_circle(x as f32, y as f32, r as f32);

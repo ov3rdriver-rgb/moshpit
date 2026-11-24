@@ -155,3 +155,13 @@ Ten new effects (Droste, Shatter, Halftone, Threshold, VHS, Coral, Tiles, Twist,
 Video pictures (conversion, scaling, Fit) and the collage base mix run on the GPU in the app's monitor, playback and exports. The determinism rule allows small per-machine GPU differences (owner's call, M5), and these stay within the parity tolerance against the CPU: delta ≤ 0.8 and SSIM ≥ 0.997 for video placement, delta ≤ 0.06 for the collage. The CPU path is unchanged and remains the reference. The CLI's `render` uses it unless given `--gpu`, so the parity, CLI and export tests still check the CPU. `MOSHPIT_GPU=off` forces the CPU everywhere.
 
 The GPU is one wgpu device (`session::files::shared_gpu`), separate from the window's, shared by all render threads. It holds no per-thread state, unlike the effect kernels' `WgpuGpu`, which is not `Sync`; that is why effects with GPU kernels still run on the CPU in the app. Bringing those kernels onto the shared device, and keeping pictures on the card between the fit, the mix and the chain, is the next step if a project needs it. Today each fitted video is read back to the CPU before the collage uploads it again.
+
+## TypeScript parity is no longer a rule; the Electron app is not kept compatible (2026-11-24, owner's call)
+
+The owner doesn't need backwards compatibility with the Electron app. Native effects, settings, commands and project files may now change on purpose. The TypeScript engine and its reference renders were the porting oracle, and the port is done.
+
+- **What stays:** the reference renders (parity, the timeline oracle, the recorded commands) remain as frozen goldens. They still catch changes nobody meant to make.
+- **Changing an effect on purpose:** list its cases in that test's `CHANGED` list (`engine/tests/parity.rs`, `engine/tests/model.rs`), or leave its settings out of the command comparison (`commands/tests/oracle.rs`).
+- **Changing a stored setting:** add a conversion so old projects still open. That's either the loader's `Resolver::upgrade` hook (one effect turning into another) or a format migration.
+- **TypeScript:** changes no longer need `pnpm --filter @moshpit/engine oracle`, and native changes no longer need a TypeScript counterpart.
+- **First such change:** the Tracking overlay's blob mode became the Blob tracker.

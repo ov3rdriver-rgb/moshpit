@@ -138,9 +138,9 @@ pub fn recipes() -> &'static [(&'static str, Value)] {
             ("Landmark mesh", json!({ "bg": "black", "base": { "mode": "single", "a": 0 }, "stack": [
                 ["crush", { "mono": true }], ["tracker", { "mode": "mesh", "points": 120, "link": 160, "color": "green", "width": 1.4 }], ["noise", { "grain": 0.1, "scan": 0.15 }]] })),
             ("Blob tracker", json!({ "bg": "black", "base": { "mode": "layer", "op": "difference", "alpha": 0.8 }, "stack": [
-                ["crush", { "mono": true, "levels": 6 }], ["tracker", { "mode": "blobs", "from": "bright", "thr": 150, "count": 10, "invert": true, "color": "white" }], ["rgb", { "rx": 6, "bx": -6, "by": 0 }]] })),
+                ["crush", { "mono": true, "levels": 6 }], ["blobs", { "from": "bright", "thr": 150, "count": 10, "fill": "invert", "color": "#ffffff", "shape": "corners", "marker": "cross", "stretch": true, "route": "step bend", "label": "coordinates", "grid": "edge" }], ["rgb", { "rx": 6, "bx": -6, "by": 0 }]] })),
             ("Colour blob tracker", json!({ "bg": "black", "base": { "mode": "single", "a": 2 }, "stack": [
-                ["tracker", { "mode": "blobs", "from": "every colour", "groups": 7, "sat": 0.4, "count": 14, "minSize": 8, "invert": false, "color": "blob colour", "width": 2 }],
+                ["blobs", { "from": "every colour", "groups": 7, "sat": 0.4, "count": 14, "minSize": 8, "byBlob": true, "width": 2, "shape": "ellipse", "fill": "x-ray", "fillAmt": 0.6, "marker": "polygon", "links": "tree", "route": "traces", "label": "hex" }],
                 ["noise", { "grain": 0.06, "scan": 0.2 }]] })),
             ("Classic mosh", json!({ "bg": "transparent", "base": { "mode": "strips", "count": 6 }, "stack": [
                 ["face", { "action": "melt" }], ["datamosh", {}], ["jpeg", {}], ["pixelsort", {}], ["rgb", {}], ["noise", {}]] })),

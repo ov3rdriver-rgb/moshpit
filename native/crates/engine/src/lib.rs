@@ -39,4 +39,7 @@ impl model::Resolver for Schemas {
     fn base_params(&self, v: &model::Obj) -> model::Obj {
         params::resolve(basemix::base_params(), v)
     }
+    fn upgrade(&self, t: &str, v: &model::Obj) -> Option<(String, model::Obj)> {
+        effects::blobs::upgrade(t, v)
+    }
 }

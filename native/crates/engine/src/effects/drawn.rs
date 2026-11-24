@@ -569,18 +569,20 @@ fn delaunay(pp: &[Pt]) -> Vec<[usize; 3]> {
 }
 
 #[derive(Clone, Debug)]
-struct Blob {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    cx: f64,
-    cy: f64,
-    hex: String,
-    line: String,
+pub(crate) struct Blob {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub cx: f64,
+    pub cy: f64,
+    pub hex: String,
+    pub line: String,
 }
 
-fn find_blobs(img: &Frame, w: usize, h: usize, p: &Params, ok: &dyn Fn(usize, usize) -> bool) -> Vec<Blob> {
+/// The biggest blobs of a picture, by `from` (bright, dark, skin, colour, every colour, cut-out, or motion:
+/// where its brightness differs from `before` by more than a quarter of the threshold).
+pub(crate) fn find_blobs(img: &Frame, w: usize, h: usize, p: &Params, ok: &dyn Fn(usize, usize) -> bool, before: Option<&Frame>) -> Vec<Blob> {
     let d = &img.data;
     let s = js_round(w.max(h) as f64 / 220.0).max(1.0) as usize;
     let (gw, gh) = (w / s, h / s);
@@ -605,6 +607,12 @@ fn find_blobs(img: &Frame, w: usize, h: usize, p: &Params, ok: &dyn Fn(usize, us
                         v = (1.0 + ((((hh + 180.0 / gg) % 360.0) / 360.0) * gg).floor()) as u8;
                     }
                 }
+            } else if from == "motion" {
+                v = before.is_some_and(|b| {
+                    let e = &b.data;
+                    let lb = e[i] as f64 * 0.299 + e[i + 1] as f64 * 0.587 + e[i + 2] as f64 * 0.114;
+                    (l - lb).abs() > p.num("thr") / 4.0
+                }) as u8;
             } else {
                 v = match from {
                     "bright" => l > p.num("thr"),
@@ -683,8 +691,8 @@ fn find_blobs(img: &Frame, w: usize, h: usize, p: &Params, ok: &dyn Fn(usize, us
 }
 
 fn tracker(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
-    let (w, h) = (img.width, img.height);
-    let col: &str = if p.is("color", "blob colour") { "#39ff6a" } else { color_hex(p.str("color")) };
+    let w = img.width;
+    let col: &str = color_hex(p.str("color"));
     let k = c.k;
     let lw = (p.num("width") * k).max(0.5);
     let fs = js_round(12.0 * k).max(9.0);
@@ -721,187 +729,7 @@ fn tracker(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
         x.set_line_width(lw);
         x.set_font(&format!("500 {}px \"IBM Plex Mono\", ui-monospace, monospace", model::jsnum::to_js_string(fs)));
         x.set_baseline(Baseline::Top);
-        if p.is("mode", "blobs") {
-            let mut blobs = find_blobs(&img, w, h, p, &ok);
-            let trail_n = js_round(p.num("trail")).max(0.0) as usize;
-            let mut ghosts: Vec<(Blob, usize)> = Vec::new();
-            // Each blob's chain back through earlier frames (index 0 is the blob now).
-            let mut chains: Vec<Vec<Blob>> = blobs.iter().map(|b| vec![b.clone()]).collect();
-            let mut has_chains = false;
-            let mut ids: Vec<usize> = (1..=blobs.len()).collect();
-            // What the trails are drawn from: each blob (by its head position) and its chain. Smoothing adds the
-            // moved blobs after the originals, as the TypeScript Map gains new keys.
-            let mut trails: Vec<(f64, f64, usize)> = Vec::new();
-            let mut avail_n = 0;
-            if trail_n > 0 && c.history.is_some() {
-                has_chains = true;
-                let mut past: Vec<Vec<Blob>> = Vec::new();
-                for n in 1..=trail_n {
-                    match c.history(n) {
-                        Some(f) => {
-                            past.push(find_blobs(&f, w, h, p, &ok));
-                            avail_n += 1;
-                        }
-                        None => past.push(vec![]),
-                    }
-                }
-                let gate = (p.num("gate") * k).max(1.0);
-                // Links from one frame's blobs to the next frame back's: index pairs.
-                let link = |from: &[Blob], to: &[Blob]| -> Vec<Option<usize>> {
-                    let mut used = vec![false; to.len()];
-                    from.iter()
-                        .map(|a| {
-                            let (mut best, mut bd) = (None, gate);
-                            for (j, b) in to.iter().enumerate() {
-                                let dd = hypot(a.cx - b.cx, a.cy - b.cy);
-                                if !used[j] && dd < bd {
-                                    bd = dd;
-                                    best = Some(j);
-                                }
-                            }
-                            if let Some(j) = best {
-                                used[j] = true;
-                            }
-                            best
-                        })
-                        .collect()
-                };
-                let mut back: Vec<Vec<Option<usize>>> = Vec::new();
-                let mut prev: &[Blob] = &blobs;
-                for fr in &past {
-                    back.push(link(prev, fr));
-                    prev = fr;
-                }
-                // Chains as indices into each frame back, then as blobs.
-                let mut chain_idx: Vec<Vec<usize>> = Vec::new();
-                for (bi, _) in blobs.iter().enumerate() {
-                    let mut ch = vec![bi];
-                    let mut cur = Some(bi);
-                    for l in &back {
-                        cur = cur.and_then(|ci| l.get(ci).copied().flatten());
-                        match cur {
-                            Some(ci) => ch.push(ci),
-                            None => break,
-                        }
-                    }
-                    chain_idx.push(ch);
-                }
-                chains = chain_idx
-                    .iter()
-                    .enumerate()
-                    .map(|(bi, ch)| ch.iter().enumerate().map(|(lvl, &ci)| if lvl == 0 { blobs[bi].clone() } else { past[lvl - 1][ci].clone() }).collect())
-                    .collect();
-                // IDs: blobs alive across the whole window by where they were at its start; newer ones after.
-                let mut order: Vec<usize> = (0..blobs.len()).collect();
-                order.sort_by(|&a, &b| {
-                    let (ca, cb) = (&chains[a], &chains[b]);
-                    let v = cb.len() as f64 - ca.len() as f64;
-                    let v = if v != 0.0 { v } else { ca[ca.len() - 1].cx - cb[cb.len() - 1].cx };
-                    v.partial_cmp(&0.0).unwrap()
-                });
-                ids = (0..blobs.len()).map(|b| order.iter().position(|&o| o == b).unwrap() + 1).collect();
-                trails = blobs.iter().enumerate().map(|(i, b)| (b.cx, b.cy, i)).collect();
-                let sm = js_round(p.num("smooth")).max(0.0) as usize;
-                if sm > 0 {
-                    for (bi, b) in blobs.iter_mut().enumerate() {
-                        let cc = &chains[bi][..chains[bi].len().min(sm + 1)];
-                        let dx = cc.iter().map(|q| q.cx).sum::<f64>() / cc.len() as f64 - b.cx;
-                        let dy = cc.iter().map(|q| q.cy).sum::<f64>() / cc.len() as f64 - b.cy;
-                        b.cx += dx;
-                        b.cy += dy;
-                        b.x += dx;
-                        b.y += dy;
-                        trails.push((b.cx, b.cy, bi));
-                    }
-                }
-                // Deaths: blobs 1–3 frames back that no current blob links to fade out as ghosts.
-                for (lvl, fr) in past.iter().enumerate().take(3) {
-                    for (j, b) in fr.iter().enumerate() {
-                        let linked = chain_idx.iter().any(|ch| ch.get(lvl + 1) == Some(&j));
-                        if !linked {
-                            ghosts.push((b.clone(), lvl + 1));
-                        }
-                    }
-                }
-            }
-            note = format!("{}{}", plural(blobs.len(), "blob"), if p.is("from", "colour") { format!(" · {}", p.str("target")) } else { String::new() });
-            let by_colour = p.is("color", "blob colour");
-            if p.bool("invert") {
-                x.save();
-                x.set_composite("difference");
-                x.set_fill("#fff");
-                for b in &blobs {
-                    x.fill_rect(b.x, b.y, b.w, b.h);
-                }
-                x.restore();
-            }
-            if has_chains {
-                for &(hx, hy, bi) in &trails {
-                    let chain = &chains[bi];
-                    if chain.len() < 2 {
-                        continue;
-                    }
-                    let b = &blobs[bi];
-                    x.set_stroke(if by_colour { &b.line } else { col });
-                    for i in 1..chain.len() {
-                        x.set_alpha(0.8 * (1.0 - i as f64 / (chain.len() + 1) as f64));
-                        x.begin_path();
-                        if i == 1 {
-                            x.move_to(hx, hy);
-                        } else {
-                            x.move_to(chain[i - 1].cx, chain[i - 1].cy);
-                        }
-                        x.line_to(chain[i].cx, chain[i].cy);
-                        x.stroke();
-                    }
-                }
-            }
-            for (g, age) in &ghosts {
-                x.set_alpha(0.5 * (1.0 - *age as f64 / 4.0));
-                x.set_stroke(if by_colour { &g.line } else { col });
-                x.stroke_rect(g.x + 0.5, g.y + 0.5, g.w, g.h);
-            }
-            x.set_alpha(1.0);
-            x.set_stroke(col);
-            let mut sorted: Vec<&Blob> = blobs.iter().collect();
-            sorted.sort_by(|a, b| a.cx.partial_cmp(&b.cx).unwrap());
-            x.set_alpha(0.7);
-            x.begin_path();
-            for (i, b) in sorted.iter().enumerate() {
-                if i == 0 {
-                    x.move_to(b.cx, b.cy);
-                } else {
-                    x.line_to(b.cx, b.cy);
-                }
-            }
-            x.stroke();
-            x.set_alpha(1.0);
-            for (i, b) in blobs.iter().enumerate() {
-                let lc: &str = if by_colour { &b.line } else { col };
-                let seen = chains[i].len();
-                x.set_alpha(if trail_n > 0 && seen - 1 < avail_n.min(2) { (seen as f64 / 3.0).min(1.0) } else { 1.0 });
-                x.set_stroke(lc);
-                x.set_fill(lc);
-                x.stroke_rect(b.x + 0.5, b.y + 0.5, b.w, b.h);
-                let ch = (6.0 * k).max(4.0);
-                x.begin_path();
-                x.move_to(b.cx - ch, b.cy);
-                x.line_to(b.cx + ch, b.cy);
-                x.move_to(b.cx, b.cy - ch);
-                x.line_to(b.cx, b.cy + ch);
-                x.stroke();
-                if p.bool("labels") {
-                    let tag = if p.is("from", "colour") || p.is("from", "every colour") { format!("  {}", b.hex.to_uppercase()) } else { String::new() };
-                    let t = format!("ID {:02}{}  {},{}", ids[i], tag, js_round(b.cx), js_round(b.cy));
-                    let ly = if b.y - fs - 4.0 < 0.0 { b.y + b.h } else { b.y - fs - 4.0 };
-                    let tw = x.measure_text(&t);
-                    x.fill_rect(b.x, ly, tw + 8.0, fs + 4.0);
-                    x.set_fill(if lc == "#000000" { "#fff" } else { "#000" });
-                    x.fill_text(&t, b.x + 4.0, ly + 2.0);
-                }
-            }
-            x.set_alpha(1.0);
-        } else {
+        {
             let pts = feature_points(&img, p.num("points"), &ok);
             let max_l = p.num("link") * k;
             note = format!("{} points", pts.len());
@@ -963,36 +791,21 @@ fn tracker(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
 }
 
 pub fn defs_tracker_labels() -> Vec<EffectDef> {
-    let mut colors: Vec<&'static str> = COLOR_NAMES.to_vec();
-    colors.push("blob colour");
     vec![
         EffectDef::new(
             "tracker",
             "Tracking overlay",
             vec![
-                enum_p("mode", "Mode", &["mesh", "blobs", "points + lines", "face mesh"], "mesh"),
+                enum_p("mode", "Mode", &["mesh", "points + lines", "face mesh"], "mesh"),
                 enum_p("region", "Region", &["whole frame", "faces only", "cut-out only"], "whole frame"),
                 num("points", "Points", 8.0, 300.0, 90.0, 1.0),
                 num("link", "Max line length", 20.0, 700.0, 170.0, 1.0),
-                enum_p("from", "Blobs from", &["bright", "dark", "skin", "colour", "every colour", "cut-out"], "bright"),
-                color("target", "Track colour", "#ff2a2a"),
-                num("tol", "Hue range °", 2.0, 90.0, 22.0, 1.0),
-                num("groups", "Colour groups", 2.0, 12.0, 6.0, 1.0),
-                num("sat", "Min saturation", 0.0, 1.0, 0.3, 0.01),
-                num("minSize", "Min blob size", 1.0, 200.0, 6.0, 1.0),
-                num("thr", "Blob threshold", 0.0, 255.0, 175.0, 1.0),
-                num("count", "Max blobs", 1.0, 30.0, 8.0, 1.0),
-                boolean("invert", "Invert inside boxes", true),
-                enum_p("color", "Line colour", &colors, "green"),
+                enum_p("color", "Line colour", &COLOR_NAMES, "green"),
                 num("width", "Line width", 0.5, 6.0, 1.5, 0.1),
-                boolean("labels", "ID labels", true),
-                num("trail", "Trail frames", 0.0, 16.0, 0.0, 1.0),
-                num("gate", "Max jump", 4.0, 400.0, 80.0, 1.0),
-                num("smooth", "Smoothing", 0.0, 4.0, 1.0, 1.0),
+                boolean("labels", "Point labels", true),
             ],
             tracker,
-        )
-        .temporal(16),
+        ),
         EffectDef::new(
             "labels",
             "Type labels",

@@ -1,4 +1,4 @@
-// The native image modes in the real window: each of the ten is listed by the control API, added to a clip
+// The native image modes and the Blob tracker in the real window: each is listed by the control API, added to a clip
 // through effect.add (as the rack's Add effect does), and renders a picture that differs from the plain one and
 // from the others; Dry/wet on the comp look grows Twist from nothing; an LFO on 3D wrap's Spin turns it over
 // time. Needs `cargo build --release -p app` in native/ (NATIVE_APP picks another exe).
@@ -21,7 +21,7 @@ const dir = await mkdtemp(join(tmpdir(), 'moshpit-e2e-modes-'));
 const controlFile = join(dir, 'control.json');
 const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_MULTI: '1', MOSHPIT_CONTROL_FILE: controlFile, MOSHPIT_OSC_PORT: String(20000 + Math.floor(Math.random() * 20000)) }, stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const MODES = ['droste', 'shatter', 'halftone', 'threshold', 'vhs', 'coral', 'tiles', 'twist', 'flyeye', 'wrap3d'];
+const MODES = ['droste', 'shatter', 'halftone', 'threshold', 'vhs', 'coral', 'tiles', 'twist', 'flyeye', 'wrap3d', 'blobs'];
 try {
   let info;
   for (let i = 0; i < 150 && !info; i++) info = await readFile(controlFile, 'utf8').then(JSON.parse).catch(() => sleep(100));
@@ -65,8 +65,10 @@ try {
     const fx = await run('effect.add', { target: clip, type: m });
     await frames(2);
     const got = await pixels(`${m}.png`);
-    assert.ok(diff(got, plain) > 2, `${m} changes the picture (${diff(got, plain).toFixed(2)})`);
-    for (const [other, px] of seen) assert.ok(diff(got, px) > 1, `${m} differs from ${other}`);
+    // The Blob tracker draws thin lines over the picture: a smaller change than the image modes.
+    const least = m === 'blobs' ? 0.2 : 2;
+    assert.ok(diff(got, plain) > least, `${m} changes the picture (${diff(got, plain).toFixed(2)})`);
+    for (const [other, px] of seen) assert.ok(diff(got, px) > Math.min(1, least), `${m} differs from ${other}`);
     seen.push([m, got]);
     await run('effect.remove', { effect: fx });
   }

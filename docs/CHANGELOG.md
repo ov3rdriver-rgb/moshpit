@@ -770,3 +770,23 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 - Same pixels: parity, probes and the timeline oracle pass unchanged.
 - 90 labels on a 1280×720 canvas take 2.7 ms, down from about 200 (`cargo run --release -p engine --example textcost`). Tracker with point labels drops from 226 to about 12 ms a frame. A project with Tracker labels over four collaged 1080×1920 videos now plays at 24 fps at 1280 px throughout; it was 12 fps.
 - `cli render … --frame <n> --times` prints each effect's milliseconds for that frame, as the rack shows them. The first render in a process includes loading the system fonts.
+
+## Native: Blob tracker replaces the overlay's blob mode (2026-11-24)
+
+- **Blob tracker** (`engine/src/effects/blobs.rs`) is the one place blobs are tracked now:
+  - **Detection:** bright, dark, a key colour, every colour, skin, a cut-out, or **motion** (the change from the previous frame).
+  - **Tracking:** IDs, trails and smoothing, as before.
+  - **Box shapes:** rectangle, square, ellipse, circle, corner brackets, with padding.
+  - **Box fills:** hatch, invert, random patch, X-ray, duotone, glitch, solid.
+  - **Markers:** dot, plus, cross, polygon (3–12 sides, filled or outlined), turned, with plus/cross stretched to the box.
+  - **Connections:** chain, nearest, star, full, minimum spanning tree, each routed straight, as a spline, a smooth bend, a step bend, or circuit traces. Bend amount, balance and corner position shape the routes; there is a length limit.
+  - **Grid:** rulers on the edges with projection lines, or Cartesian axes, in pixels or percent.
+  - **Readouts:** ID, coordinates, dimensions, area, hex, percent, matrix, in any installed font, on a chip or bare.
+  - **Style:** colour or colour by blob, line width, opacity.
+- The Tracking overlay keeps mesh, points + lines and face mesh. Its blob mode and blob settings are gone. Old projects open with it turned into a Blob tracker with the same detection and look (`Resolver::upgrade`). The two blob recipes use the Blob tracker's new looks.
+- The canvas gained `bezier_to` and `close_path`.
+- Tests:
+  - five Blob tracker goldens in `engine/tests/modes.rs`, plus a test that old projects convert;
+  - the Blob tracker in `modes-native.mjs`;
+  - parity, schema, recipe and command checks skip what changed on purpose (`CHANGED` lists).
+- Motion with trails asks for one earlier frame per trail frame; with trails off it plays at 24 fps over four collaged videos.

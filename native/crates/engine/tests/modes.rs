@@ -58,6 +58,11 @@ const CASES: &[(&str, &str)] = &[
     ("wrap3d", r#"{"spin": 40}"#),
     ("wrap3d-tunnel", r#"{"shape": "tunnel", "repeat": 3, "travel": 0.2}"#),
     ("wrap3d-cylinder", r#"{"shape": "cylinder", "behind": "clear"}"#),
+    ("blobs", r#"{}"#),
+    ("blobs-tree", r#"{"shape": "ellipse", "fill": "x-ray", "marker": "polygon", "links": "tree", "route": "smooth bend", "label": "coordinates", "grid": "edge"}"#),
+    ("blobs-traces", r#"{"from": "every colour", "shape": "corners", "fill": "hatch", "marker": "cross", "stretch": true, "links": "full", "route": "traces", "label": "matrix", "grid": "cartesian", "units": "percent", "byBlob": true}"#),
+    ("blobs-glitch", r#"{"from": "dark", "thr": 150, "shape": "circle", "fill": "glitch", "links": "star", "route": "step bend", "label": "hex", "marker": "dot"}"#),
+    ("blobs-patch", r#"{"fill": "random patch", "links": "nearest", "route": "spline", "label": "area", "count": 20, "minSize": 2}"#),
 ];
 
 fn kind(id: &str) -> &str {
@@ -79,7 +84,9 @@ fn goldens() {
         }
         assert_eq!(out, render(kind(id), serde_json::from_str(p).unwrap(), 384.0), "{id}: the same pixels twice");
         if std::env::var("MODES_SAVE").is_err() {
-            assert!(compare(&out, &plain).delta > 2.0, "{id} changes the picture ({:.2})", compare(&out, &plain).delta);
+            // Overlays draw thin lines on the picture: a smaller change.
+            let least = if kind(id) == "blobs" { 0.1 } else { 2.0 };
+            assert!(compare(&out, &plain).delta > least, "{id} changes the picture ({:.2})", compare(&out, &plain).delta);
         }
         if !id.ends_with("cylinder") {
             assert!(out.data.chunks_exact(4).all(|q| q[3] == 255), "{id} keeps alpha");
@@ -109,7 +116,9 @@ fn half_size_looks_the_same() {
         engine::effects::look::box_blur(&mut full, 3.0, 2);
         engine::effects::look::box_blur(&mut small, 3.0, 2);
         let d = compare(&full, &small);
-        assert!(d.delta < 12.0 && d.ssim > 0.55, "{id}: half size delta {:.2} ssim {:.3}", d.delta, d.ssim);
+        // Blob trackers find blobs on a grid of the picture: a few more or fewer at half size, with their readouts.
+        let limit = if kind(id) == "blobs" { 16.0 } else { 12.0 };
+        assert!(d.delta < limit && d.ssim > 0.55, "{id}: half size delta {:.2} ssim {:.3}", d.delta, d.ssim);
     }
 }
 
@@ -139,6 +148,23 @@ fn settings_that_loop_or_do_nothing() {
 fn registered_after_typescripts() {
     let all: Vec<&str> = engine::effects::effects().iter().map(|e| e.kind).collect();
     let ts = engine::effects::typescript_effects().len();
-    assert_eq!(&all[ts..], engine::effects::modes::KINDS);
+    assert_eq!(&all[ts..], engine::effects::NATIVE);
     assert!(engine::effects::native_only("vhs") && !engine::effects::native_only("rgb"));
+}
+
+#[test]
+fn old_blob_overlays_open_as_blob_trackers() {
+    let old = json!({ "mode": "blobs", "from": "dark", "color": "blob colour", "labels": false, "invert": true, "count": 5 });
+    let (kind, p) = engine::effects::blobs::upgrade("tracker", old.as_object().unwrap()).expect("converted");
+    assert_eq!(kind, "blobs");
+    assert_eq!((&p["from"], &p["count"], &p["byBlob"], &p["label"], &p["fill"]), (&json!("dark"), &json!(5), &json!(true), &json!("none"), &json!("invert")));
+    assert!(engine::effects::blobs::upgrade("tracker", json!({ "mode": "mesh" }).as_object().unwrap()).is_none());
+    // Through the project loader, as a file opens.
+    let file = json!({ "app": "moshpit", "version": 6, "mainComp": "c", "patterns": {}, "media": [], "comps": [{ "id": "c", "name": "Main", "fps": 24, "frames": 10, "longSide": 512,
+        "aspect": "1:1", "background": "black", "seed": 1, "tracks": [{ "id": "t", "name": "T", "clips": [{ "id": "k", "kind": "media", "start": 0, "length": 10, "sources": [],
+        "base": {}, "chain": [{ "id": "fx", "type": "tracker", "params": old, "on": true }] }] }] }] });
+    let p = model::from_file(&file.to_string(), &|r| r.to_string(), &engine::Schemas).unwrap();
+    let fx = &p.comps[0].tracks[0].clips[0].chain[0];
+    assert_eq!(fx.kind, "blobs");
+    assert_eq!(fx.params["shape"], json!("rectangle"), "filled out with the Blob tracker's defaults");
 }

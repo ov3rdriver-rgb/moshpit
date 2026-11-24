@@ -70,6 +70,10 @@ fn norm(v: &Value) -> Value {
     }
 }
 
+/// Effects changed on purpose since the native app took over (DECISIONS.md): their TypeScript schema no longer
+/// applies.
+const CHANGED: &[&str] = &["tracker"];
+
 #[test]
 fn every_effect_schema_matches_typescript() {
     let m = manifest();
@@ -79,6 +83,10 @@ fn every_effect_schema_matches_typescript() {
     assert_eq!(ours, theirs, "effect list and order");
     assert_eq!(ours.len(), 40);
     for e in engine::effects::typescript_effects() {
+        // Changed on purpose since the native app took over (DECISIONS.md): the blob mode left for the Blob tracker.
+        if CHANGED.contains(&e.kind) {
+            continue;
+        }
         let t = &ts[e.kind];
         assert_eq!(t["label"], json!(e.label), "{} label", e.kind);
         assert_eq!(t["temporal"], json!(e.temporal), "{} temporal", e.kind);
@@ -122,8 +130,11 @@ fn recipes_match_typescript() {
         let theirs: Still = serde_json::from_value(c["still"].clone()).unwrap();
         let mut ours = apply_recipe(&Still::default(), name).unwrap();
         ours.seed = theirs.seed;
-        assert_eq!(without_ids(&ours), without_ids(&theirs), "{name}");
         n += 1;
+        if ours.clip.chain.iter().any(|f| CHANGED.contains(&f.kind.as_str()) || engine::effects::native_only(&f.kind)) {
+            continue;
+        }
+        assert_eq!(without_ids(&ours), without_ids(&theirs), "{name}");
     }
     assert_eq!(n, engine::still::recipes().len());
 }

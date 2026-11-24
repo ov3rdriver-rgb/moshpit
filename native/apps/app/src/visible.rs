@@ -30,13 +30,6 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         ("base", "a") => matches!(s(p, "mode"), "single" | "luma key"),
         ("base", "b" | "thr" | "inv") => s(p, "mode") == "luma key",
         ("face", "src") => s(p, "action") == "swap",
-        ("tracker", "points" | "link") => s(p, "mode") != "blobs",
-        ("tracker", "from" | "minSize" | "count" | "invert" | "trail") => s(p, "mode") == "blobs",
-        ("tracker", "target" | "tol") => s(p, "mode") == "blobs" && s(p, "from") == "colour",
-        ("tracker", "groups") => s(p, "mode") == "blobs" && s(p, "from") == "every colour",
-        ("tracker", "sat") => s(p, "mode") == "blobs" && matches!(s(p, "from"), "colour" | "every colour"),
-        ("tracker", "thr") => s(p, "mode") == "blobs" && matches!(s(p, "from"), "bright" | "dark"),
-        ("tracker", "gate" | "smooth") => s(p, "mode") == "blobs" && p["trail"].as_f64().unwrap_or(0.0) > 0.0,
         ("mirror", "seg" | "rot" | "zoom") => s(p, "mode") == "kaleido",
         ("cutout", "smooth") => matches!(s(p, "key"), "person (AI)" | "face (AI)" | "hair (AI)" | "clothes (AI)"),
         ("drag", "thr") => s(p, "from") != "cut-out edges",
@@ -56,6 +49,24 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         ("wrap3d", "tilt") => s(p, "shape") == "sphere",
         ("wrap3d", "travel") => s(p, "shape") != "sphere",
         ("wrap3d", "behind") => s(p, "shape") != "tunnel",
+        ("blobs", "target" | "tol") => s(p, "from") == "colour",
+        ("blobs", "groups") => s(p, "from") == "every colour",
+        ("blobs", "sat") => matches!(s(p, "from"), "colour" | "every colour"),
+        ("blobs", "thr") => matches!(s(p, "from"), "bright" | "dark" | "motion"),
+        ("blobs", "gate" | "smooth") => p["trail"].as_f64().unwrap_or(0.0) > 0.0,
+        ("blobs", "pad" | "fill") => s(p, "shape") != "none",
+        ("blobs", "fillAmt") => s(p, "shape") != "none" && s(p, "fill") != "none",
+        ("blobs", "markerSize" | "markerRot") => s(p, "marker") != "none",
+        ("blobs", "stretch") => matches!(s(p, "marker"), "plus" | "cross"),
+        ("blobs", "sides" | "markerFill") => s(p, "marker") == "polygon",
+        ("blobs", "route" | "maxLink") => s(p, "links") != "none",
+        ("blobs", "bend") => s(p, "links") != "none" && matches!(s(p, "route"), "spline" | "smooth bend"),
+        ("blobs", "balance") => s(p, "links") != "none" && matches!(s(p, "route"), "spline" | "smooth bend" | "step bend"),
+        ("blobs", "corner") => s(p, "links") != "none" && matches!(s(p, "route"), "smooth bend" | "step bend" | "traces"),
+        ("blobs", "gridStep") => s(p, "grid") != "off",
+        ("blobs", "units") => s(p, "grid") != "off" || matches!(s(p, "label"), "coordinates" | "dimensions" | "matrix"),
+        ("blobs", "font" | "fontSize") => s(p, "label") != "none" || s(p, "grid") != "off",
+        ("blobs", "tag") => s(p, "label") != "none",
         _ => true,
     }
 }
@@ -75,8 +86,8 @@ mod tests {
     fn rules_follow_their_modes() {
         assert!(visible("base", "dir", &json!({ "mode": "strips" })));
         assert!(!visible("base", "dir", &json!({ "mode": "collage" })));
-        assert!(visible("tracker", "gate", &json!({ "mode": "blobs", "trail": 2 })));
-        assert!(!visible("tracker", "gate", &json!({ "mode": "blobs", "trail": 0 })));
+        assert!(visible("blobs", "gate", &json!({ "trail": 2 })));
+        assert!(!visible("blobs", "gate", &json!({ "trail": 0 })));
         assert!(visible("track", "pinX", &json!({ "pinOn": true })));
         assert!(!visible("track", "pinX", &json!({ "pinOn": false })));
         assert!(visible("rgb", "rx", &json!({})), "params without a rule always show");

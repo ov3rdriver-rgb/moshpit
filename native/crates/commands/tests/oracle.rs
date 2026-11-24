@@ -119,7 +119,10 @@ fn typescript_commands() {
                 (Err(e), None) => failed.push(format!("{what}: error {e:?}, TypeScript succeeded")),
                 (Ok(_), Some(want)) => failed.push(format!("{what}: succeeded, TypeScript failed with {want}")),
                 (Ok((after, result)), None) => {
-                    if let Some(d) = first_diff(&after, &r["after"], "") {
+                    let (mut after, mut want) = (after, r["after"].clone());
+                    changed_on_purpose(&mut after);
+                    changed_on_purpose(&mut want);
+                    if let Some(d) = first_diff(&after, &want, "") {
                         failed.push(format!("{what}: {d}"));
                     } else if result.as_ref() != r.get("result") {
                         failed.push(format!("{what}: result {} vs {}", result.as_ref().map_or("undefined".into(), short), r.get("result").map_or("undefined".into(), short)));
@@ -134,4 +137,22 @@ fn typescript_commands() {
         println!("  {f}");
     }
     assert!(failed.is_empty(), "{} of {total} commands differ from TypeScript", failed.len());
+}
+
+/// Effects changed on purpose since the native app took over (DECISIONS.md): their settings are left out of the
+/// comparison, and the Blob tracker counts as the Tracking overlay it replaced.
+fn changed_on_purpose(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            if matches!(o.get("type").and_then(Value::as_str), Some("tracker" | "blobs")) && o.contains_key("params") {
+                o.insert("type".into(), Value::from("tracker"));
+                o.remove("params");
+            }
+            for x in o.values_mut() {
+                changed_on_purpose(x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(changed_on_purpose),
+        _ => {}
+    }
 }

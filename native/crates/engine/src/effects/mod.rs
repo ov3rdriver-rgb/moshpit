@@ -1,6 +1,7 @@
 //! Every effect, in the TypeScript registry's order (registry.ts EFFECT_LIST): the prototype's fifteen, the
 //! motion and time effects, then the glitch and look sets.
 
+pub mod blobs;
 pub mod drawn;
 pub mod glitch;
 pub mod jpeg;
@@ -31,12 +32,13 @@ pub fn effects() -> &'static [EffectDef] {
         by.extend(glitch::defs());
         by.extend(look::defs());
         by.extend(modes::defs());
+        by.extend(blobs::defs());
         let order = [
             "cutout", "quad", "drag", "tracker", "labels", "face", "datamosh", "jpeg", "pixelsort", "rgb", "slices", "mirror", "echo", "crush", "noise",
             "transform", "wave", "feedback", "bleed", "stutter", "slitscan", "flowsort", "vectors", "track", "lens", "splitter", "smear", "stretch", "melt",
             "shake", "glitch", "strobe", "ascii", "color", "glow", "blur", "solarize", "duotone", "dither", "edges",
             // Native only (modes.rs), after TypeScript's.
-            "droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d",
+            "droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d", "blobs",
         ];
         let mut out = Vec::with_capacity(order.len());
         for k in order {
@@ -48,15 +50,18 @@ pub fn effects() -> &'static [EffectDef] {
     })
 }
 
+/// The effects only the native engine has, in the order they follow TypeScript's.
+pub const NATIVE: [&str; 11] = ["droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d", "blobs"];
+
 /// The effects the TypeScript engine has too (the parity and schema oracles compare these).
 pub fn typescript_effects() -> &'static [EffectDef] {
     let e = effects();
-    &e[..e.len() - modes::KINDS.len()]
+    &e[..e.len() - NATIVE.len()]
 }
 
 /// An effect only the native engine has.
 pub fn native_only(kind: &str) -> bool {
-    modes::KINDS.contains(&kind)
+    NATIVE.contains(&kind)
 }
 
 pub fn effect(kind: &str) -> Option<&'static EffectDef> {

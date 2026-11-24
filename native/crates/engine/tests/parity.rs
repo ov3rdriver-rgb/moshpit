@@ -20,6 +20,18 @@ const MAX_DELTA: f64 = 1.5;
 const MIN_SSIM: f64 = 0.97;
 
 /// Intentional deviations: (case id, max delta, min ssim, why). Each is listed in docs/DECISIONS.md.
+/// Cases whose effects were changed on purpose since the native app took over (the Electron app is not kept in
+/// step; DECISIONS.md): their TypeScript references no longer apply, so they are skipped.
+const CHANGED: &[&str] = &[
+    // The Tracking overlay's blob mode became the Blob tracker (effects/blobs.rs).
+    "x-tracker-blobs",
+    "x-tracker-colour",
+    "tracker-trail",
+    "tracker-bright-blobs",
+    "recipe-blob-tracker",
+    "recipe-colour-blob-tracker",
+];
+
 const KNOWN: &[(&str, f64, f64, &str)] = &[
     // ASCII draws 4–5 px glyphs: Chrome's are hinted by DirectWrite (snapped, heavier) and its shade glyphs
     // (░▒▓) rasterise to its own patterns at that size; outlines filled here can't follow. Bounds catch
@@ -61,6 +73,9 @@ struct Row {
 }
 
 fn check(id: &str, out: &Frame, reference: &Frame, rows: &mut Vec<Row>) {
+    if CHANGED.contains(&id) {
+        return;
+    }
     let r = compare(out, reference);
     if std::env::var("PARITY_DIFF").is_ok() && out.width == reference.width && out.height == reference.height {
         // Where the differences are: a histogram of the largest channel delta per pixel, and a few samples.

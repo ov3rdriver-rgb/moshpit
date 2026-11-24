@@ -27,6 +27,11 @@ pub trait Resolver {
     fn knows(&self, effect_type: &str) -> bool;
     /// Stored values merged over the schema's defaults, unknown keys dropped, numbers clamped.
     fn effect_params(&self, effect_type: &str, values: &Obj) -> Obj;
+    /// An effect replaced by another since a file was written: the new type and its settings (None: as it is).
+    fn upgrade(&self, effect_type: &str, values: &Obj) -> Option<(String, Obj)> {
+        let _ = (effect_type, values);
+        None
+    }
     fn base_params(&self, values: &Obj) -> Obj;
 }
 
@@ -186,6 +191,13 @@ pub fn migrate(raw: &Value) -> Result<Value, FormatError> {
 fn clean_chain(chain: Vec<EffectInstance>, r: &dyn Resolver) -> Vec<EffectInstance> {
     chain
         .into_iter()
+        .map(|mut f| {
+            if let Some((kind, params)) = r.upgrade(&f.kind, &f.params) {
+                f.kind = kind;
+                f.params = params;
+            }
+            f
+        })
         .filter(|f| r.knows(&f.kind))
         .map(|mut f| {
             f.params = r.effect_params(&f.kind, &f.params);

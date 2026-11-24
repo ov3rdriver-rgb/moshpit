@@ -109,6 +109,23 @@ impl Provider for Files {
                 }
             };
         }
+        // A motion comp kept in the project: drawn from its document (cached by its hash, which follows edits).
+        #[cfg(feature = "motion")]
+        if m.origin == "motion" {
+            let doc = m.motion.as_ref()?;
+            return match motion::doc_frame(&m.hash, doc, index as f64 / fps, w, h, &MotionMedia(&self.lib)) {
+                Ok((f, problems)) => {
+                    for e in problems {
+                        self.note(e);
+                    }
+                    Some(f)
+                }
+                Err(e) => {
+                    self.note(e);
+                    None
+                }
+            };
+        }
         let path = m.path.as_deref()?;
         #[cfg(feature = "motion")]
         if motion::is_motion(path) {
@@ -180,6 +197,51 @@ impl motion::Media for MotionMedia<'_> {
     }
 }
 
+#[cfg(feature = "motion")]
+fn effectcraft_project_of(text: &str) -> Result<motion::Project, String> {
+    motion::project_of(&json!({ "project": serde_json::from_str::<Value>(text).map_err(|e| e.to_string())? }))
+}
+
+/// A motion comp as a media item: its document kept in the project, a silent video of its main composition (the
+/// same as media.motion writes after an edit).
+#[cfg(feature = "motion")]
+pub fn motion_item(name: &str, doc: &Value) -> Result<Value, String> {
+    let i = motion::info_of(&motion::project_of(doc)?)?;
+    Ok(json!({
+        "id": model::ids::uid("media"), "name": name, "hash": motion_hash(doc),
+        "width": i.width, "height": i.height, "origin": "motion", "motion": doc,
+        "video": { "fps": engine::params::num_value(i.fps), "duration": i.duration, "frames": i.frames, "hasAudio": false },
+    }))
+}
+
+/// What media.motion takes for a motion comp's edited document: { media, motion, width, height, video }.
+/// A motion comp's hash: it follows the document (media.motion sets it the same way).
+#[cfg(feature = "motion")]
+pub fn motion_hash(doc: &Value) -> String {
+    let text = doc.to_string();
+    format!("motion:{:08x}{:08x}", engine::rng::hash_str(&text), text.len())
+}
+
+#[cfg(feature = "motion")]
+pub fn motion_update(media: &str, doc: &Value) -> Result<Value, String> {
+    let i = motion::info_of(&motion::project_of(doc)?)?;
+    Ok(json!({ "media": media, "motion": doc, "width": i.width, "height": i.height, "video": { "fps": engine::params::num_value(i.fps), "duration": i.duration, "frames": i.frames } }))
+}
+
+/// [MotionMedia] that owns its library (the Motion window's editor keeps it).
+#[cfg(feature = "motion")]
+pub struct LibMedia(pub Arc<Library>);
+
+#[cfg(feature = "motion")]
+impl motion::Media for LibMedia {
+    fn video(&self, path: &str, seconds: f64, w: usize, h: usize) -> Result<Frame, String> {
+        self.0.video_frame(path, seconds, w, h)
+    }
+    fn image(&self, path: &str) -> Result<Frame, String> {
+        load_image(path)
+    }
+}
+
 /// A file's hash for caches: its path, size and modification time (cheap, and changes when the file does).
 fn file_hash(path: &str) -> String {
     let meta = std::fs::metadata(path).ok();
@@ -212,12 +274,15 @@ pub fn probe(lib: &Library, path: &str) -> Result<Value, String> {
         let img = load_image(&abs)?;
         return Ok(json!({ "id": id, "name": name, "hash": hash, "width": img.width, "height": img.height, "origin": "file", "path": abs }));
     }
-    // A motion-graphics project: a silent video of its main composition.
+    // A motion-graphics project: copied into the project as a motion comp (footage paths still read from its
+    // folder), a silent video of its main composition.
     #[cfg(feature = "motion")]
     if motion::is_motion(&abs) {
-        let i = motion::info(&abs)?;
-        let video = json!({ "fps": engine::params::num_value(i.fps), "duration": i.duration, "frames": i.frames, "hasAudio": false });
-        return Ok(json!({ "id": id, "name": name, "hash": hash, "width": i.width, "height": i.height, "origin": "file", "path": abs, "video": video }));
+        let text = std::fs::read_to_string(&abs).map_err(|e| format!("{name}: {e}"))?;
+        let project = effectcraft_project_of(&text).map_err(|e| format!("{name}: {e}"))?;
+        let dir = Path::new(&abs).parent().map(|d| d.to_string_lossy().into_owned());
+        let stem = Path::new(&abs).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
+        return motion_item(&stem, &motion::doc_of(&project, dir.as_deref()));
     }
     let src = lib.open(&abs)?;
     let info = src.info();

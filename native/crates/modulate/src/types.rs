@@ -88,6 +88,10 @@ pub struct Media {
     pub audio: Option<serde_json::Value>,
     #[serde(default)]
     pub generator: Option<GeneratorSpec>,
+    /// A motion comp's document (origin "motion"): { project: EffectCraft project JSON, dir?: folder footage paths
+    /// are read from }.
+    #[serde(default)]
+    pub motion: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

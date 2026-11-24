@@ -18,6 +18,8 @@ mod icons;
 mod host;
 mod mixer;
 mod missing;
+#[cfg(feature = "motion")]
+mod motion_window;
 mod monitor;
 mod nodes;
 mod panels;
@@ -56,6 +58,15 @@ use theme::T;
 /// What the panels ask for; run after drawing.
 pub enum Action {
     Run(String, Value),
+    /// A new motion comp on the timeline at the playhead, opened in the Motion window.
+    #[cfg(feature = "motion")]
+    NewMotion,
+    /// A motion comp (a media id) opened in the Motion window.
+    #[cfg(feature = "motion")]
+    OpenMotion(String),
+    /// app.motion from the control API, and where its answer goes.
+    #[cfg(feature = "motion")]
+    Motion(Value, host::Reply),
     /// A slider drag: merged into one undo step while `key` stays the same.
     Merged(String, Value, String),
     EndMerge,
@@ -365,6 +376,9 @@ pub struct App {
     scrub: scrub::Scrub,
     /// The revision the comp's length was last checked at.
     grown_rev: u64,
+    /// The Motion window (EffectCraft's editor on a motion comp).
+    #[cfg(feature = "motion")]
+    motion: motion_window::Motion,
 }
 
 /// A freeze on its way: the track, its render and the span it covers.
@@ -494,6 +508,35 @@ impl App {
                 Action::Generator(kind) => {
                     drop(d);
                     self.generator(&kind, s)
+                }
+                #[cfg(feature = "motion")]
+                Action::NewMotion => {
+                    drop(d);
+                    self.new_motion(s)
+                }
+                #[cfg(feature = "motion")]
+                Action::Motion(p, reply) => {
+                    drop(d);
+                    let mut res = Ok(Value::Null);
+                    if p["close"] == true {
+                        self.motion.close();
+                    }
+                    if p["new"] == true {
+                        res = self.new_motion(s).map(|_| Value::Null);
+                    }
+                    if let Some(id) = p["open"].as_str() {
+                        res = self.motion.open(id, &self.snap(), &self.lib.clone()).map(|_| Value::Null);
+                    }
+                    if let Some(e) = p.get("exec").filter(|e| e.is_object()) {
+                        res = self.motion.exec(e["command"].as_str().unwrap_or(""), &e["args"]);
+                    }
+                    let _ = reply.send(res.map(|r| json!({ "editing": self.motion.editing(), "result": r })));
+                    Ok(())
+                }
+                #[cfg(feature = "motion")]
+                Action::OpenMotion(id) => {
+                    drop(d);
+                    self.motion.open(&id, s, &self.lib)
                 }
                 Action::Automate(target, kind) => {
                     drop(d);
@@ -999,6 +1042,28 @@ impl App {
 
     /// A new generator (controller.ts addGenerator): into the bin at the comp's size, then onto the timeline at the
     /// playhead, one undo step.
+    /// A new motion comp: one empty composition at the comp's size, rate and length, on the timeline at the playhead
+    /// (one undo step), opened in the Motion window.
+    #[cfg(feature = "motion")]
+    fn new_motion(&mut self, s: &Snap) -> Result<(), String> {
+        let (w, h) = commands::doc::comp_size(&s.project, &s.comp, s.comp["longSide"].as_f64().unwrap_or(1024.0), 0);
+        let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+        let seconds = (s.comp["frames"].as_f64().unwrap_or(1.0) / fps).max(5.0);
+        let n = s.project["media"].as_array().into_iter().flatten().filter(|m| m["origin"] == "motion").count();
+        let name = if n > 0 { format!("Motion {}", n + 1) } else { "Motion".to_string() };
+        let doc = motion::doc_of(&motion::new_project(&name, w as u32, h as u32, fps, seconds), None);
+        let mut item = session::files::motion_item(&name, &doc)?;
+        item["name"] = json!(name);
+        let key = format!("motion:{}", item["id"].as_str().unwrap_or(""));
+        let media = self.ctl.doc().run_merged("media.add", &json!({ "item": item }), &key)?;
+        let placed = self.place_as(media.as_str().unwrap_or(""), &self.snap(), Some(&key));
+        self.ctl.doc().end_merge();
+        placed?;
+        self.motion.open(media.as_str().unwrap_or(""), &self.snap(), &self.lib.clone())?;
+        self.status = format!("Added {name}: it's open in the Motion window.");
+        Ok(())
+    }
+
     fn generator(&mut self, kind: &str, s: &Snap) -> Result<(), String> {
         let def = engine::generators::generator(kind).ok_or("No such generator.")?;
         let (w, h) = commands::doc::comp_size(&s.project, &s.comp, s.comp["longSide"].as_f64().unwrap_or(1024.0), 0);
@@ -1766,7 +1831,7 @@ impl eframe::App for App {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let s = self.snap();
         let mut actions = vec![];
@@ -1971,6 +2036,9 @@ impl eframe::App for App {
         }
         let bg = s.comp["background"].as_str().unwrap_or("").to_string();
         self.perform.output_window(&ctx, self.monitor.texture(), &bg);
+        // The Motion window (EffectCraft's editor on a motion comp), in its own OS window.
+        #[cfg(feature = "motion")]
+        self.motion.show(&ctx, frame, &s, &mut actions);
         if let Some(d) = &mut self.export_dialog {
             match d.show(&ctx, &s) {
                 exports::Choice::Open => {}
@@ -2201,6 +2269,8 @@ fn main() -> eframe::Result {
                 status_log: vec![],
                 scrub: scrub::Scrub::new(lib.clone()),
                 grown_rev: 0,
+            #[cfg(feature = "motion")]
+            motion: Default::default(),
                 bin_geometry: Value::Null,
                 _server: server,
                 host: inbox,

@@ -294,3 +294,23 @@ It stays the daily driver until N4. Bug fixes and small features continue; large
 3. **Platforms:** Windows, macOS and Linux.
 4. **Name and look:** neither is kept for now. No names until later; the look is decided later too.
 5. **Upstream:** yes. The H.264 mosh hooks (§5.3) are offered back to FilmCraft as a pull request: an optional mosh mode, off by default, that their decoder behaves exactly as before without. Until it's accepted we build on a pinned fork that carries only that change. If they take it, the fork goes away; if they decline, the fork stays as thin as it is.
+
+## Motion graphics (MG1–MG4), after E0
+
+The owner's plan (2026-11-24): EffectCraft's editor embedded in the app (DECISIONS.md); motion comps nested in Moshpit comps, with Moshpit's glitch and music timeline on top. Order: MG1 → MG4, the N6 switch-over items after.
+
+### MG1: Embed the editor, large
+- [x] The workspace builds on EffectCraft's egui fork (the commit their editor pins), with `effectcraft-ui-egui` and the craft libraries; every native test still passes (2026-11-24: their `[patch]` entries repeated at our root, the wasm-bindgen family held at their 0.2.129).
+- [x] Motion comps live inside the `.mosh` project (no separate `.ecproj` needed; importing one copies it in); the bin makes a new one (origin `motion`, the document in the item's `motion`, an optional field, so no migration; `media.motion` writes edits).
+- [x] Double-clicking a motion comp in the bin (or Edit in the Motion window on its clip) opens EffectCraft's editor on it in the app (a Motion window), on our GPU device.
+- [x] Edits there show in our timeline and monitor at once, one undo step each in our history; save and reopen keep them (`motion-editor-native.mjs`). Still open: the editor's own File menu acts on its session, its theme shares the context with ours (swapped per frame), and it composites on the CPU (our GPU device isn't handed over yet).
+
+### MG2: Both ways, and music, large
+- [ ] Moshpit media and comps as footage inside motion comps.
+- [ ] Tempo, beats and audio features in expressions (`beat`, `bar`, `audio("kick")`) and our modulators (LFOs, audio followers, MIDI, OSC) on motion-comp properties.
+
+### MG3: Scripts and interchange, medium
+- [ ] AE scripts (ExtendScript) run from a menu and through the control API; `.aep` import; Lottie import and export; motion tools in our MCP server.
+
+### MG4: Simple mode, medium
+- [ ] Motion templates (titles, typographic loops, lower thirds) with macro knobs, in a simple panel over EffectCraft's engine commands.

@@ -891,3 +891,19 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - `vision/tests/detect.rs` checks against `tests/oracle/detect.json` from the new `packages/engine/oracle/detect.oracle.ts`, and runs the Blob tracker through every model source;
   - three new goldens and an output-mode test in `engine/tests/modes.rs`;
   - saliency and drawing on black in `modes-native.mjs`.
+
+## Native: the Motion window, EffectCraft's editor in the app (MG1, 2026-11-24)
+
+- **The editor:** EffectCraft's own editor (`effectcraft-ui-egui`) runs in the app, in a Motion window of its own (an egui viewport), on a motion comp.
+- **Bin and timeline:**
+  - **+ Motion** in the bin makes a new motion comp at the comp's size and rate, puts it on the timeline, and opens it in the Motion window.
+  - Double-click a motion comp in the bin, or use **Edit in the Motion window** on its clip, to reopen it.
+- **Storage:** motion comps live inside the `.mosh` project, in the media item's `motion` field. Importing an `.ecproj` copies it in. Footage paths are still read from the file's folder.
+- **Edits:** each finished edit in the editor is written back with the native-only command `media.motion`, as one undo step. The comp's hash follows its document, so the timeline and monitor redraw at once. Our undo and redo reload the editor.
+- **Dependencies:** the workspace builds on EffectCraft's egui and winit forks (their `[patch]` entries repeated at our root). The wasm-bindgen family is held at their 0.2.129.
+- **Control API:** `app.motion {new?, open?, close?, exec?: {command, args}}`. `exec` runs one of the editor's commands.
+- **Tests:** `motion-editor-native.mjs` covers:
+  - a new comp;
+  - a text layer added in the editor showing on the timeline;
+  - undo and redo;
+  - save and reopen.

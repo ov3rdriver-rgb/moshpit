@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 26] = ["app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 27] = ["app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -368,6 +368,14 @@ impl Inbox {
                         _ => Err("app.pick takes effect, key, u and v (0-1), and color: true for a colour.".into()),
                     };
                     let _ = r.reply.send(res);
+                }
+                "app.motion" => {
+                    // {new?: true, open?: media, close?: true, exec?: {command, args}}: the Motion window (exec runs one
+                    // of EffectCraft's commands in its editor, as a gesture there would). Answers what it edits.
+                    #[cfg(feature = "motion")]
+                    actions.push(Action::Motion(r.params.clone(), r.reply.clone()));
+                    #[cfg(not(feature = "motion"))]
+                    let _ = r.reply.send(Err("built without motion graphics".into()));
                 }
                 "app.generator" => {
                     let res = match r.params["type"].as_str() {

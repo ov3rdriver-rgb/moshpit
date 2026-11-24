@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = ["motion"]
-motion = ["session/motion"]
+motion = ["session/motion", "dep:motion", "dep:effectcraft-ui-egui", "dep:effectcraft-engine"]
 
 [dependencies]
 mimalloc = { version = "0.1", default-features = false }
@@ -28,6 +28,9 @@ platform = { workspace = true }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 rfd = "0.15"
+motion = { workspace = true, optional = true }
+effectcraft-ui-egui = { workspace = true, optional = true }
+effectcraft-engine = { workspace = true, optional = true }
 [target.'cfg(windows)'.dependencies]
 # The OS's recent documents (SHAddToRecentDocs).
 windows = { version = "0.62", features = ["Win32_UI_Shell"] }

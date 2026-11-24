@@ -7,7 +7,7 @@
 //! in as [`Media`]; a path that isn't absolute is read from the project's folder. The main composition is the
 //! first one no other composition uses.
 
-use effectcraft_project::{AlphaMode, Footage, FootageKind, ItemId, ItemKind, LayerSource, Project};
+use effectcraft_project::{AlphaMode, Footage, FootageKind, ItemId, ItemKind, LayerSource};
 use effectcraft_raster::Image;
 use effectcraft_render::{FootageSource, RenderOpts, Renderer};
 use effectcraft_time::{FrameRate, TICKS_PER_SECOND, Tick};
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub mod demo;
+pub use effectcraft_project::Project;
 
 /// Decoded media for footage layers, implemented over Moshpit's media library by the session.
 pub trait Media: Send + Sync {
@@ -118,6 +119,40 @@ impl FootageSource for Source<'_> {
     }
 }
 
+/// Footage for a long-lived renderer (the Motion window's editor session): footage layers read through `media`,
+/// relative paths from `dir`, stills kept while it lives.
+pub struct EditorFootage {
+    media: Arc<dyn Media>,
+    dir: PathBuf,
+    stills: Mutex<HashMap<String, Option<Arc<Image>>>>,
+}
+
+impl EditorFootage {
+    pub fn new(media: Arc<dyn Media>, dir: Option<&str>) -> EditorFootage {
+        EditorFootage { media, dir: dir.map(PathBuf::from).unwrap_or_default(), stills: Mutex::new(HashMap::new()) }
+    }
+    fn source(&self) -> Source<'_> {
+        Source { media: &*self.media, dir: self.dir.clone(), stills: &self.stills, problems: Mutex::new(vec![]) }
+    }
+}
+
+impl FootageSource for EditorFootage {
+    fn frame(&self, _: ItemId, footage: &effectcraft_project::Footage, t: Tick) -> Option<Arc<Image>> {
+        self.source().at(footage, t, None)
+    }
+    fn frame_at_size(&self, _: ItemId, footage: &effectcraft_project::Footage, t: Tick, w: u32, h: u32) -> Option<Arc<Image>> {
+        self.source().at(footage, t, Some((w, h)))
+    }
+}
+
+/// AE expressions, for an editor session (None without the `expressions` feature), and their syntax check.
+pub fn expressions() -> (Option<Arc<dyn effectcraft_render::ExprHost>>, Option<fn(&str) -> Result<(), String>>) {
+    #[cfg(feature = "expressions")]
+    return (Some(Arc::new(effectcraft_expr::Expressions)), Some(effectcraft_expr::check_syntax));
+    #[cfg(not(feature = "expressions"))]
+    (None, None)
+}
+
 /// Whether a path is a motion-graphics project this crate opens.
 pub fn is_motion(path: &str) -> bool {
     Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("ecproj"))
@@ -178,6 +213,65 @@ fn open(path: &str) -> Result<Arc<Open>, String> {
     Ok(o)
 }
 
+/// A motion comp kept inside a Moshpit project: its document ({ project, dir? }) parsed once per key (the media
+/// item's hash, which follows the document).
+fn open_doc(key: &str, doc: &serde_json::Value) -> Result<(Arc<Open>, PathBuf), String> {
+    let dir = doc.get("dir").and_then(|d| d.as_str()).map(PathBuf::from).unwrap_or_default();
+    let k = format!("doc:{key}");
+    if let Some(o) = cache().lock().unwrap().get(&k) {
+        return Ok((o.clone(), dir));
+    }
+    let project = project_of(doc)?;
+    let comp = main_comp(&project).ok_or("the motion comp has no composition")?;
+    let o = Arc::new(Open { stamp: (0, 0), project: Arc::new(project), comp, stills: Mutex::new(HashMap::new()) });
+    let mut c = cache().lock().unwrap();
+    // Earlier versions of edited documents go (only the newest of each is drawn).
+    if c.len() > 64 {
+        c.retain(|k, _| !k.starts_with("doc:"));
+    }
+    c.insert(k, o.clone());
+    Ok((o, dir))
+}
+
+/// The EffectCraft project in a motion document.
+pub fn project_of(doc: &serde_json::Value) -> Result<Project, String> {
+    let p = doc.get("project").ok_or("the motion document has no project")?;
+    Project::from_json(&p.to_string()).map_err(|e| format!("motion comp: {e}"))
+}
+
+/// A motion document holding `project`, with footage paths read from `dir`.
+pub fn doc_of(project: &Project, dir: Option<&str>) -> serde_json::Value {
+    let p: serde_json::Value = serde_json::from_str(&project.to_json()).unwrap_or_default();
+    match dir {
+        Some(d) => serde_json::json!({ "project": p, "dir": d }),
+        None => serde_json::json!({ "project": p }),
+    }
+}
+
+/// A new motion comp: one empty composition (`name`, w×h, `fps`, `seconds` long).
+pub fn new_project(name: &str, w: u32, h: u32, fps: f64, seconds: f64) -> Project {
+    let mut p = Project::default();
+    let comp = effectcraft_project::Comp::new(w, h, FrameRate::from_f64(fps), Tick::from_seconds_f64(seconds));
+    p.add_item(name, effectcraft_color::Label::default(), None, ItemKind::Comp(comp.into()));
+    p
+}
+
+/// The main composition's size, rate and length, for a project in memory.
+pub fn info_of(p: &Project) -> Result<Info, String> {
+    let comp = main_comp(p).ok_or("no composition in it")?;
+    let c = p.comp(comp).ok_or("the main composition went missing")?;
+    let fps = c.frame_rate.as_f64();
+    let duration = c.duration.seconds();
+    let name = p.items.get(&comp).map(|i| i.name.clone()).unwrap_or_default();
+    Ok(Info { width: c.width, height: c.height, fps, duration, frames: (duration * fps).round() as i64, comp: name })
+}
+
+/// [`frame_with`] for a motion comp kept in the project (`key`: its hash).
+pub fn doc_frame(key: &str, doc: &serde_json::Value, seconds: f64, w: usize, h: usize, media: &dyn Media) -> Result<(Frame, Vec<String>), String> {
+    let (o, dir) = open_doc(key, doc)?;
+    render(&o, dir, seconds, w, h, media)
+}
+
 /// The main composition's size, rate and length.
 pub fn info(path: &str) -> Result<Info, String> {
     let o = open(path)?;
@@ -198,9 +292,13 @@ pub fn frame(path: &str, seconds: f64, w: usize, h: usize) -> Result<Frame, Stri
 /// ones), each once. A layer whose footage can't be read draws nothing.
 pub fn frame_with(path: &str, seconds: f64, w: usize, h: usize, media: &dyn Media) -> Result<(Frame, Vec<String>), String> {
     let o = open(path)?;
+    let dir = Path::new(path).parent().map(Path::to_path_buf).unwrap_or_default();
+    render(&o, dir, seconds, w, h, media)
+}
+
+fn render(o: &Open, dir: PathBuf, seconds: f64, w: usize, h: usize, media: &dyn Media) -> Result<(Frame, Vec<String>), String> {
     let c = o.project.comp(o.comp).ok_or("the main composition went missing")?;
     let scale = (w as f64 / c.width.max(1) as f64).max(h as f64 / c.height.max(1) as f64);
-    let dir = Path::new(path).parent().map(Path::to_path_buf).unwrap_or_default();
     let source = Source { media, dir, stills: &o.stills, problems: Mutex::new(vec![]) };
     #[cfg_attr(not(feature = "expressions"), allow(unused_mut))]
     let mut r = Renderer::new(&o.project, &source, RenderOpts { scale, ..Default::default() });

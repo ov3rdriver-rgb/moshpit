@@ -46,4 +46,34 @@ pub(crate) fn register(r: &mut Reg) {
             Ok(None)
         },
     );
+    r.def(
+        "media.motion",
+        "Replace a motion comp's document (an EffectCraft project, edited in the Motion window) and its size, rate and length. Its hash follows the document, so renders of it refresh.",
+        vec![
+            str_("media", "Media id"),
+            json_("motion", "The motion document", "{ project: EffectCraft project JSON; dir?: string }"),
+            int_("width", "Width of the main composition", 1.0),
+            int_("height", "Height of the main composition", 1.0),
+            json_("video", "fps, duration (seconds) and frames of the main composition", "{ fps: number; duration: number; frames: number }"),
+        ],
+        |p, a| {
+            let i = media(p).iter().position(|m| m["id"] == a["media"]).ok_or_else(|| format!("No media {}.", tpl(a.get("media"))))?;
+            if !a["motion"]["project"].is_object() {
+                return fail("media.motion: \"motion\" needs a project.");
+            }
+            let m = &mut arr_mut(p, "media")[i];
+            if m["origin"] != "motion" {
+                return fail("Only motion comps have a motion document.");
+            }
+            let doc = serde_json::to_string(&a["motion"]).unwrap_or_default();
+            set(m, "motion", a["motion"].clone());
+            set(m, "width", a["width"].clone());
+            set(m, "height", a["height"].clone());
+            let mut video = a["video"].clone();
+            set(&mut video, "hasAudio", json!(false));
+            set(m, "video", video);
+            set(m, "hash", json!(format!("motion:{:08x}{:08x}", engine::rng::hash_str(&doc), doc.len())));
+            Ok(None)
+        },
+    );
 }

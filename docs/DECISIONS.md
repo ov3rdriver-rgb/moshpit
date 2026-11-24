@@ -165,3 +165,16 @@ The owner doesn't need backwards compatibility with the Electron app. Native eff
 - **Changing a stored setting:** add a conversion so old projects still open. That's either the loader's `Resolver::upgrade` hook (one effect turning into another) or a format migration.
 - **TypeScript:** changes no longer need `pnpm --filter @moshpit/engine oracle`, and native changes no longer need a TypeScript counterpart.
 - **First such change:** the Tracking overlay's blob mode became the Blob tracker.
+
+## Motion graphics: embed EffectCraft's editor (2026-11-24, owner's call)
+
+The owner chose option 1: authoring of AE-style motion graphics uses EffectCraft's own editor (`effectcraft-ui-egui`), run inside our app. We don't build our own panels for it.
+
+- **Gives us:** the comp viewer, a timeline with property twirl-downs and keyframes, effect controls, Character/Paragraph, expressions and ExtendScript, without months of UI work.
+- **Costs:**
+  - The workspace takes EffectCraft's patched egui (their fork of 0.37, pinned to one commit, the same one their editor builds with). Our UI library follows their pin, so a future egui update waits for theirs.
+  - The editor brings its own look. That's acceptable while ours is undecided.
+- **Later:** our own simple-mode panels (templates with macro knobs) sit on top of EffectCraft's engine commands. They complement the embedded editor and don't replace it.
+- **Rejected:**
+  - Building our own panels first: too slow to reach AE parity.
+  - Editing in EffectCraft as a separate app: two apps, no shared timeline.

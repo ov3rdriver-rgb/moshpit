@@ -852,3 +852,16 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - effects changed on purpose are one list, `engine::effects::CHANGED` (tracker, ascii, pixelsort); parity, schema and recipe checks skip cases that use them, and loader and command comparisons leave out their settings;
   - the timeline oracle's cases that use them, and the CLI's Classic mosh recipe render, are held to native goldens (`crates/timeline/tests/oracle-native`, `apps/cli/tests/goldens`; `GOLDEN_UPDATE=1` rewrites them);
   - nine Pixel sort goldens and an old-settings test are in `engine/tests/modes.rs`.
+
+## Native: Glitch map, CRT and Solo (2026-11-24)
+
+- **Glitch map** (`engine/src/effects/glitchmap.rs`):
+  - corruption steered by a map: this picture, or another source of the clip, read by brightness, a channel or saturation, optionally inverted;
+  - past a level, it damages in blocks or pixel by pixel: pushes sideways and up/down, tears rows, splits colour, crushes colour, smears.
+  - Any effect whose source picker points at a source now counts as reading the clip's sources (`pipeline::reads_sources`), so that clip keeps its separate source pictures.
+- **CRT** (`engine/src/effects/crt.rs`):
+  - aperture-grille, shadow or slot mask, scanlines, curvature with dark corners, bloom, vignette, colour-gun convergence;
+  - rolling, interference, signal dropouts and flicker that move with the frame;
+  - mask and scanlines fade out when they'd be finer than 1.5 px, so small previews don't show moiré.
+- **Solo** in the rack: S on an effect leaves only it on in its chain, and S again turns the others back on as they were. Soloing another effect in the same chain keeps the first set of others to restore. Each is one undo step. Checked in the real window with clicks through `app.input`.
+- Tests: seven goldens in `engine/tests/modes.rs`; both effects in `modes-native.mjs`.

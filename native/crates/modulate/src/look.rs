@@ -140,6 +140,8 @@ const GROW: &[(&str, &[(&str, f64)])] = &[
     ("twist", &[("angle", 0.0), ("pinch", 0.0)]),
     ("flyeye", &[("border", 0.0), ("shade", 0.0)]),
     ("blobs", &[("opacity", 0.0), ("fillAmt", 0.0)]),
+    ("glitchmap", &[("amount", 0.0)]),
+    ("crt", &[("amount", 0.0)]),
     ("ascii", &[("amount", 0.0), ("glitch", 0.0), ("offset", 0.0), ("flicker", 0.0), ("lines", 0.0)]),
 ];
 

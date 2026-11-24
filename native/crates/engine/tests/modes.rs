@@ -83,6 +83,13 @@ const CASES: &[(&str, &str)] = &[
     ("pixelsort-gradient", r#"{"mode": "advanced", "output": "gradient", "angle": -45}"#),
     ("pixelsort-matte", r#"{"mode": "advanced", "output": "matte", "affect": "outside"}"#),
     ("pixelsort-offset", r#"{"mode": "advanced", "offsetRand": 80, "growth": 0.6, "cycle": 0.3}"#),
+    ("glitchmap", r#"{}"#),
+    ("glitchmap-source", r#"{"map": 2, "level": 0.3, "shift": 0.6, "tear": 0.5, "smear": 0.5}"#),
+    ("glitchmap-smooth", r#"{"mode": "smooth", "invert": true, "level": 0.6, "split": 0.8, "quantize": 0.8}"#),
+    ("crt", r#"{}"#),
+    ("crt-shadow", r#"{"mask": "shadow mask", "maskSize": 3, "maskAmt": 0.8, "curve": 0.7, "bloom": 0.7}"#),
+    ("crt-slot", r#"{"mask": "slot mask", "maskSize": 4, "scan": 0.8, "chroma": 0.8, "vignette": 0.8}"#),
+    ("crt-broken", r#"{"roll": 0.5, "interference": 0.8, "dropout": 0.8, "flicker": 0.6}"#),
     ("blobs", r#"{}"#),
     ("blobs-tree", r#"{"shape": "ellipse", "fill": "x-ray", "marker": "polygon", "links": "tree", "route": "smooth bend", "label": "coordinates", "grid": "edge"}"#),
     ("blobs-traces", r#"{"from": "every colour", "shape": "corners", "fill": "hatch", "marker": "cross", "stretch": true, "links": "full", "route": "traces", "label": "matrix", "grid": "cartesian", "units": "percent", "byBlob": true}"#),
@@ -147,7 +154,7 @@ fn half_size_looks_the_same() {
         engine::effects::look::box_blur(&mut small, 3.0, 2);
         let d = compare(&full, &small);
         // Blob trackers find blobs on a grid of the picture: a few more or fewer at half size, with their readouts.
-        let limit = if matches!(kind(id), "blobs" | "ascii" | "pixelsort") { 16.0 } else { 12.0 };
+        let limit = if matches!(kind(id), "blobs" | "ascii" | "pixelsort" | "crt" | "glitchmap") { 16.0 } else { 12.0 };
         assert!(d.delta < limit && d.ssim > 0.55, "{id}: half size delta {:.2} ssim {:.3}", d.delta, d.ssim);
     }
 }

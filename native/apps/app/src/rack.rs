@@ -36,11 +36,14 @@ pub struct View {
     comp_tab: bool,
     /// The selection last seen.
     seen: Option<String>,
+    /// Soloed effects, by chain (target): the one playing alone, and the others that were on before (switched back
+    /// on when the solo ends).
+    solo: std::collections::HashMap<String, (String, Vec<String>)>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { size_free: false, preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None }
+        View { size_free: false, preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default() }
     }
 }
 
@@ -1388,6 +1391,13 @@ impl View {
     }
 
     fn chain(&mut self, ui: &mut egui::Ui, s: &Snap, chain: &[Value], target: &str, sources: usize, actions: &mut Vec<Action>) {
+        // A solo whose effect has gone (removed, or another chain shown) is forgotten.
+        if let Some((id, _)) = self.solo.get(target) {
+            if !chain.iter().any(|f| f["id"] == id.as_str()) {
+                self.solo.remove(target);
+            }
+        }
+        let mut solo = std::mem::take(&mut self.solo);
         // A stack node's chain (a graph's own stack, or a graph clip's linked one) splits in two at an effect.
         let stack_node: Option<String> = target.strip_prefix("node:").map(str::to_string).or_else(|| {
             let k = s.comp["tracks"].as_array()?.iter().find_map(|t| t["clips"].as_array()?.iter().find(|k| k["id"] == target))?;
@@ -1436,6 +1446,34 @@ impl View {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("x").on_hover_text("Remove").clicked() {
                             actions.push(Action::Run("effect.remove".into(), json!({ "effect": fid })));
+                        }
+                        // Solo: only this effect of the chain plays; again, the others come back as they were. One
+                        // undo step each way.
+                        let soloed = solo.get(target).is_some_and(|(id, _)| *id == fid);
+                        if ui.selectable_label(soloed, "S").on_hover_text("Solo: hear only this effect of the chain (again: back as it was)").clicked() {
+                            let key = format!("solo:{target}");
+                            let ids: Vec<String> = chain.iter().map(|f| f["id"].as_str().unwrap_or("").to_string()).collect();
+                            let is_on = |id: &str| chain.iter().any(|f| f["id"] == id && f["on"].as_bool().unwrap_or(true));
+                            if soloed {
+                                let (_, were) = solo.remove(target).unwrap_or_default();
+                                for id in were.iter().filter(|id| ids.contains(id) && !is_on(id)) {
+                                    actions.push(Action::Merged("effect.set".into(), json!({ "effect": id, "on": true }), key.clone()));
+                                }
+                            } else {
+                                // Soloing another while one is soloed keeps the first set of "were on".
+                                let were: Vec<String> = match solo.get(target) {
+                                    Some((prev, were)) => were.iter().cloned().chain(std::iter::once(prev.clone())).filter(|id| *id != fid).collect(),
+                                    None => ids.iter().filter(|id| **id != fid && is_on(id)).cloned().collect(),
+                                };
+                                for id in ids.iter().filter(|id| **id != fid && is_on(id)) {
+                                    actions.push(Action::Merged("effect.set".into(), json!({ "effect": id, "on": false }), key.clone()));
+                                }
+                                if !on {
+                                    actions.push(Action::Merged("effect.set".into(), json!({ "effect": fid, "on": true }), key.clone()));
+                                }
+                                solo.insert(target.to_string(), (fid.clone(), were));
+                            }
+                            actions.push(Action::EndMerge);
                         }
                         if i + 1 < chain.len() && ui.small_button("v").clicked() {
                             actions.push(Action::Run("effect.move".into(), json!({ "effect": fid, "delta": 1 })));
@@ -1494,5 +1532,6 @@ impl View {
                 actions.push(Action::Run("effect.add".into(), json!({ "target": target, "type": self.add_effect })));
             }
         });
+        self.solo = solo;
     }
 }

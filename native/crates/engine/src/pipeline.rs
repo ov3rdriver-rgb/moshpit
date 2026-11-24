@@ -134,10 +134,35 @@ pub fn render_fitted(
             None => base_mix(&sources, w, h, &mut rng, &base, k),
         }
     };
+    render_mixed(still, img, &sources, w, h, frame, history, previous, cache, gpu)
+}
+
+/// The rest of a render from the base mix on: the chain over `img`, with the stage cache keyed as `render_fitted`
+/// keys it. A host that mixed the sources itself (on the GPU) starts here; `sources` may then be empty when no
+/// effect in the chain reads them.
+#[allow(clippy::too_many_arguments)]
+pub fn render_mixed(
+    still: &Still,
+    img: Frame,
+    sources: &[Source],
+    w: usize,
+    h: usize,
+    frame: f64,
+    history: Option<ChainHistory>,
+    previous: Option<ChainHistory>,
+    cache: Option<&ChainCache>,
+    gpu: Option<&dyn Gpu>,
+) -> RenderResult {
     let mut notes = BTreeMap::new();
     let chain_cache = cache.map(|c| ChainCache { store: c.store, key: mix_key(c, w, h, still), temporal_sig: c.temporal_sig.clone() });
-    let out = run_chain_with(img, &still.clip.chain, still.seed, frame, &sources, &mut notes, history, previous, chain_cache.as_ref(), gpu);
+    let out = run_chain_with(img, &still.clip.chain, still.seed, frame, sources, &mut notes, history, previous, chain_cache.as_ref(), gpu);
     RenderResult { frame: out, notes }
+}
+
+/// Effects that read a clip's sources themselves (face swap, Datamosh's motion source, Track's pin): a clip with
+/// one of these needs its sources as pictures.
+pub fn reads_sources(kind: &str) -> bool {
+    matches!(kind, "face" | "datamosh" | "track")
 }
 
 /// Where a chain keeps its stages: any key-value store of frames (a host keeps one per render session).

@@ -14,7 +14,7 @@ use engine::canvas::Canvas;
 use engine::generators::draw_generator;
 use engine::params::{Params, resolve};
 use engine::gpu::Gpu;
-use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_fitted, run_chain_with, stage_key, still_key};
+use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_fitted, render_mixed, run_chain_with, stage_key, still_key};
 use engine::Source;
 use engine::rng::hash_str;
 use engine::still::{Still, StillClip};
@@ -45,6 +45,12 @@ pub trait Provider {
     /// timeline scales and fits it itself.
     fn video_fitted(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize, fit: &Params) -> Option<Frame> {
         let _ = (m, index, fps, w, h, fit);
+        None
+    }
+    /// Videos placed by a clip's Fit and combined by its mix plan, all at once (on the GPU, reading back only the
+    /// result). None: the timeline fetches, fits and mixes them itself.
+    fn videos_mixed(&self, videos: &[(&Media, i64)], fps: f64, w: usize, h: usize, fit: &Params, plan: &engine::basemix::MixPlan) -> Option<Frame> {
+        let _ = (videos, fps, w, h, fit, plan);
         None
     }
     /// A GPU the host renders with (a session not given one by `with_gpu` uses this).
@@ -492,8 +498,11 @@ impl<'s, 'a> Render<'s, 'a> {
         // Sources the provider placed by the clip's Fit already (videos, on the GPU).
         let mut prefit: Vec<bool> = Vec::new();
         let fit = Params(resolve(base_params(), &base_of(clip)));
+        // When every source is a video the provider can place and mix itself (on the GPU) and no effect reads the
+        // sources, the mix comes back whole: the sources are only keyed here.
+        let premixed = if cached_only { None } else { self.premix(clip, &c, local, &time, &fit) };
         for s in &clip.sources {
-            match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only, Some(&fit)) {
+            match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only && premixed.is_none(), Some(&fit)) {
                 Fetched::Gone => continue,
                 Fetched::Fitted(img, key) => {
                     frames.push(img);
@@ -572,6 +581,9 @@ impl<'s, 'a> Render<'s, 'a> {
             let g = f - n as f64;
             self.memo(format!("{}:{clip_id}:{}:prev:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i + 1), below, 0, true, false))
         };
+        if let Some(img) = premixed {
+            return Some(render_mixed(&still, img, &[], w, h, local, Some(&history), Some(&previous), cache.as_ref(), self.s.gpu).frame);
+        }
         let sources = if prefit.contains(&true) {
             source_frames
                 .iter()
@@ -583,6 +595,30 @@ impl<'s, 'a> Render<'s, 'a> {
             self.s.fitted(&source_frames, &fkeys, w, h, &still.clip.base)
         };
         Some(render_fitted(&still, sources, w, h, local, Some(&history), Some(&previous), cache.as_ref(), self.s.gpu).frame)
+    }
+
+    /// A clip's sources placed and mixed by the provider in one go, when they are all videos it can draw, nothing
+    /// in the chain reads them, and the base mix has a plan (single, collage, blocks, strips).
+    fn premix(&self, clip: &Clip, c: &Comp, local: f64, time: &ClipTime, fit: &Params) -> Option<Frame> {
+        if clip.resample_from.is_some() || clip.chain.iter().any(|fx| fx.on && engine::pipeline::reads_sources(&fx.kind)) {
+            return None;
+        }
+        let take = if clip.kind == "media" { 1 } else { clip.sources.len() };
+        let mut videos: Vec<(Media, i64)> = vec![];
+        for s in clip.sources.iter().take(take) {
+            let s = NodeSource::of(s);
+            let m = self.s.tl.media(s.media.as_ref()?)?;
+            if m.video.is_none() || m.generator.is_some() || m.origin == "live" {
+                return None;
+            }
+            let index = video_frame_index(m, s.in_.unwrap_or(0.0), local, c.fps, Some(time));
+            videos.push((m.clone(), index as i64));
+        }
+        let (w, h) = (self.w, self.h);
+        let mut rng = engine::rng::base_mix_rng(clip.seed.unwrap_or(c.seed));
+        let plan = engine::basemix::mix_plan(videos.len(), w, h, &mut rng, fit, w.max(h) as f64 / 1024.0)?;
+        let list: Vec<(&Media, i64)> = videos.iter().map(|(m, i)| (m, *i)).collect();
+        self.s.provider.videos_mixed(&list, c.fps, w, h, fit, &plan)
     }
 
     /// A track's picture at comp frame `f`: its clip (or the returns' sum, or its frozen proxy) through its

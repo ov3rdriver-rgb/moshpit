@@ -88,6 +88,29 @@ pub fn collage_pieces(n: usize, w: usize, h: usize, rng: &mut Rng, b: &Params, k
     out
 }
 
+/// How a clip's sources combine, decided before any pixels exist: one source shown as it is, or pieces of them
+/// (collage, blocks, strips) in drawing order. A host that holds the sources elsewhere (the GPU) draws it there.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MixPlan {
+    Single(usize),
+    Pieces(Vec<Piece>),
+}
+
+/// The plan for `n` sources in a `w`×`h` frame, drawing from `rng` as the base mix would (None for the layer and
+/// luma key modes, which read pixels).
+pub fn mix_plan(n: usize, w: usize, h: usize, rng: &mut Rng, b: &Params, k: f64) -> Option<MixPlan> {
+    if n == 0 {
+        return None;
+    }
+    Some(match b.str("mode") {
+        "single" => MixPlan::Single(wrap(js_round(b.num("a")) as i64, n as i64) as usize),
+        "collage" => MixPlan::Pieces(collage_pieces(n, w, h, rng, b, k)),
+        "blocks" => MixPlan::Pieces(blocks_pieces(n, w, h, rng, b)),
+        "strips" => MixPlan::Pieces(strips_pieces(n, w, h, rng, b)),
+        _ => return None,
+    })
+}
+
 /// A rectangle copied in place, as a piece (strips and blocks).
 fn in_place(src: usize, x: f64, y: f64, w: f64, h: f64) -> Piece {
     Piece { src, tx: x + w / 2.0, ty: y + h / 2.0, rot: 0.0, sx: x, sy: y, sw: w, sh: h, ow: w, oh: h }

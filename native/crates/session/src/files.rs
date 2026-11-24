@@ -64,6 +64,28 @@ impl Files {
     }
 }
 
+impl Files {
+    /// A video's decoded picture (read ahead) and where the clip's Fit puts it in a `w`×`h` frame: centred and
+    /// covering it by default.
+    fn placed(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize, fit: &engine::params::Params) -> Option<(Arc<media::VideoFrame>, gpu::video::Place)> {
+        let path = m.path.as_deref().filter(|_| m.origin != "live")?;
+        #[cfg(feature = "motion")]
+        if motion::is_motion(path) {
+            return None;
+        }
+        let raw = self.lib.video_raw_ahead(path, index as f64 / fps).map_err(|e| self.note(e)).ok()?;
+        let (fw, fh, wf, hf) = (raw.width as f64, raw.height as f64, w as f64, h as f64);
+        let at = if engine::basemix::fit_is_cover(fit) {
+            let sc = (wf / fw).max(hf / fh);
+            gpu::video::Place { cx: wf / 2.0, cy: hf / 2.0, rw: fw * sc, rh: fh * sc, rot: 0.0 }
+        } else {
+            let (cx, cy, rw, rh, rot) = engine::pipeline::fit_rect(fw, fh, wf, hf, fit);
+            gpu::video::Place { cx, cy, rw, rh, rot }
+        };
+        Some((raw, at))
+    }
+}
+
 impl Provider for Files {
     fn image(&self, m: &Media) -> Option<Frame> {
         let path = m.path.clone()?;
@@ -111,31 +133,36 @@ impl Provider for Files {
     }
     fn video_fitted(&self, m: &Media, index: i64, fps: f64, w: usize, h: usize, fit: &engine::params::Params) -> Option<Frame> {
         let g = self.gpu.as_ref()?;
-        let path = m.path.as_deref().filter(|_| m.origin != "live")?;
-        #[cfg(feature = "motion")]
-        if motion::is_motion(path) {
-            return None;
-        }
-        let raw = self.lib.video_raw_ahead(path, index as f64 / fps).map_err(|e| self.note(e)).ok()?;
-        let (sw, sh) = (raw.width as usize, raw.height as usize);
-        let (fw, fh, wf, hf) = (sw as f64, sh as f64, w as f64, h as f64);
-        // Where the picture goes: centred and covering the frame by default, else placed by the clip's Fit.
-        let at = if engine::basemix::fit_is_cover(fit) {
-            let sc = (wf / fw).max(hf / fh);
-            gpu::video::Place { cx: wf / 2.0, cy: hf / 2.0, rw: fw * sc, rh: fh * sc, rot: 0.0 }
-        } else {
-            let (cx, cy, rw, rh, rot) = engine::pipeline::fit_rect(fw, fh, wf, hf, fit);
-            gpu::video::Place { cx, cy, rw, rh, rot }
-        };
+        let (raw, at) = self.placed(m, index, fps, w, h, fit)?;
         let rgba;
         let pic = match media::yuv_planes(&raw) {
-            Some(p) => gpu::video::Picture::Yuv { width: sw, height: sh, y: p.y, u: p.u, v: p.v, cw: p.cw, ch: p.ch, coeffs: p.coeffs },
+            Some(p) => gpu::video::Picture::Yuv { width: raw.width as usize, height: raw.height as usize, y: p.y, u: p.u, v: p.v, cw: p.cw, ch: p.ch, coeffs: p.coeffs },
             None => {
                 rgba = raw.to_rgba8();
-                gpu::video::Picture::Rgba { width: sw, height: sh, data: &rgba }
+                gpu::video::Picture::Rgba { width: raw.width as usize, height: raw.height as usize, data: &rgba }
             }
         };
         Some(g.place(&pic, w, h, &at))
+    }
+    fn videos_mixed(&self, videos: &[(&Media, i64)], fps: f64, w: usize, h: usize, fit: &engine::params::Params, plan: &engine::basemix::MixPlan) -> Option<Frame> {
+        let g = self.gpu.as_ref()?;
+        let placed: Vec<(Arc<media::VideoFrame>, gpu::video::Place)> = videos.iter().map(|(m, i)| self.placed(m, *i, fps, w, h, fit)).collect::<Option<_>>()?;
+        // Pictures FilmCraft can't hand over as plain 8-bit Y'CbCr are converted here first.
+        let rgba: Vec<Option<Vec<u8>>> = placed.iter().map(|(raw, _)| media::yuv_planes(raw).is_none().then(|| raw.to_rgba8())).collect();
+        let pics: Vec<(gpu::video::Picture, gpu::video::Place)> = placed
+            .iter()
+            .zip(&rgba)
+            .map(|((raw, at), rgba)| {
+                let (width, height) = (raw.width as usize, raw.height as usize);
+                let pic = match (media::yuv_planes(raw), rgba) {
+                    (Some(p), _) => gpu::video::Picture::Yuv { width, height, y: p.y, u: p.u, v: p.v, cw: p.cw, ch: p.ch, coeffs: p.coeffs },
+                    (None, Some(d)) => gpu::video::Picture::Rgba { width, height, data: d },
+                    (None, None) => unreachable!("converted above"),
+                };
+                (pic, *at)
+            })
+            .collect();
+        Some(g.place_and_mix(&pics, w, h, plan))
     }
 }
 

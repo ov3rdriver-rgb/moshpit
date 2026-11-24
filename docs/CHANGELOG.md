@@ -798,3 +798,13 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 - Tested against the CPU in `crates/gpu/tests/video.rs`: blocks and strips are exact (delta 0.00); blends are within delta 0.66, SSIM ≥ 0.998.
 - Exports have a `gpu` switch (`session::export::Job`): on for the app's exports, and on for `cli render` only with `--gpu`. That keeps the CLI's export tests checking the CPU: a PNG sequence matches single-frame renders exactly. Before, the CLI's exports already went through the shared GPU without `--gpu`.
 - Measured: four collaged videos over four in blocks, with a Blob tracker, play at 24 fps at 1280 px and 9–15 fps at full 1920 px. Without the GPU: 1 and 0.3 fps. What's left at full size is copying: each picture is read back from the GPU and sent up again between placement, mix and blend.
+
+## Native: a clip's videos placed and mixed on the GPU in one pass (2026-11-24)
+
+- When every source of a clip is a video and nothing in its chain reads the sources (Face glitch, Datamosh and Track do), the media provider places all of them and mixes them in one GPU command buffer (`Provider::videos_mixed` → `VideoGpu::place_and_mix`):
+  - each picture is placed straight into a layer of one texture array;
+  - the clip's mix plan (single, collage, blocks, strips; `basemix::mix_plan`, the same random numbers) draws from those layers;
+  - only the mixed picture is read back.
+- The render continues from there (`pipeline::render_mixed`, the second half of `render_fitted`), with the same stage cache keys. Other clips take the earlier path.
+- That's one readback per clip instead of a readback and an upload per video. The four-videos-per-track project (collage + Blob tracker over blocks) now plays at 23–24 fps at full 1920 px, up from 9–15.
+- `crates/session/tests/gpu_video.rs` renders whole frames this way and without the GPU, for single, collage, blocks and strips through an effect: delta ≤ 0.70, SSIM 0.998.

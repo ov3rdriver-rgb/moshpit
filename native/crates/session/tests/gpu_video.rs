@@ -67,3 +67,42 @@ fn gpu_placement_matches_the_cpu() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A whole frame through the timeline: a clip of videos placed and mixed on the GPU in one go (the mix read back
+/// once) against the same frame with no GPU, for single, collage, blocks and strips, through an effect after the mix.
+#[test]
+fn clips_of_videos_mix_on_the_gpu_as_on_the_cpu() {
+    let Some(g) = gpu::video::VideoGpu::new() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("moshpit-gpu-mix-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = clip(&dir);
+    for base in [
+        serde_json::json!({ "mode": "single", "a": 1, "scale": 0.8, "turn": 10 }),
+        serde_json::json!({ "mode": "collage", "count": 20 }),
+        serde_json::json!({ "mode": "blocks", "count": 6 }),
+        serde_json::json!({ "mode": "strips", "count": 7, "fit": "contain" }),
+    ] {
+        let file = serde_json::json!({ "app": "moshpit", "version": 6, "mainComp": "c", "patterns": {},
+            "media": [{ "id": "v", "name": "gpu-video.mp4", "hash": "h", "width": 360, "height": 640, "origin": "file", "path": path,
+                "video": { "fps": 24, "duration": 0.25, "frames": 6, "hasAudio": false } }],
+            "comps": [{ "id": "c", "name": "Main", "fps": 24, "frames": 6, "longSide": 480, "aspect": "16:9", "background": "black", "seed": 7,
+                "tracks": [{ "id": "t", "name": "T", "clips": [{ "id": "k", "kind": "mosh", "start": 0, "length": 6,
+                    "sources": [{ "media": "v" }, { "media": "v", "in": 0.08 }], "base": base,
+                    "chain": [{ "id": "fx", "type": "color", "params": { "hue": 40 }, "on": true }] }] }] }] });
+        let project = model::from_file(&file.to_string(), &|r| r.to_string(), &engine::Schemas).unwrap();
+        let tl = modulate::Timeline::of(&project).unwrap();
+        let lib = Arc::new(media::Library::new());
+        let (cpu, on_gpu) = (Files::new(lib.clone()), Files::new(lib.clone()).with_gpu(Some(g.clone())));
+        for f in [0.0, 3.0] {
+            let want = timeline::Session::new(&tl, &cpu).render("c", f, None).unwrap();
+            let got = timeline::Session::new(&tl, &on_gpu).render("c", f, None).unwrap();
+            let d = engine::compare::compare(&got, &want);
+            println!("{} frame {f}: delta {:.2}, ssim {:.3}", base["mode"], d.delta, d.ssim);
+            assert!(d.delta < 1.5 && d.ssim > 0.97, "{} frame {f}: delta {:.2}, ssim {:.3}", base["mode"], d.delta, d.ssim);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -256,6 +256,52 @@ impl VideoGpu {
 
     /// The picture converted, scaled and placed into a `w`×`h` frame (transparent where it doesn't reach).
     pub fn place(&self, pic: &Picture, w: usize, h: usize, at: &Place) -> Frame {
+        let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.place_pass(&mut enc, pic, w, h, at, &out.create_view(&Default::default()));
+        self.finish(enc, &out, w, h)
+    }
+
+    /// Several pictures placed and combined by a clip's mix plan in one go, on the card: each placed into a layer
+    /// of one texture, the pieces drawn from those layers, and only the result read back (one copy each way per
+    /// clip, rather than every picture back and up again).
+    pub fn place_and_mix(&self, pics: &[(Picture, Place)], w: usize, h: usize, plan: &engine::basemix::MixPlan) -> Frame {
+        use engine::basemix::MixPlan;
+        let pieces = match plan {
+            MixPlan::Single(i) => {
+                let (pic, at) = &pics[*i % pics.len()];
+                return self.place(pic, w, h, at);
+            }
+            MixPlan::Pieces(p) => p,
+        };
+        let arr = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("placed sources"),
+            size: wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: pics.len().max(1) as u32 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            view_formats: &[],
+        });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        for (i, (pic, at)) in pics.iter().enumerate() {
+            let layer = arr.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: i as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
+            self.place_pass(&mut enc, pic, w, h, at, &layer);
+        }
+        let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
+        let all = arr.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        self.collage_pass(&mut enc, &all, pieces, w, h, &out.create_view(&Default::default()));
+        self.finish(enc, &out, w, h)
+    }
+
+    /// Records the pass placing one picture into `out` (a `w`×`h` view).
+    fn place_pass(&self, enc: &mut wgpu::CommandEncoder, pic: &Picture, w: usize, h: usize, at: &Place, out: &wgpu::TextureView) {
         let (sw, sh) = pic.size();
         let (planes, mode, k) = match pic {
             Picture::Rgba { width, height, data } => (vec![self.upload(data, *width, *height, wgpu::TextureFormat::Rgba8Unorm, 4)], 0.0, [0.0; 6]),
@@ -281,9 +327,8 @@ impl VideoGpu {
         ];
         let ub = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("video"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         self.queue.write_buffer(&ub, 0, bytemuck::cast_slice(&uniforms));
-        let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let (v0, v1, v2, vo) = (view(&planes[0]), view(planes.get(1).unwrap_or(&self.dummy)), view(planes.get(2).unwrap_or(&self.dummy)), view(&out));
+        let (v0, v1, v2) = (view(&planes[0]), view(planes.get(1).unwrap_or(&self.dummy)), view(planes.get(2).unwrap_or(&self.dummy)));
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("video"),
             layout: &self.layout,
@@ -293,17 +338,13 @@ impl VideoGpu {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&v2) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 wgpu::BindGroupEntry { binding: 4, resource: ub.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&vo) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(out) },
             ],
         });
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
-        }
-        self.finish(enc, &out, w, h)
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
     }
 
     /// A collage of `srcs` (each `w`×`h`) from its pieces, in order, each over the ones before.
@@ -327,6 +368,15 @@ impl VideoGpu {
                 wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
             );
         }
+        let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
+        let all = arr.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.collage_pass(&mut enc, &all, pieces, w, h, &out.create_view(&Default::default()));
+        self.finish(enc, &out, w, h)
+    }
+
+    /// Records the pass drawing `pieces` from the layers of `srcs` into `out`.
+    fn collage_pass(&self, enc: &mut wgpu::CommandEncoder, srcs: &wgpu::TextureView, pieces: &[engine::basemix::Piece], w: usize, h: usize, out: &wgpu::TextureView) {
         let mut data: Vec<f32> = Vec::with_capacity(pieces.len().max(1) * 12);
         for p in pieces {
             let (s, c) = p.rot.sin_cos();
@@ -340,29 +390,22 @@ impl VideoGpu {
         let u: [u32; 4] = [pieces.len() as u32, w as u32, h as u32, 0];
         let ub = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("collage"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         self.queue.write_buffer(&ub, 0, bytemuck::cast_slice(&u));
-        let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
-        let (va, vo) = (arr.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }), out.create_view(&Default::default()));
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("collage"),
             layout: &self.collage_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&va) },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(srcs) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 wgpu::BindGroupEntry { binding: 2, resource: ub.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: pb.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&vo) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(out) },
             ],
         });
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.collage);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
-        }
-        self.finish(enc, &out, w, h)
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&self.collage);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
     }
-
     /// `layer` over `below` with a track blend (one of `BLENDS`) and an opacity. None for another blend.
     pub fn blend(&self, below: &Frame, layer: &Frame, mode: &str, opacity: f64) -> Option<Frame> {
         let m = BLENDS.iter().position(|b| *b == mode)?;

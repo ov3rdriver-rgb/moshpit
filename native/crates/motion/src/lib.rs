@@ -315,7 +315,22 @@ pub fn frame_with(path: &str, seconds: f64, w: usize, h: usize, media: &dyn Medi
     render(&o, dir, seconds, w, h, media)
 }
 
+/// Start finding the system's fonts in the background (EffectCraft's text knows only its bundled faces until
+/// then), so the first text drawn or the first font list doesn't wait. Call it at startup.
+pub fn warm_fonts() {
+    effectcraft_text::fonts::scan_system_in_background();
+}
+
+/// The fonts text can use: (family, its styles), bundled and installed, by name (the list is made once).
+pub fn fonts() -> &'static [(String, Vec<String>)] {
+    static F: OnceLock<Vec<(String, Vec<String>)>> = OnceLock::new();
+    F.get_or_init(effectcraft_text::fonts::families)
+}
+
 fn render(o: &Open, dir: PathBuf, seconds: f64, w: usize, h: usize, media: &dyn Media) -> Result<(Frame, Vec<String>), String> {
+    // The system's fonts, before any text is laid out (without them every family falls back to Inter). Waits
+    // only the first time, if the background scan hasn't finished.
+    effectcraft_text::fonts::scan_system();
     let c = o.project.comp(o.comp).ok_or("the main composition went missing")?;
     let scale = (w as f64 / c.width.max(1) as f64).max(h as f64 / c.height.max(1) as f64);
     let source = Source { media, dir, stills: &o.stills, problems: Mutex::new(vec![]) };

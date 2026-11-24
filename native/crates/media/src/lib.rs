@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Open media files by path, each opened once.
 #[derive(Default)]
 pub struct Library {
-    sources: Mutex<HashMap<String, Result<SharedSource, String>>>,
+    sources: Mutex<HashMap<String, Arc<OnceLock<Result<SharedSource, String>>>>>,
     /// Video frames decoded and scaled ahead (`video_frame_ahead`), by (path, frame, width, height), and the
     /// readers making them.
     ahead: Mutex<Ahead>,
@@ -53,11 +53,33 @@ struct Ahead {
     lanes: HashMap<LaneKey, Lane>,
 }
 
-/// A file's reader: it decodes `next`, then the frames after it, up to `until`.
+/// A file's reader: it decodes `next`, then the frames after it, up to `until`. It follows the frames asked for:
+/// the range of the latest (`lo`..`hi`, at most `RECENT` wide, so it moves with them either way) and which way
+/// they go (`dir`: up for each new highest, down for each new lowest). Played backwards (a ping-pong clip end, a
+/// reversed clip) it decodes a stretch below the frames asked for at a time, in order, from the stretch's own key
+/// frame (`back`: the lowest frame asked of it so far), rather than starting again from a key frame for every
+/// frame.
 struct Lane {
     next: i64,
     until: i64,
     running: bool,
+    lo: i64,
+    hi: i64,
+    dir: i32,
+    back: Option<i64>,
+}
+
+impl Lane {
+    fn at(n: i64, running: bool) -> Lane {
+        Lane { next: n, until: n, running, lo: n, hi: n, dir: 0, back: None }
+    }
+    /// It's still making frames it was asked for.
+    fn busy(&self) -> bool {
+        self.running && self.next <= self.until
+    }
+    fn backwards(&self) -> bool {
+        self.dir >= 4
+    }
 }
 
 impl Ahead {
@@ -85,17 +107,24 @@ fn bytes_of(k: &AheadKey) -> usize {
     if k.4 { k.2 * k.3 * 3 / 2 } else { k.2 * k.3 * 4 }
 }
 
-/// The read-ahead's threads (a quarter of the cores, at least two).
+/// The read-ahead's threads: one per file being read at once (a clip of several videos, the same videos on
+/// several tracks), up to one per core. Each mostly waits on FilmCraft's own decode threads, so they cost little;
+/// with fewer threads than files, a file waited for its turn while the frame needing it stalled (a clip of four
+/// videos on three threads played at half speed).
 fn ahead_pool() -> &'static rayon::ThreadPool {
     static P: OnceLock<rayon::ThreadPool> = OnceLock::new();
     P.get_or_init(|| {
-        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).div_ceil(4).max(2);
+        let n = std::thread::available_parallelism().map_or(8, |n| n.get()).max(8);
         rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("read-ahead {i}")).build().expect("read-ahead threads")
     })
 }
 
 /// How far past the latest frame asked for a reader decodes, and the memory frames made ahead may take.
 const READ_AHEAD: i64 = 4;
+/// Frames decoded at a time when played backwards (more than a usual key frame interval, so a stretch costs one
+/// restart), and how wide the range of recent frames asked for is kept.
+const BACK_SPAN: i64 = 24;
+const RECENT: i64 = 32;
 const KEEP_BYTES: usize = 768 << 20;
 impl Library {
     pub fn new() -> Library {
@@ -104,10 +133,16 @@ impl Library {
 
     /// Open a file. When FilmCraft can't decode its picture (MPEG-4 Part 2, WMV, …) and an ffmpeg is available,
     /// it is transcoded once to a ProRes LT proxy (with its sound) and the proxy opens instead (NATIVE-PLAN §5.9).
+    ///
+    /// Threads opening the same file at once wait for one of them: each used to open and probe it (a decode from
+    /// its first key frame) and all but one were thrown away, which made starting playback on twelve render
+    /// threads decode a clip's videos twelve times over.
     pub fn open(&self, path: &str) -> Result<SharedSource, String> {
-        if let Some(s) = self.sources.lock().unwrap().get(path) {
-            return s.clone();
-        }
+        let once = self.sources.lock().unwrap().entry(path.to_string()).or_default().clone();
+        once.get_or_init(|| self.open_now(path)).clone()
+    }
+
+    fn open_now(&self, path: &str) -> Result<SharedSource, String> {
         let direct = open_streaming(Path::new(path)).map_err(|e| format!("{path}: {e}"));
         let s = match direct {
             Ok(src) if decodable(&src) => Ok(src),
@@ -123,7 +158,6 @@ impl Library {
                 }
             }
         };
-        self.sources.lock().unwrap().insert(path.to_string(), s.clone());
         s
     }
 
@@ -184,18 +218,14 @@ impl Library {
         let lane: LaneKey = (path.to_string(), w, h, size.is_none());
         let mut a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
         let slot = a.slot((path.to_string(), n, w, h, size.is_none()));
-        if let Some(v) = slot.get() {
-            self.want(&mut a, &lane, n, rate);
-            return v.clone();
-        }
-        self.want(&mut a, &lane, n, rate);
         loop {
+            let coming = self.want(&mut a, &lane, n, rate, slot.get().is_some());
             if let Some(v) = slot.get() {
                 return v.clone();
             }
-            // The reader has gone past this frame (or stopped) and it isn't here: a jump back, or dropped for
-            // memory. Made here instead.
-            if a.lanes.get(&lane).is_none_or(|l| !l.running || l.next > n) {
+            // The reader won't make this frame (it has gone past it, or it was dropped for memory): made here
+            // instead.
+            if !coming {
                 drop(a);
                 return slot.get_or_init(|| self.make(path, n, rate, size)).clone();
             }
@@ -203,21 +233,53 @@ impl Library {
         }
     }
 
-    /// Asks a file's reader for frame `n` and a few after it, starting it if it's idle. A jump (a seek, a loop
-    /// back) moves it there.
-    fn want(self: &Arc<Self>, a: &mut Ahead, lane: &LaneKey, n: i64, rate: f64) {
-        let l = a.lanes.entry(lane.clone()).or_insert(Lane { next: n, until: n, running: false });
-        if n < l.next - 2 * READ_AHEAD || n > l.next + 8 * READ_AHEAD {
-            l.next = n;
-            l.until = n;
+    /// Tells a file's reader frame `n` is wanted (`made`: it is already), starting it if it's idle; true if it
+    /// will make that frame (or, played backwards, the stretch with it once it's done with the one it is on).
+    /// Played forwards it decodes up to a few frames past the latest asked for; a frame asked for behind it that
+    /// isn't made (render threads start out of order) steps it back, as the reader is the only one that should
+    /// decode a file: FilmCraft decodes a frame asked for while another is decoding the same file on a decoder
+    /// of its own, from the key frame (twelve render threads starting playback made twelve restarts a file).
+    /// A jump (a seek, a loop back) moves it there.
+    fn want(self: &Arc<Self>, a: &mut Ahead, lane: &LaneKey, n: i64, rate: f64, made: bool) -> bool {
+        let l = a.lanes.entry(lane.clone()).or_insert_with(|| Lane::at(n, false));
+        if n > l.hi + RECENT || n < l.lo - RECENT - 2 * BACK_SPAN {
+            *l = Lane::at(n, l.running);
         }
-        l.until = l.until.max(n + READ_AHEAD);
-        if l.running {
-            return;
+        if n > l.hi {
+            l.hi = n;
+            l.lo = l.lo.max(n - RECENT);
+            l.dir = (l.dir - 1).max(-8);
+        } else if n < l.lo {
+            l.lo = n;
+            l.hi = l.hi.min(n + RECENT);
+            l.dir = (l.dir + 1).min(8);
         }
-        l.running = true;
-        let (lib, lane) = (self.clone(), lane.clone());
-        ahead_pool().spawn(move || lib.read(lane, rate));
+        let coming = if l.backwards() {
+            let back = l.back.unwrap_or(n + 1);
+            if !l.busy() && n - back < BACK_SPAN / 2 && back > 0 {
+                // The next stretch down, from just below the last one (or from this frame), ahead of the frames
+                // asked for.
+                let hi = (back - 1).min(n.max(l.lo) + BACK_SPAN / 2);
+                let lo = (hi - BACK_SPAN + 1).max(0);
+                (l.next, l.until, l.back) = (lo, hi, Some(lo));
+            }
+            // While it decodes a stretch, frames it won't make wait for it to finish rather than decode beside it.
+            l.busy()
+        } else {
+            if n > l.next + 8 * READ_AHEAD || (n < l.next && !made) {
+                l.next = n;
+            }
+            l.until = l.until.max(n + READ_AHEAD);
+            l.back = None;
+            true
+        };
+        if !l.running && l.next <= l.until {
+            l.running = true;
+            let (lib, lane) = (self.clone(), lane.clone());
+            ahead_pool().spawn(move || lib.read(lane, rate));
+        }
+        let l = &a.lanes[lane];
+        coming && l.running && (l.backwards() || l.next <= n)
     }
 
     /// A reader: decode frames in order until there's nothing more wanted.

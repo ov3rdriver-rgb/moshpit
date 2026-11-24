@@ -64,6 +64,12 @@ fn fonts() -> &'static Fonts {
     })
 }
 
+/// Find the installed fonts now, and load the fallback faces every label draws with: the first frame with text
+/// (a blob tracker's readouts, type) otherwise waits about 100 ms for it. The app calls it on a thread at startup.
+pub fn warm() {
+    let _ = layout(&FontSpec::parse("500 12px \"IBM Plex Mono\", ui-monospace, monospace"), "0123456789 WH");
+}
+
 /// The installed font families, sorted and without repeats (the text generator's font picker).
 pub fn families() -> Vec<String> {
     let mut v: Vec<String> = fonts().db.faces().filter_map(|f| f.families.first().map(|(n, _)| n.clone())).collect();

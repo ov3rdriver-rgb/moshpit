@@ -950,3 +950,20 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   4. The BPM comes from a line fitted through the tracked beats.
 - **Results:** Jungle Temple reads 174, and test grooves at 174, 140, 124, 120 and 90 read as themselves. The TypeScript reference beat (made at 124) read 125 before.
 - **×2 and ÷2** next to the BPM field switch between half time and double time.
+
+## Native: fixes: motion text fonts, sound clip fades off screen (2026-11-24)
+
+- **Fonts in motion text:** the font list in the rack only offered EffectCraft's bundled fonts, so no installed font could be picked. The system's fonts are now scanned at startup, and the rack has a font picker and a style picker (the font's own styles) in place of the text field.
+- **Sound clip fades:** a sound clip's fade and gain line was drawn over the track headers when the clip was scrolled partly off screen. It is now drawn only inside the clip's visible box, and the fade handles hide when they're off screen.
+
+## Native: playback of clips of several videos, much faster (2026-11-25)
+
+- **The symptom:** a project with two clips of four 1080×1920 videos each (ping-pong ends) played at 6 to 22 fps, and seemed worse with a difference blend. The blend was not the cause: it costs the same in every mode (about 26 ms on the GPU). The time went into decoding the videos.
+- **Opening a file once:** threads opening the same file at once each opened and probed it (a decode from its first key frame), and all but one were thrown away. Starting playback on twelve render threads decoded every video twelve times over (up to 10 s before the first frames). They now wait for one open.
+- **The read-ahead:**
+  - It has one thread per file read at once, up to one per core; before, it had a quarter of the cores (3 here), so a clip of four videos always had one waiting its turn.
+  - Frames asked for just behind it step it back instead of being decoded beside it (FilmCraft decodes a frame asked for during another decode of the same file on a private decoder, from its key frame).
+  - Played backwards (a ping-pong end, a reversed clip) it decodes 24 frames at a time below the playhead, in order, from one key frame, instead of restarting at the key frame for every frame.
+- **Results** (four 1080×1920 H.264 videos, twelve threads asking, as playback does): starting 4.5 → 29–34 fps, forwards 8–10 → 32–36 fps, backwards 9–17 → 27–45 fps. The decode wait in a frame went from 130–680 ms to about 32 ms, and the project plays at 17–24 fps of 24 at 960 px.
+- **First frame with text:** the engine's fonts (blob tracker readouts, type) load on a thread at startup, so the first such frame doesn't wait about 100 ms. The blob tracker itself costs 5–10 ms a frame.
+- **Tests:** `crates/media/tests/ahead.rs` (twelve threads forwards, then backwards: every frame right, three restarts at most to start, about one per stretch backwards; the old code restarted twelve times). `cargo run --release -p media --example pingpong -- <videos>` measures it on real files.

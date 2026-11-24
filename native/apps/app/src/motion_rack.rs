@@ -419,7 +419,29 @@ fn value_widget(ui: &mut egui::Ui, v: &Value, kind: &motion::ec::ParamUi, dims: 
                     }
                 });
                 ui.horizontal(|ui| {
-                    changed |= ui.add(egui::TextEdit::singleline(&mut d.font).hint_text("font").desired_width(110.0)).lost_focus();
+                    // The font and its style, from the fonts text can use (bundled and installed).
+                    let family = if d.font.is_empty() { "Inter".to_string() } else { d.font.clone() };
+                    egui::ComboBox::from_id_salt(("mo-font", uid)).selected_text(&family).width(140.0).height(360.0).show_ui(ui, |ui| {
+                        for (f, _) in motion::fonts() {
+                            if ui.selectable_label(*f == family, f).clicked() && *f != family {
+                                d.font = f.clone();
+                                d.style = String::new();
+                                changed = true;
+                            }
+                        }
+                    });
+                    let styles = motion::fonts().iter().find(|(f, _)| *f == family).map(|(_, s)| s.clone()).unwrap_or_default();
+                    if styles.len() > 1 {
+                        let style = if d.style.is_empty() { styles.iter().find(|s| *s == "Regular").cloned().unwrap_or_else(|| styles[0].clone()) } else { d.style.clone() };
+                        egui::ComboBox::from_id_salt(("mo-style", uid)).selected_text(&style).width(90.0).show_ui(ui, |ui| {
+                            for s in &styles {
+                                if ui.selectable_label(*s == style, s).clicked() && *s != style {
+                                    d.style = s.clone();
+                                    changed = true;
+                                }
+                            }
+                        });
+                    }
                     for (j, label) in [(Justify::Left, "L"), (Justify::Center, "C"), (Justify::Right, "R")] {
                         if ui.selectable_label(d.justify == j, label).clicked() && d.justify != j {
                             d.justify = j;

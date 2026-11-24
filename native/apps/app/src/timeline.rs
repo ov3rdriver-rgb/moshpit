@@ -1385,12 +1385,15 @@ impl View {
                         let gy = |g: f64| cr.bottom() - 2.0 - (g / 2.0).clamp(0.0, 1.0) as f32 * (cr.height() - 4.0);
                         let (xi, xo) = (x_of(start + fi), x_of(start + length - fo));
                         let line = Stroke::new(1.5, Color32::from_rgb(255, 214, 102));
-                        painter.line_segment([pos2(cr.left(), cr.bottom()), pos2(xi, gy(gain))], line);
-                        painter.line_segment([pos2(xi, gy(gain)), pos2(xo, gy(gain))], line);
-                        painter.line_segment([pos2(xo, gy(gain)), pos2(cr.right(), cr.bottom())], line);
+                        // From the clip's real ends (they may be scrolled out of view), drawn only inside its visible box.
+                        let (x0, x1) = (x_of(start), x_of(start + length));
+                        let gp = painter.with_clip_rect(cr);
+                        gp.line_segment([pos2(x0, cr.bottom()), pos2(xi, gy(gain))], line);
+                        gp.line_segment([pos2(xi, gy(gain)), pos2(xo, gy(gain))], line);
+                        gp.line_segment([pos2(xo, gy(gain)), pos2(x1, cr.bottom())], line);
                         let key = format!("sound:{id}");
                         // The gain line: a band along it.
-                        let band = Rect::from_min_max(pos2(xi + 6.0, gy(gain) - 4.0), pos2(xo - 6.0, gy(gain) + 4.0));
+                        let band = Rect::from_min_max(pos2(xi + 6.0, gy(gain) - 4.0), pos2(xo - 6.0, gy(gain) + 4.0)).intersect(cr);
                         if band.width() > 4.0 {
                             let g = ui.interact(band, ui.scope_id().with(("gain", &id)), Sense::drag()).on_hover_text(format!("Gain ×{gain:.2} ({:.1} dB): drag up or down", 20.0 * gain.max(1e-4).log10()));
                             if g.hovered() || g.dragged() {
@@ -1406,6 +1409,10 @@ impl View {
                         }
                         // Fade handles at the top corners of the fades.
                         for (which, x) in [("fadeIn", xi), ("fadeOut", xo)] {
+                            // Only where the clip is in view.
+                            if x < cr.left() || x > cr.right() {
+                                continue;
+                            }
                             let hr = Rect::from_center_size(pos2(x, cr.top() + 5.0), vec2(9.0, 9.0));
                             painter.rect_filled(hr, 1.0, Color32::from_rgb(255, 214, 102));
                             let h = ui.interact(hr, ui.scope_id().with((which, &id)), Sense::drag()).on_hover_text(if which == "fadeIn" { "Fade in: drag" } else { "Fade out: drag" });

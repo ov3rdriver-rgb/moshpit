@@ -2230,6 +2230,10 @@ fn main() -> eframe::Result {
     let recover = autosave::list();
     #[cfg(feature = "motion")]
     session::files::install_motion();
+    #[cfg(feature = "motion")]
+    motion::warm_fonts();
+    // The engine's fonts (labels and type), so the first frame with text doesn't wait for them.
+    std::thread::spawn(engine::fonts::warm);
     // Face mesh, face boxes and the AI cut-out (a few hundred ms to load, so not on the way to the window).
     std::thread::spawn(|| {
         if let Err(e) = vision::install() {

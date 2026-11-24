@@ -135,3 +135,23 @@ fn automation_targets_drive_properties() {
     assert!(edit::keys(&q, text, pos).is_empty());
     assert!(matches!(prop(&edit::rows(&q, text, 0.0), "Position").1, Value::Vec3(v) if (v[0] - 320.0).abs() < 1e-6));
 }
+
+#[test]
+fn installed_fonts_draw() {
+    // Text in an installed font draws in that font (EffectCraft's text needs the system scanned; it used to fall
+    // back to its bundled Inter for every family).
+    let fonts = motion::fonts();
+    assert!(fonts.iter().any(|(f, _)| f == "Inter"), "the bundled fonts are listed");
+    let Some((family, _)) = fonts.iter().find(|(f, _)| ["Impact", "Arial Black", "Courier New", "DejaVu Serif"].contains(&f.as_str())) else {
+        eprintln!("no well-known installed font here: skipped");
+        return;
+    };
+    let mut p = motion::new_project("Motion", 1280, 720, 30.0, 4.0);
+    let text = edit::apply(&mut p, &Op::Add { kind: "text".into(), name: None, shape: None }).unwrap().unwrap();
+    let (src, v, _, _) = prop(&edit::rows(&p, text, 0.0), "Source Text");
+    let inter = render(&p, 0.0);
+    let Value::Text(mut doc) = v else { panic!("source text") };
+    doc.font = family.clone();
+    edit::apply(&mut p, &Op::Set { layer: text, prop: src, value: Value::Text(doc), t: 0.0 }).unwrap();
+    assert!(diff(&inter, &render(&p, 0.0)) > 0.3, "{family} draws differently from Inter");
+}

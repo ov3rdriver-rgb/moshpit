@@ -59,6 +59,9 @@ pub struct Job {
     pub effort: Effort,
     /// Render only this track's picture (a freeze).
     pub only_track: Option<String>,
+    /// Place video and draw base mixes and track blends on the GPU (`files::shared_gpu`; the app's exports). Off:
+    /// all on the CPU, the same pixels as a single-frame render.
+    pub gpu: bool,
 }
 
 /// Render and write a job. `progress(done, total)` returns false to cancel. Returns the encoder used.
@@ -92,7 +95,7 @@ pub fn run(project: &model::Project, job: &Job, lib: Arc<Library>, progress: &mu
     };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     // Video pictures placed on the GPU when there is one (MOSHPIT_GPU=off: the CPU).
-    let make = || Files::new(lib.clone()).with_gpu(crate::files::shared_gpu());
+    let make = || Files::new(lib.clone()).with_gpu(if job.gpu { crate::files::shared_gpu() } else { None });
     let r = timeline::parallel::render_frames_of(&tl, &comp.id, job.only_track.as_deref(), &frames, job.size, threads, 2 << 30, sampler.as_ref().map(|s| s as &(dyn modulate::FeatureSampler + Sync)), &make, &mut sink);
     if let Err(e) = r {
         drop(ex);

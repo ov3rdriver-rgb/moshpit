@@ -111,6 +111,7 @@ impl App {
             encoder: media::export::Encoder::Auto,
             effort: media::export::Effort::Fast,
             only_track: None,
+            gpu: true,
         };
         self.exports.add(job, crate::project_of(&s.project)?, self.lib.clone(), &self.ctx);
         self.status = format!("Resampling {} frames into a new source…", to - from);

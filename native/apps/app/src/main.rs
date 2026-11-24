@@ -902,6 +902,7 @@ impl App {
             encoder: media::export::Encoder::Auto,
             effort: media::export::Effort::Fast,
             only_track: Some(track.to_string()),
+            gpu: true,
         };
         self.exports.add(job, project_of(&project)?, self.lib.clone(), &self.ctx);
         self.status = format!("{} {name}: {} frames…", if stale { "Refreezing" } else { "Freezing" }, to - from);

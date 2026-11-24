@@ -41,6 +41,8 @@ pub struct VideoGpu {
     pipeline: wgpu::ComputePipeline,
     collage_layout: wgpu::BindGroupLayout,
     collage: wgpu::ComputePipeline,
+    blend_layout: wgpu::BindGroupLayout,
+    blend: wgpu::ComputePipeline,
     sampler: wgpu::Sampler,
     dummy: wgpu::Texture,
     /// The adapter's name and backend.
@@ -127,6 +129,34 @@ struct U { n: u32, w: u32, h: u32, pad: u32 };
 }
 "#;
 
+/// Track blending: the effect kernels' own blend (kernels.wgsl, tested against the canvas there), as a shader of
+/// its own: the layer (`src`) over the composite (`src1`) with a mode and an opacity.
+fn blend_source() -> String {
+    let k = include_str!("kernels.wgsl");
+    let (a, b) = (k.find("// ---------- blend").expect("blend in kernels.wgsl"), k.find("// ---------- transition mix").expect("mix in kernels.wgsl"));
+    format!(
+        "@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var dst: texture_storage_2d<rgba8unorm, write>;
+struct Uniforms {{ v: array<vec4<f32>, 4> }};
+@group(0) @binding(2) var<uniform> u: Uniforms;
+@group(0) @binding(4) var src1: texture_2d<f32>;
+fn uf(i: u32) -> f32 {{ return u.v[i / 4u][i % 4u]; }}
+fn texel(p: vec2<i32>) -> vec4<f32> {{ return textureLoad(src, p, 0); }}
+{}
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) {{
+  let s = vec2<i32>(textureDimensions(src));
+  if (i32(g.x) >= s.x || i32(g.y) >= s.y) {{ return; }}
+  let p = vec2<i32>(g.xy);
+  textureStore(dst, p, k_blend(p));
+}}
+",
+        &k[a..b]
+    )
+}
+
+/// The track blends the GPU draws (kernels.wgsl's mode numbers).
+pub const BLENDS: [&str; 10] = ["normal", "screen", "multiply", "difference", "exclusion", "overlay", "hard-light", "lighter", "hue", "color-dodge"];
+
 impl VideoGpu {
     /// A GPU device of its own, or None where there is none (or `MOSHPIT_GPU=off`).
     pub fn new() -> Option<Arc<VideoGpu>> {
@@ -194,6 +224,25 @@ impl VideoGpu {
             compilation_options: Default::default(),
             cache: None,
         });
+        let bmod = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blend"), source: wgpu::ShaderSource::Wgsl(blend_source().into()) });
+        let blend_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("blend"),
+            entries: &[
+                entry(0, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                entry(1, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D2 }),
+                entry(2, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
+                entry(4, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+            ],
+        });
+        let bpl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("blend"), bind_group_layouts: &[Some(&blend_layout)], immediate_size: 0 });
+        let blend = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("blend"),
+            layout: Some(&bpl),
+            module: &bmod,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
@@ -202,7 +251,7 @@ impl VideoGpu {
             ..Default::default()
         });
         let dummy = texture(&device, 1, 1, wgpu::TextureFormat::R8Unorm, false);
-        Some(Arc::new(VideoGpu { device, queue, layout, pipeline, collage_layout, collage, sampler, dummy, adapter: format!("{} ({:?})", info.name, info.backend) }))
+        Some(Arc::new(VideoGpu { device, queue, layout, pipeline, collage_layout, collage, blend_layout, blend, sampler, dummy, adapter: format!("{} ({:?})", info.name, info.backend) }))
     }
 
     /// The picture converted, scaled and placed into a `w`×`h` frame (transparent where it doesn't reach).
@@ -314,6 +363,41 @@ impl VideoGpu {
         self.finish(enc, &out, w, h)
     }
 
+    /// `layer` over `below` with a track blend (one of `BLENDS`) and an opacity. None for another blend.
+    pub fn blend(&self, below: &Frame, layer: &Frame, mode: &str, opacity: f64) -> Option<Frame> {
+        let m = BLENDS.iter().position(|b| *b == mode)?;
+        if below.width != layer.width || below.height != layer.height {
+            return None;
+        }
+        let (w, h) = (layer.width, layer.height);
+        let (tl, tb) = (self.upload(&layer.data, w, h, wgpu::TextureFormat::Rgba8Unorm, 4), self.upload(&below.data, w, h, wgpu::TextureFormat::Rgba8Unorm, 4));
+        let mut u = [0f32; 16];
+        u[0] = m as f32;
+        u[1] = opacity.clamp(0.0, 1.0) as f32;
+        let ub = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("blend"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        self.queue.write_buffer(&ub, 0, bytemuck::cast_slice(&u));
+        let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
+        let (vl, vb, vo) = (tl.create_view(&Default::default()), tb.create_view(&Default::default()), out.create_view(&Default::default()));
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blend"),
+            layout: &self.blend_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&vl) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&vo) },
+                wgpu::BindGroupEntry { binding: 2, resource: ub.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&vb) },
+            ],
+        });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.blend);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
+        }
+        Some(self.finish(enc, &out, w, h))
+    }
+
     /// Copy `out` back after the passes in `enc`, and wait for it.
     fn finish(&self, mut enc: wgpu::CommandEncoder, out: &wgpu::Texture, w: usize, h: usize) -> Frame {
         let row = (w * 4).div_ceil(256) * 256;
@@ -372,7 +456,8 @@ fn texture(device: &wgpu::Device, w: usize, h: usize, format: wgpu::TextureForma
     })
 }
 
-/// The video GPU as the engine's `Gpu`, shared by render threads: it draws the collage base mix. It has no effect
+/// The video GPU as the engine's `Gpu`, shared by render threads: it draws the collage, blocks and strips base
+/// mixes and blends tracks. It has no effect
 /// kernels (those stay on the CPU here), so the chain never hands it pictures.
 pub struct Mixer(pub Arc<VideoGpu>);
 
@@ -389,14 +474,21 @@ impl engine::gpu::Gpu for Mixer {
         Frame::new(img.width, img.height)
     }
     fn release(&self, _: engine::gpu::GpuImage) {}
+    fn composite(&self, acc: &Frame, layer: &Frame, blend: &str, opacity: f64) -> Option<Frame> {
+        self.0.blend(acc, layer, blend, opacity)
+    }
     fn apply(&self, img: &engine::gpu::GpuImage, _: &str, _: &engine::params::Params, _: &mut engine::effect::Ctx, _: Option<&Frame>) -> engine::gpu::GpuImage {
         engine::gpu::GpuImage { id: img.id, width: img.width, height: img.height }
     }
     fn base_mix(&self, srcs: &[engine::effect::Source], w: usize, h: usize, rng: &mut engine::rng::Rng, b: &engine::params::Params, k: f64) -> Option<Frame> {
-        if !b.is("mode", "collage") || srcs.is_empty() || srcs.iter().any(|s| s.frame.width != w || s.frame.height != h) || srcs.len() > 256 {
+        if !matches!(b.str("mode"), "collage" | "blocks" | "strips") || srcs.is_empty() || srcs.iter().any(|s| s.frame.width != w || s.frame.height != h) || srcs.len() > 256 {
             return None;
         }
-        let pieces = engine::basemix::collage_pieces(srcs.len(), w, h, rng, b, k);
+        let pieces = match b.str("mode") {
+            "collage" => engine::basemix::collage_pieces(srcs.len(), w, h, rng, b, k),
+            "blocks" => engine::basemix::blocks_pieces(srcs.len(), w, h, rng, b),
+            _ => engine::basemix::strips_pieces(srcs.len(), w, h, rng, b),
+        };
         let frames: Vec<&Frame> = srcs.iter().map(|s| &s.frame).collect();
         Some(self.0.collage(&frames, &pieces, w, h))
     }

@@ -306,6 +306,7 @@ impl Dialog {
                         encoder: self.encoder,
                         effort: Effort::Fast,
                         only_track: None,
+                        gpu: true,
                     });
                 }
                 if ui.button("Cancel").clicked() {

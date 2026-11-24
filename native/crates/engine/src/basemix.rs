@@ -88,6 +88,70 @@ pub fn collage_pieces(n: usize, w: usize, h: usize, rng: &mut Rng, b: &Params, k
     out
 }
 
+/// A rectangle copied in place, as a piece (strips and blocks).
+fn in_place(src: usize, x: f64, y: f64, w: f64, h: f64) -> Piece {
+    Piece { src, tx: x + w / 2.0, ty: y + h / 2.0, rot: 0.0, sx: x, sy: y, sw: w, sh: h, ow: w, oh: h }
+}
+
+/// The strips (each a band of one source, copied in place), from `rng` exactly as the base mix draws them.
+pub fn strips_pieces(n: usize, w: usize, h: usize, rng: &mut Rng, b: &Params) -> Vec<Piece> {
+    let (wf, hf) = (w as f64, h as f64);
+    let pick = |prev: i64, rng: &mut Rng| -> i64 {
+        if n < 2 {
+            return 0;
+        }
+        loop {
+            let i = (rng.next() * n as f64).floor() as i64;
+            if i != prev {
+                return i;
+            }
+        }
+    };
+    let count = b.num("count");
+    let mut ws = Vec::new();
+    let mut tot = 0.0;
+    let mut i = 0.0;
+    while i < count {
+        let w = 0.3 + rng.next();
+        ws.push(w);
+        tot += w;
+        i += 1.0;
+    }
+    let horiz = b.is("dir", "horizontal");
+    let len = if horiz { hf } else { wf };
+    let (mut pos, mut prev) = (0.0, -1);
+    let mut out = vec![];
+    for w in ws {
+        let sz = (w / tot) * len;
+        let si = pick(prev, rng);
+        prev = si;
+        let src = wrap(si, n as i64) as usize;
+        out.push(if horiz { in_place(src, 0.0, pos, wf, sz + 1.0) } else { in_place(src, pos, 0.0, sz + 1.0, hf) });
+        pos += sz;
+    }
+    out
+}
+
+/// The blocks (a grid, each cell from a random source, copied in place), from `rng` as the base mix draws them.
+pub fn blocks_pieces(n: usize, w: usize, h: usize, rng: &mut Rng, b: &Params) -> Vec<Piece> {
+    let (wf, hf) = (w as f64, h as f64);
+    let cols = b.num("count");
+    let rows = js_round((cols * hf) / wf).max(1.0);
+    let (cw, ch) = (wf / cols, hf / rows);
+    let mut out = vec![];
+    let mut r = 0.0;
+    while r < rows {
+        let mut q = 0.0;
+        while q < cols {
+            let si = (rng.next() * n as f64).floor() as i64;
+            out.push(in_place(wrap(si, n as i64) as usize, q * cw, r * ch, cw + 1.0, ch + 1.0));
+            q += 1.0;
+        }
+        r += 1.0;
+    }
+    out
+}
+
 /// The collage drawn from its pieces (`collage_pieces`), on the CPU.
 pub fn draw_collage(srcs: &[Source], w: usize, h: usize, pieces: &[Piece]) -> Frame {
     let mut c = Canvas::new(w, h);
@@ -111,64 +175,16 @@ pub fn base_mix(srcs: &[Source], w: usize, h: usize, rng: &mut Rng, b: &Params, 
     let mut c = Canvas::new(w, h);
     let n = srcs.len();
     let s = |i: i64| &srcs[wrap(i, n as i64) as usize].canvas.pix;
-    let (wf, hf) = (w as f64, h as f64);
     let mode = b.str("mode");
     {
         let mut x = c.ctx();
         match mode {
-            "strips" => {
-                let pick = |prev: i64, rng: &mut Rng| -> i64 {
-                    if n < 2 {
-                        return 0;
-                    }
-                    loop {
-                        let i = (rng.next() * n as f64).floor() as i64;
-                        if i != prev {
-                            return i;
-                        }
-                    }
-                };
-                let count = b.num("count");
-                let mut ws = Vec::new();
-                let mut tot = 0.0;
-                let mut i = 0.0;
-                while i < count {
-                    let w = 0.3 + rng.next();
-                    ws.push(w);
-                    tot += w;
-                    i += 1.0;
+            "strips" | "blocks" => {
+                let pieces = if mode == "strips" { strips_pieces(n, w, h, rng, b) } else { blocks_pieces(n, w, h, rng, b) };
+                for p in pieces {
+                    x.draw_image_sub(s(p.src as i64), p.sx, p.sy, p.sw, p.sh, p.sx, p.sy, p.sw, p.sh);
                 }
-                let horiz = b.is("dir", "horizontal");
-                let len = if horiz { hf } else { wf };
-                let (mut pos, mut prev) = (0.0, -1);
-                for w in ws {
-                    let sz = (w / tot) * len;
-                    let si = pick(prev, rng);
-                    prev = si;
-                    if horiz {
-                        x.draw_image_sub(s(si), 0.0, pos, wf, sz + 1.0, 0.0, pos, wf, sz + 1.0);
-                    } else {
-                        x.draw_image_sub(s(si), pos, 0.0, sz + 1.0, hf, pos, 0.0, sz + 1.0, hf);
-                    }
-                    pos += sz;
-                }
-            }
-            "blocks" => {
-                let cols = b.num("count");
-                let rows = js_round((cols * hf) / wf).max(1.0);
-                let (cw, ch) = (wf / cols, hf / rows);
-                let mut r = 0.0;
-                while r < rows {
-                    let mut q = 0.0;
-                    while q < cols {
-                        let si = (rng.next() * n as f64).floor() as i64;
-                        x.draw_image_sub(s(si), q * cw, r * ch, cw + 1.0, ch + 1.0, q * cw, r * ch, cw + 1.0, ch + 1.0);
-                        q += 1.0;
-                    }
-                    r += 1.0;
-                }
-            }
-            "collage" => {
+            }            "collage" => {
                 drop(x);
                 return draw_collage(srcs, w, h, &collage_pieces(n, w, h, rng, b, k));
             }

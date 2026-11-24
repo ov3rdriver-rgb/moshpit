@@ -790,3 +790,11 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - the Blob tracker in `modes-native.mjs`;
   - parity, schema, recipe and command checks skip what changed on purpose (`CHANGED` lists).
 - Motion with trails asks for one earlier frame per trail frame; with trails off it plays at 24 fps over four collaged videos.
+
+## Native: blocks, strips and track blends on the GPU (2026-11-24)
+
+- **Blocks and strips** come from shared piece lists (`basemix::blocks_pieces` and `strips_pieces`), the same random numbers in the same order. The CPU draws the same rectangles as before, and the GPU draws them with the collage shader.
+- **Track blending** (all 10 modes, any opacity) runs on the shared video GPU. The shader is assembled from the effect kernels' blend section in `kernels.wgsl`, so there's one blend for both. A blend it doesn't draw stays on the CPU.
+- Tested against the CPU in `crates/gpu/tests/video.rs`: blocks and strips are exact (delta 0.00); blends are within delta 0.66, SSIM ≥ 0.998.
+- Exports have a `gpu` switch (`session::export::Job`): on for the app's exports, and on for `cli render` only with `--gpu`. That keeps the CLI's export tests checking the CPU: a PNG sequence matches single-frame renders exactly. Before, the CLI's exports already went through the shared GPU without `--gpu`.
+- Measured: four collaged videos over four in blocks, with a Blob tracker, play at 24 fps at 1280 px and 9–15 fps at full 1920 px. Without the GPU: 1 and 0.3 fps. What's left at full size is copying: each picture is read back from the GPU and sent up again between placement, mix and blend.

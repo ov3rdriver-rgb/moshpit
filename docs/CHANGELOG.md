@@ -808,3 +808,21 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
 - The render continues from there (`pipeline::render_mixed`, the second half of `render_fitted`), with the same stage cache keys. Other clips take the earlier path.
 - That's one readback per clip instead of a readback and an upload per video. The four-videos-per-track project (collage + Blob tracker over blocks) now plays at 23–24 fps at full 1920 px, up from 9–15.
 - `crates/session/tests/gpu_video.rs` renders whole frames this way and without the GPU, for single, collage, blocks and strips through an effect: delta ≤ 0.70, SSIM 0.998.
+
+## Native: Glyphs replaces ASCII (2026-11-24)
+
+- The `ascii` effect is now **Glyphs** (`engine/src/effects/glyphs.rs`).
+- **Styles:**
+  - Character sets: classic, soft, heavy, hex, letters, digits, binary, symbols, kana, braille, data, custom text.
+  - Drawn: blocks, pixel graphics, quadrants, vertical and horizontal bars, waveform, pinstripe, dither, shapes, lines and circles, halftone, tech grid, strokes turned along the picture's edges, ripple.
+- **Controls:**
+  - a second style mixed in by share of cells;
+  - cells that grow 2× or 4× where the picture is bright or flat;
+  - gamma, density, invert, hide below;
+  - colour from the picture, one ink, four steps, or a gradient;
+  - background (black, transparent, picture, dimmed picture, a colour), blend (normal, screen, add, multiply, difference) and amount.
+- **Glitch:** rows pushed, glyphs swapped and colour split, at random or by brightness, edges or the cut-out. Automating it from audio makes it hit on the beat.
+- **Motion:** strip offset, echo frames, stepped time, flicker, line switch.
+- **Speed:** each glyph is drawn once per style and size into a cached stencil, and cells are stamped from those. About 35–47 ms per 1080p frame on one thread (`cargo run --release -p engine --example glyphcost`).
+- **Old projects:** "colour from picture" off becomes the single-ink colour mode; the other settings keep their keys.
+- **Tests:** 16 Glyphs goldens and an old-settings test in `engine/tests/modes.rs` (`MODES_LONG=1024` saves the renders at a size you can read). The three old ASCII parity cases are now in `CHANGED`.

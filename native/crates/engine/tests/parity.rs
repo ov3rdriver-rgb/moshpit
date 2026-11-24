@@ -30,6 +30,10 @@ const CHANGED: &[&str] = &[
     "tracker-bright-blobs",
     "recipe-blob-tracker",
     "recipe-colour-blob-tracker",
+    // ASCII became Glyphs (effects/glyphs.rs): stencils, new styles and controls.
+    "fx-ascii",
+    "ascii-blocks",
+    "ascii-picture",
 ];
 
 const KNOWN: &[(&str, f64, f64, &str)] = &[

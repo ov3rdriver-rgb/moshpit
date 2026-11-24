@@ -89,16 +89,16 @@ fn table() -> &'static serde_json::Value {
 
 /// What an effect does.
 pub fn effect(kind: &str) -> Option<&'static str> {
-    table()["effects"][kind].as_str().or_else(|| NATIVE.iter().find(|(k, _, _)| *k == kind).map(|(_, t, _)| *t))
+    NATIVE.iter().find(|(k, _, _)| *k == kind).map(|(_, t, _)| *t).or_else(|| table()["effects"][kind].as_str())
 }
 
 /// What a setting does ("base" for the base mix).
 pub fn param(kind: &str, key: &str) -> Option<&'static str> {
-    table()["params"][kind][key].as_str().or_else(|| NATIVE.iter().find(|(k, _, _)| *k == kind).and_then(|(_, _, p)| p.iter().find(|(x, _)| *x == key)).map(|(_, t)| *t))
+    NATIVE.iter().find(|(k, _, _)| *k == kind).and_then(|(_, _, p)| p.iter().find(|(x, _)| *x == key)).map(|(_, t)| *t).or_else(|| table()["params"][kind][key].as_str())
 }
 
-/// Help for the native-only effects (engine/src/effects/modes.rs), which help.json (exported from TypeScript)
-/// doesn't have.
+/// Help for the native-only effects and the ones changed since (engine/src/effects/modes.rs, blobs.rs, glyphs.rs),
+/// which help.json (exported from TypeScript) doesn't have or describes as they were. It comes first.
 const NATIVE: &[(&str, &str, &[(&str, &str)])] = &[
     ("droste", "The picture inside itself, for ever: each level is the whole frame, smaller. Animate Zoom with a saw LFO for an endless zoom.", &[
         ("scale", "How big each level is against the one around it"),
@@ -171,7 +171,36 @@ const NATIVE: &[(&str, &str, &[(&str, &str)])] = &[
         ("border", "Dark rims between facets"),
         ("shade", "Darkens each facet towards its edge"),
     ]),
-    ("blobs", "Tracks regions (bright, dark, a colour, every colour, skin, motion or a cut-out) and dresses them as interface graphics: boxes with treatments inside, markers, connections, readouts and a grid.", &[
+    ("ascii", "The picture as a grid of glyphs: characters or drawn shapes, each cell's glyph picked by its brightness, with a glitch and motion built in.", &[
+        ("chars", "The glyphs: character sets (classic, soft, heavy, hex, letters, digits, binary, symbols, kana, braille, data, your own) or drawn ones (blocks, pixel graphics, quadrants, bars, waveform, pinstripe, dither, shapes, lines and circles, halftone, tech grid, strokes along the picture's edges, ripple)"),
+        ("custom", "Your own glyphs, emptiest first (Style: custom)"),
+        ("mixWith", "A second style some cells use instead"),
+        ("mix", "How many cells use the second style"),
+        ("cell", "Cell size"),
+        ("sizeMap", "Cells grow two or four times where the picture is bright, or where it's flat"),
+        ("sizeAmt", "How readily cells grow"),
+        ("gamma", "Bends which glyph each brightness gets (below 1: fuller glyphs)"),
+        ("density", "Pushes every cell towards fuller (or emptier) glyphs"),
+        ("invert", "Bright parts get the emptiest glyphs"),
+        ("hide", "Cells darker than this are left empty"),
+        ("colour", "Glyph colour: from the picture, one ink, four steps by brightness, or a gradient through the four"),
+        ("ink", "The one ink colour"),
+        ("c1", "The darkest step"),
+        ("c2", "The second step"),
+        ("c3", "The third step"),
+        ("c4", "The brightest step"),
+        ("bg", "What's behind the glyphs"),
+        ("bgColor", "The background colour"),
+        ("blend", "How glyphs go over the background"),
+        ("amount", "Mixes back to the picture"),
+        ("glitch", "Rows of glyphs pushed sideways, glyphs swapped and colour split, changing every frame (automate it from audio to hit on the beat)"),
+        ("glitchBy", "Where the glitch lands: anywhere, in bright parts, along edges, or inside the cut-out"),
+        ("offset", "Strips of cells slide sideways, changing every frame"),
+        ("echo", "Fading glyphs from earlier frames behind the current ones"),
+        ("step", "Holds each picture for this many frames: stepped, stop-motion movement"),
+        ("flicker", "The whole picture dips and single glyphs drop out"),
+        ("lines", "Rows of glyphs swap with their neighbours, and scanlines darken"),
+    ]),    ("blobs", "Tracks regions (bright, dark, a colour, every colour, skin, motion or a cut-out) and dresses them as interface graphics: boxes with treatments inside, markers, connections, readouts and a grid.", &[
         ("from", "What a blob is: bright or dark areas, one colour, every colour in groups, skin, a cut-out, or what moved since the last frame"),
         ("target", "The colour to track"),
         ("tol", "How far from the key colour's hue still counts"),

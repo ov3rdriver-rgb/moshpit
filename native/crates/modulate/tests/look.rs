@@ -13,7 +13,7 @@ fn comp(look: Value) -> Comp {
         "tracks": [{ "id": "t", "clips": [{ "id": "k", "start": 0, "length": 300, "chain": [
             { "id": "dm", "type": "datamosh", "params": { "amount": 0.4 } },
             { "id": "rgb", "type": "rgb", "params": { "rx": 14, "ry": 0, "bx": -10, "by": 4 } },
-            { "id": "asc", "type": "ascii", "params": {} },
+            { "id": "asc", "type": "edges", "params": {} },
             { "id": "drv", "type": "glow", "params": { "amount": 0 } }
         ] }] }],
         "audio": [{ "id": "a", "clips": [{ "id": "ac", "start": 0, "length": 300, "media": "m" }] }],

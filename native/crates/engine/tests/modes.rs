@@ -58,6 +58,22 @@ const CASES: &[(&str, &str)] = &[
     ("wrap3d", r#"{"spin": 40}"#),
     ("wrap3d-tunnel", r#"{"shape": "tunnel", "repeat": 3, "travel": 0.2}"#),
     ("wrap3d-cylinder", r#"{"shape": "cylinder", "behind": "clear"}"#),
+    ("ascii", r#"{}"#),
+    ("ascii-soft", r#"{"chars": "soft", "cell": 8}"#),
+    ("ascii-kana", r#"{"chars": "kana", "colour": "steps"}"#),
+    ("ascii-braille", r##"{"chars": "braille", "bg": "dim picture", "colour": "single", "ink": "#39ff6a"}"##),
+    ("ascii-strokes", r#"{"chars": "strokes", "colour": "gradient", "cell": 10}"#),
+    ("ascii-techgrid", r#"{"chars": "tech grid", "sizeMap": "detail", "sizeAmt": 0.8}"#),
+    ("ascii-halftone", r##"{"chars": "halftone", "mixWith": "pixel", "mix": 0.4, "bg": "colour", "bgColor": "#101018"}"##),
+    ("ascii-data", r#"{"chars": "data", "glitch": 0.8, "offset": 0.6, "lines": 0.5, "flicker": 0.3}"#),
+    ("ascii-ripple", r#"{"chars": "ripple", "sizeMap": "brightness", "blend": "screen", "bg": "picture"}"#),
+    ("ascii-dither", r#"{"chars": "dither", "cell": 6, "colour": "steps"}"#),
+    ("ascii-waveform", r#"{"chars": "waveform"}"#),
+    ("ascii-quadrants", r#"{"chars": "quadrants", "colour": "single"}"#),
+    ("ascii-shapes", r#"{"chars": "shapes", "cell": 16}"#),
+    ("ascii-lines", r#"{"chars": "lines & circles", "cell": 14}"#),
+    ("ascii-pinstripe", r#"{"chars": "pinstripe", "colour": "gradient"}"#),
+    ("ascii-bars", r#"{"chars": "vertical bars", "mixWith": "horizontal bars", "mix": 0.5}"#),
     ("blobs", r#"{}"#),
     ("blobs-tree", r#"{"shape": "ellipse", "fill": "x-ray", "marker": "polygon", "links": "tree", "route": "smooth bend", "label": "coordinates", "grid": "edge"}"#),
     ("blobs-traces", r#"{"from": "every colour", "shape": "corners", "fill": "hatch", "marker": "cross", "stretch": true, "links": "full", "route": "traces", "label": "matrix", "grid": "cartesian", "units": "percent", "byBlob": true}"#),
@@ -78,6 +94,11 @@ fn goldens() {
     for (id, p) in CASES {
         let out = render(kind(id), serde_json::from_str(p).unwrap(), 384.0);
         if std::env::var("MODES_SAVE").is_ok() {
+            // MODES_LONG: save the renders at another size (to look at; the goldens stay at 384).
+            let out = match std::env::var("MODES_LONG").ok().and_then(|v| v.parse::<f64>().ok()) {
+                Some(l) => render(kind(id), serde_json::from_str(p).unwrap(), l),
+                None => out.clone(),
+            };
             let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/modes");
             std::fs::create_dir_all(&d).unwrap();
             save_png(d.join(format!("{id}.png")), &out).unwrap();
@@ -117,7 +138,7 @@ fn half_size_looks_the_same() {
         engine::effects::look::box_blur(&mut small, 3.0, 2);
         let d = compare(&full, &small);
         // Blob trackers find blobs on a grid of the picture: a few more or fewer at half size, with their readouts.
-        let limit = if kind(id) == "blobs" { 16.0 } else { 12.0 };
+        let limit = if matches!(kind(id), "blobs" | "ascii") { 16.0 } else { 12.0 };
         assert!(d.delta < limit && d.ssim > 0.55, "{id}: half size delta {:.2} ssim {:.3}", d.delta, d.ssim);
     }
 }
@@ -167,4 +188,14 @@ fn old_blob_overlays_open_as_blob_trackers() {
     let fx = &p.comps[0].tracks[0].clips[0].chain[0];
     assert_eq!(fx.kind, "blobs");
     assert_eq!(fx.params["shape"], json!("rectangle"), "filled out with the Blob tracker's defaults");
+}
+
+#[test]
+fn old_ascii_opens_as_glyphs() {
+    let old = json!({ "cell": 10, "chars": "blocks", "colorize": false, "invert": true, "bg": "picture" });
+    let (kind, p) = engine::effects::glyphs::upgrade("ascii", old.as_object().unwrap()).expect("converted");
+    assert_eq!(kind, "ascii");
+    assert_eq!((&p["colour"], &p["chars"], &p["cell"], &p["invert"], &p["bg"]), (&json!("single"), &json!("blocks"), &json!(10), &json!(true), &json!("picture")));
+    assert!(!p.contains_key("colorize"));
+    assert!(engine::effects::glyphs::upgrade("ascii", json!({ "colour": "steps" }).as_object().unwrap()).is_none(), "new settings are left alone");
 }

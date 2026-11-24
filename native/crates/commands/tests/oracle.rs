@@ -140,12 +140,15 @@ fn typescript_commands() {
 }
 
 /// Effects changed on purpose since the native app took over (DECISIONS.md): their settings are left out of the
-/// comparison, and the Blob tracker counts as the Tracking overlay it replaced.
+/// comparison (the Tracking overlay, the Blob tracker that replaced its blob mode, and ASCII, now Glyphs).
 fn changed_on_purpose(v: &mut Value) {
     match v {
         Value::Object(o) => {
             if matches!(o.get("type").and_then(Value::as_str), Some("tracker" | "blobs")) && o.contains_key("params") {
                 o.insert("type".into(), Value::from("tracker"));
+                o.remove("params");
+            }
+            if o.get("type").and_then(Value::as_str) == Some("ascii") && o.contains_key("params") {
                 o.remove("params");
             }
             for x in o.values_mut() {

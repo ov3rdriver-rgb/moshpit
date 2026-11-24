@@ -72,7 +72,7 @@ fn norm(v: &Value) -> Value {
 
 /// Effects changed on purpose since the native app took over (DECISIONS.md): their TypeScript schema no longer
 /// applies.
-const CHANGED: &[&str] = &["tracker"];
+const CHANGED: &[&str] = &["tracker", "ascii"];
 
 #[test]
 fn every_effect_schema_matches_typescript() {

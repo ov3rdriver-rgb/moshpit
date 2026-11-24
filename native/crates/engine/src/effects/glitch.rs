@@ -1,6 +1,5 @@
 //! Glitch effects (effects/glitch.ts): lens, splitter, smear, stretch, melt, shake, glitch blocks, strobe, ASCII.
 
-use crate::canvas::{Align, Baseline, Canvas};
 use crate::effect::{Ctx, EffectDef};
 use crate::frame::{Frame, u8c};
 use crate::params::*;
@@ -301,77 +300,6 @@ fn strobe(mut img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     img
 }
 
-fn ramp(name: &str) -> &'static str {
-    match name {
-        "blocks" => " ░▒▓█",
-        "digits" => " 1248",
-        "binary" => " 01",
-        "glyphs" => " ·∘○◎●◉",
-        _ => " .:-=+*#%@",
-    }
-}
-
-fn ascii(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
-    let (w, h) = (img.width, img.height);
-    let d = &img.data;
-    let s = js_round(p.num("cell") * c.k).max(2.0) as usize;
-    let chars: Vec<char> = ramp(p.str("chars")).chars().collect();
-    let mut cv = Canvas::new(w, h);
-    {
-        let mut x = cv.ctx();
-        if p.is("bg", "picture") {
-            let src = Canvas::from_frame(&img);
-            x.draw_image(&src.pix, 0.0, 0.0);
-        } else if p.is("bg", "black") {
-            x.set_fill("#000");
-            x.fill_rect(0.0, 0.0, w as f64, h as f64);
-        }
-        x.set_font(&format!("{s}px ui-monospace, Consolas, monospace"));
-        x.set_baseline(Baseline::Top);
-        x.set_align(Align::Left);
-        let (cols, rows) = (w.div_ceil(s), h.div_ceil(s));
-        for cy in 0..rows {
-            for cx in 0..cols {
-                let (mut r, mut g, mut b, mut n) = (0.0, 0.0, 0.0, 0.0);
-                let mut yy = cy * s;
-                while yy < h.min(cy * s + s) {
-                    let mut xx = cx * s;
-                    while xx < w.min(cx * s + s) {
-                        let i = (yy * w + xx) * 4;
-                        r += d[i] as f64;
-                        g += d[i + 1] as f64;
-                        b += d[i + 2] as f64;
-                        n += 1.0;
-                        xx += 2;
-                    }
-                    yy += 2;
-                }
-                if n == 0.0 {
-                    continue;
-                }
-                r /= n;
-                g /= n;
-                b /= n;
-                let mut l = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
-                if p.bool("invert") {
-                    l = 1.0 - l;
-                }
-                let ch = chars[(chars.len() - 1).min((l * chars.len() as f64).floor().max(0.0) as usize)];
-                if ch == ' ' {
-                    continue;
-                }
-                if p.bool("colorize") {
-                    x.set_fill(&format!("rgb({},{},{})", js_round(r), js_round(g), js_round(b)));
-                } else {
-                    x.set_fill("#fff");
-                }
-                x.fill_text(&ch.to_string(), (cx * s) as f64, (cy * s) as f64);
-            }
-        }
-    }
-    cv.to_frame()
-}
-
 pub fn defs() -> Vec<EffectDef> {
     vec![
         EffectDef::new(
@@ -459,17 +387,6 @@ pub fn defs() -> Vec<EffectDef> {
             ],
             strobe,
         ),
-        EffectDef::new(
-            "ascii",
-            "ASCII",
-            vec![
-                num("cell", "Cell size", 4.0, 64.0, 12.0, 1.0),
-                enum_p("chars", "Characters", &["classic", "blocks", "digits", "binary", "glyphs"], "classic"),
-                boolean("colorize", "Colour from picture", true),
-                boolean("invert", "Invert", false),
-                enum_p("bg", "Background", &["black", "transparent", "picture"], "black"),
-            ],
-            ascii,
-        ),
+
     ]
 }

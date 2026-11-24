@@ -4,6 +4,7 @@
 pub mod blobs;
 pub mod drawn;
 pub mod glitch;
+pub mod glyphs;
 pub mod jpeg;
 pub mod look;
 pub mod modes;
@@ -30,6 +31,7 @@ pub fn effects() -> &'static [EffectDef] {
         by.extend(time::defs());
         by.extend(track::defs());
         by.extend(glitch::defs());
+        by.extend(glyphs::defs());
         by.extend(look::defs());
         by.extend(modes::defs());
         by.extend(blobs::defs());

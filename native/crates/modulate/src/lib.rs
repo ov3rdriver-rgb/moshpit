@@ -9,6 +9,6 @@ pub mod sampler;
 pub mod triggers;
 pub mod types;
 
-pub use automation::{SourceLib, apply_automation, generator_at};
+pub use automation::{SourceLib, apply_automation, generator_at, motion_at};
 pub use sampler::{FeatureData, FeatureSampler, FileSampler, Hit};
 pub use types::*;

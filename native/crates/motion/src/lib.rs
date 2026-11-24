@@ -270,6 +270,21 @@ pub fn info_of(p: &Project) -> Result<Info, String> {
     Ok(Info { width: c.width, height: c.height, fps, duration, frames: (duration * fps).round() as i64, comp: name })
 }
 
+/// [`doc_frame`] with automation applied for the frame: each (key, set, add) drives a property's component
+/// (`edit::drive`).
+pub fn doc_frame_driven(key: &str, doc: &serde_json::Value, drives: &[(String, Option<f64>, f64)], seconds: f64, w: usize, h: usize, media: &dyn Media) -> Result<(Frame, Vec<String>), String> {
+    let (o, dir) = open_doc(key, doc)?;
+    if drives.is_empty() {
+        return render(&o, dir, seconds, w, h, media);
+    }
+    let mut p = (*o.project).clone();
+    for (k, set, add) in drives {
+        edit::drive(&mut p, k, *set, *add, seconds);
+    }
+    let driven = Open { stamp: o.stamp, project: Arc::new(p), comp: o.comp, stills: Mutex::new(o.stills.lock().unwrap().clone()) };
+    render(&driven, dir, seconds, w, h, media)
+}
+
 /// [`frame_with`] for a motion comp kept in the project (`key`: its hash).
 pub fn doc_frame(key: &str, doc: &serde_json::Value, seconds: f64, w: usize, h: usize, media: &dyn Media) -> Result<(Frame, Vec<String>), String> {
     let (o, dir) = open_doc(key, doc)?;

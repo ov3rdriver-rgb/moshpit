@@ -92,6 +92,18 @@ pub struct Media {
     /// are read from }.
     #[serde(default)]
     pub motion: Option<serde_json::Value>,
+    /// A motion comp's automation at the frame drawn (`motion_at`): what each driven property gets.
+    #[serde(skip)]
+    pub motion_drive: Vec<MotionDrive>,
+}
+
+/// One automated property of a motion comp at a frame: its key (`mo:layer:prop:dim`), a curve's value (0–1)
+/// if one sets it, and what audio followers add.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MotionDrive {
+    pub key: String,
+    pub set: Option<f64>,
+    pub add: f64,
 }
 
 #[derive(Deserialize, Clone, Debug)]

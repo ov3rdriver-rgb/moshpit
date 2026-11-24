@@ -305,6 +305,7 @@ Replaces the first MG1 (EffectCraft's editor in a Motion window, built and tried
 - [x] Motion comps live inside the `.mosh` project (importing an `.ecproj` copies it in); the bin makes a new one; `media.motion` writes edits, one undo step each.
 - [x] With a clip of a motion comp selected, the rack shows its layers (add text, shape, solid, null; rename, reorder, duplicate, delete, show/hide) and the selected layer's properties, generated from its property tree: transform, text, shape contents, effects (EffectCraft's library).
 - [x] Keyframes at the playhead (a key toggle per property, previous/next key), expressions per property; edits draw on the monitor at once (`motion::edit`, `apps/app/src/motion_rack.rs`; `crates/motion/tests/edit.rs`, `motion-rack-native.mjs`).
+- [x] Automation clips (curves, audio followers, macros) drive motion properties as they drive effects (right-click a property in the rack).
 - [ ] Next: keys as a lane on our timeline (on the beat grid), dragging layers on the monitor, the pen tool, text animators, masks, parenting.
 ### MG2: Both ways, and music, large
 - [ ] Moshpit media and comps as footage inside motion comps.

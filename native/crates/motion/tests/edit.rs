@@ -106,3 +106,32 @@ fn layers_properties_keys_and_effects() {
     }
     assert!(edit::apply(&mut p, &op).unwrap().is_some());
 }
+
+#[test]
+fn automation_targets_drive_properties() {
+    let mut p = motion::new_project("Motion", 1280, 720, 30.0, 4.0);
+    let text = edit::apply(&mut p, &Op::Add { kind: "text".into(), name: Some("Title".into()), shape: None }).unwrap().unwrap();
+    let (pos, _, _, _) = prop(&edit::rows(&p, text, 0.0), "Position");
+    let keys = edit::target_keys(&p, text, pos);
+    assert_eq!(keys.iter().map(|k| k.1.as_str()).collect::<Vec<_>>(), vec!["Title > Position X", "Title > Position Y"]);
+    // Position X spans the comp's width; the text sits in the middle.
+    let (_, lo, hi, now) = edit::target_info(&p, &keys[0].0, 0.0).unwrap();
+    assert_eq!((lo, hi), (0.0, 1280.0));
+    assert!((now - 0.5).abs() < 0.01);
+    let (op, _, _, _) = prop(&edit::rows(&p, text, 0.0), "Opacity");
+    let (_, lo, hi, now) = edit::target_info(&p, &edit::target_key(text, op, 0), 0.0).unwrap();
+    assert_eq!((lo, hi, now), (0.0, 100.0, 1.0));
+    // A curve sets it, audio adds on top, and keys give way for the frame.
+    let doc = motion::doc_of(&p, None);
+    let at = |drives: &[(String, Option<f64>, f64)]| motion::doc_frame_driven("drive-test", &doc, drives, 0.0, 320, 180, &motion::NoMedia).unwrap().0;
+    let plain = at(&[]);
+    let left = at(&[(keys[0].0.clone(), Some(0.1), 0.0)]);
+    let right = at(&[(keys[0].0.clone(), Some(0.1), 0.6)]);
+    assert!(diff(&plain, &left) > 0.5 && diff(&left, &right) > 0.5, "the drives move the text");
+    let gone = at(&[(edit::target_key(text, op, 0), Some(0.0), 0.0)]);
+    assert!(diff(&gone, &render(&motion::new_project("Motion", 1280, 720, 30.0, 4.0), 0.0)) < 0.01, "opacity 0 hides it");
+    let mut q = p.clone();
+    edit::drive(&mut q, &keys[0].0, Some(0.25), 0.0, 0.0);
+    assert!(edit::keys(&q, text, pos).is_empty());
+    assert!(matches!(prop(&edit::rows(&q, text, 0.0), "Position").1, Value::Vec3(v) if (v[0] - 320.0).abs() < 1e-6));
+}

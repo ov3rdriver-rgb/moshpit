@@ -242,7 +242,29 @@ impl State {
                                 self.run(m, Op::Animate { layer: lid, prop: uid, on: false, t }, None, actions);
                             }
                         }
-                        ui.label(RichText::new(&name).color(if animated { T.accent } else { T.text }));
+                        // The name: right-click to automate a component with an automation clip (curve or audio).
+                        let mid = m["id"].as_str().unwrap_or("");
+                        let targets = edit::target_keys(&p, lid, uid);
+                        let driven = targets.iter().any(|(k, _)| automated(s, mid, k));
+                        let r = ui.add(egui::Label::new(RichText::new(&name).color(if animated || driven { T.accent } else { T.text })).sense(egui::Sense::click()));
+                        let r = if targets.is_empty() { r } else { r.on_hover_text(if driven { "Automated by a clip on the timeline (right-click to add another)" } else { "Right-click to automate it with a curve or the music" }) };
+                        r.context_menu(|ui| {
+                            for (k, label) in &targets {
+                                let short = label.rsplit(" > ").next().unwrap_or(label);
+                                let target = json!({ "media": mid, "param": k });
+                                if ui.button(format!("Automate {short}: curve")).clicked() {
+                                    actions.push(Action::Automate(target.clone(), "curve".into()));
+                                    ui.close();
+                                }
+                                if ui.button(format!("Automate {short}: follow audio")).clicked() {
+                                    actions.push(Action::Automate(target, "audio".into()));
+                                    ui.close();
+                                }
+                            }
+                            if targets.is_empty() {
+                                ui.label("This one can't be automated (yet)");
+                            }
+                        });
                         let key = format!("mo:{}:{uid}", m["id"].as_str().unwrap_or(""));
                         if let Some((v, live)) = value_widget(ui, &value, &kind, dims, uid) {
                             dragging |= live;
@@ -292,6 +314,11 @@ impl State {
             actions.push(Action::EndMerge);
         }
     }
+}
+
+/// Whether an automation clip in the comp drives this motion property.
+fn automated(s: &Snap, media: &str, key: &str) -> bool {
+    s.comp["automation"].as_array().into_iter().flatten().flat_map(|t| t["clips"].as_array().into_iter().flatten()).any(|c| c["target"]["media"] == media && c["target"]["param"] == key)
 }
 
 /// A keyframe diamond: hollow and dim when not animated, hollow and lit when animated, filled on a key.

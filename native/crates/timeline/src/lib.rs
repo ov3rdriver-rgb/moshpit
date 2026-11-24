@@ -430,7 +430,13 @@ impl<'s, 'a> Render<'s, 'a> {
         }
         if let Some(mid) = &s.media {
             let Some(m) = self.s.tl.media(mid) else { return Fetched::Gone };
-            let m = if m.generator.is_some() { generator_at(c, f, &self.s.tl.patterns, &self.s.tl.tempo, m, self.s.sampler) } else { m.clone() };
+            let m = if m.generator.is_some() {
+                generator_at(c, f, &self.s.tl.patterns, &self.s.tl.tempo, m, self.s.sampler)
+            } else if m.motion.is_some() {
+                modulate::motion_at(c, f, &self.s.tl.patterns, m, self.s.sampler)
+            } else {
+                m.clone()
+            };
             if m.video.is_none() {
                 let key = Some(format!(":{}", m.hash));
                 if !pixels {
@@ -444,7 +450,9 @@ impl<'s, 'a> Render<'s, 'a> {
             let (vw, vh) = cover_size(m.width, m.height, w, h);
             let index = video_frame_index(&m, s.in_.unwrap_or(0.0), local, c.fps, time);
             // A live camera has no stage key: it shows something new every time.
-            let key = (m.origin != "live").then(|| format!("{}:{}@{}@{vw}x{vh}", m.hash, m.id, to_js_string(index)));
+            // A motion comp's automation at this frame belongs in the key too.
+            let drive = if m.motion_drive.is_empty() { String::new() } else { format!(":{}", m.motion_drive.iter().map(|d| format!("{}={:?}+{:.6}", d.key, d.set, d.add)).collect::<Vec<_>>().join(",")) };
+            let key = (m.origin != "live").then(|| format!("{}{drive}:{}@{}@{vw}x{vh}", m.hash, m.id, to_js_string(index)));
             if !pixels {
                 return Fetched::Key(key);
             }

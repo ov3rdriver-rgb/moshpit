@@ -174,6 +174,96 @@ pub fn keys(p: &Project, id: u64, prop: u64) -> Vec<f64> {
     layer(p, id).and_then(|l| l.props.find(prop)).map(|q| q.keys.iter().map(|k| k.time.seconds()).collect()).unwrap_or_default()
 }
 
+// ---------- automation targets ----------
+
+/// The automation key of one component of a property (`dim`: x, y, z or r, g, b, a; 0 for a single number).
+pub fn target_key(layer: u64, prop: u64, dim: usize) -> String {
+    format!("mo:{layer}:{prop}:{dim}")
+}
+
+fn parse_key(key: &str) -> Option<(u64, u64, usize)> {
+    let mut it = key.strip_prefix("mo:")?.split(':');
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
+/// What an automation key drives: its label ("Title > Position X"), the range 0–1 maps across, and the value now
+/// (at `t` seconds, normalised). Ranges: position and anchor across the comp, scale 0–400%, opacity and percents
+/// 0–100, angles 0–360°, colours 0–1, a slider its slider range, popups their options, other numbers from 0 to
+/// twice their value (100 at least).
+pub fn target_info(p: &Project, key: &str, t: f64) -> Option<(String, f64, f64, f64)> {
+    let (lid, pid, dim) = parse_key(key)?;
+    let c = p.comp(main_comp(p)?)?;
+    let l = c.layers.iter().find(|l| l.id.0 == lid)?;
+    let q = l.props.find(pid)?;
+    let v = q.value_at(tick(t));
+    let comps = v.components();
+    let now = *comps.get(dim)?;
+    let axis = ["X", "Y", "Z"];
+    let (part, lo, hi) = match (&v, &q.ui) {
+        (Value::Color(_), _) => (["Red", "Green", "Blue", "Alpha"][dim.min(3)].to_string(), 0.0, 1.0),
+        (Value::Bool(_), _) => (String::new(), 0.0, 1.0),
+        (Value::Enum(_), ParamUi::Popup { options }) => (String::new(), 0.0, options.len().saturating_sub(1) as f64),
+        (_, ParamUi::Slider { slider_min, slider_max, .. }) => (String::new(), *slider_min, *slider_max),
+        _ => {
+            let part = if comps.len() > 1 { axis.get(dim).copied().unwrap_or("").to_string() } else { String::new() };
+            let (cw, ch) = (c.width as f64, c.height as f64);
+            match (q.match_id.as_str(), &q.ui) {
+                ("position" | "anchor" | "poi", _) => (part, if dim == 2 { -1000.0 } else { 0.0 }, [cw, ch, 1000.0][dim.min(2)]),
+                ("scale", _) => (part, 0.0, 400.0),
+                ("opacity", _) | (_, ParamUi::Percent) => (part, 0.0, 100.0),
+                (_, ParamUi::Angle) => (part, 0.0, 360.0),
+                _ => (part, now.min(0.0) * 2.0, (now.abs() * 2.0).max(100.0)),
+            }
+        }
+    };
+    let label = format!("{} > {}{}", l.name, q.name, if part.is_empty() { String::new() } else { format!(" {part}") });
+    let span = if hi - lo != 0.0 { hi - lo } else { 1.0 };
+    Some((label, lo, hi, ((now - lo) / span).clamp(0.0, 1.0)))
+}
+
+/// Drive a property's component for one frame (`t` seconds): `set` (0–1, a curve) replaces its value there, `add`
+/// (an audio follower) is added on top, both across the range of [`target_info`]; its keys give way for the frame
+/// (its expression still applies).
+pub fn drive(p: &mut Project, key: &str, set: Option<f64>, add: f64, t: f64) {
+    let Some((_, lo, hi, now)) = target_info(p, key, t) else { return };
+    let Some((lid, pid, dim)) = parse_key(key) else { return };
+    let Some(cid) = main_comp(p) else { return };
+    let Some(q) = p.comp_mut(cid).and_then(|c| c.layers.find_mut(|l| l.id.0 == lid)).and_then(|l| l.props.find_mut(pid)) else { return };
+    let u = (set.unwrap_or(now) + add).clamp(0.0, 1.0);
+    let x = lo + u * (hi - lo);
+    let mut v = q.value_at(tick(t));
+    match &mut v {
+        Value::Scalar(s) => *s = x,
+        Value::Vec2(a) => a[dim.min(1)] = x,
+        Value::Vec3(a) => a[dim.min(2)] = x,
+        Value::Color(a) => a[dim.min(3)] = x,
+        Value::Bool(b) => *b = u >= 0.5,
+        Value::Enum(i) => *i = x.round().max(0.0) as u32,
+        _ => return,
+    }
+    q.keys.clear();
+    q.value = v;
+}
+
+/// The keys a property's components can be automated by, with their labels (numbers only).
+pub fn target_keys(p: &Project, layer: u64, prop: u64) -> Vec<(String, String)> {
+    let n = layer_of(p, layer).and_then(|l| l.props.find(prop)).map_or(0, |q| match q.value {
+        Value::Scalar(_) | Value::Bool(_) | Value::Enum(_) => 1,
+        Value::Vec2(_) => 2,
+        Value::Vec3(_) => if q.shown_dims > 0 { q.shown_dims as usize } else if layer_of(p, layer).is_some_and(|l| l.switches.three_d) { 3 } else { 2 },
+        Value::Color(_) => 3,
+        _ => 0,
+    });
+    (0..n).filter_map(|d| {
+        let k = target_key(layer, prop, d);
+        target_info(p, &k, 0.0).map(|(label, ..)| (k, label))
+    }).collect()
+}
+
+fn layer_of(p: &Project, id: u64) -> Option<&Layer> {
+    layer(p, id)
+}
+
 /// The effects EffectCraft has, as (id, name, category), by category then name.
 pub fn effect_list() -> Vec<(&'static str, &'static str, &'static str)> {
     effectcraft_effects::registry().iter().map(|s| (s.id, s.name, s.category)).collect()

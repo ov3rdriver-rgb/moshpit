@@ -927,3 +927,15 @@ The first step of the timeline plan (docs/TIMELINE-PLAN.md, inserts first): ever
   - `audio/tests/beats.rs`: a steady and a drifting groove with known beats, bars, kicks, snares and hats;
   - `modulate/tests/hits.rs`: hit triggers placed through clips;
   - `beats-native.mjs`: in the window.
+
+## Native: automation clips on motion graphics (2026-11-24)
+
+- **Automating a property:** right-click its name in the rack's Motion section and pick **Automate X: curve** or **Automate X: follow audio**. Each component of position, anchor, scale, colour and so on is a target of its own.
+  - The clip lands on an automation track named after the layer and property ("Motion > Title > Position X") and spans the motion clip.
+  - It plays like any automation clip: curves from shared patterns, audio followers, macros mapped to it. An automated property's name shows lit.
+- **Targets** are the media item and `mo:layer:prop:dim`, as a generator's settings are:
+  - each frame, `modulate::motion_at` collects what curves set and audio adds;
+  - the renderer (`motion::doc_frame_driven`, `motion::edit::drive`) applies them over the property's range. A property's keys give way for the frame; its expression still runs.
+  - The ranges: position and anchor across the comp, scale 0–400%, opacity and percents 0–100, angles 0–360°, colours 0–1, sliders their range.
+  - The command layer reads these targets through a hook the host installs (`session::files::install_motion`), so a new curve starts where the property is.
+- **Tests:** `crates/motion/tests/edit.rs` (ranges, drives); `motion-rack-native.mjs` (a ramp clip moving a text layer, undo).

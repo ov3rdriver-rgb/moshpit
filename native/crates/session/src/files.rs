@@ -113,7 +113,8 @@ impl Provider for Files {
         #[cfg(feature = "motion")]
         if m.origin == "motion" {
             let doc = m.motion.as_ref()?;
-            return match motion::doc_frame(&m.hash, doc, index as f64 / fps, w, h, &MotionMedia(&self.lib)) {
+            let drives: Vec<(String, Option<f64>, f64)> = m.motion_drive.iter().map(|d| (d.key.clone(), d.set, d.add)).collect();
+            return match motion::doc_frame_driven(&m.hash, doc, &drives, index as f64 / fps, w, h, &MotionMedia(&self.lib)) {
                 Ok((f, problems)) => {
                     for e in problems {
                         self.note(e);
@@ -215,6 +216,15 @@ pub fn motion_item(name: &str, doc: &Value) -> Result<Value, String> {
 }
 
 /// What media.motion takes for a motion comp's edited document: { media, motion, width, height, video }.
+/// Let the command layer read motion comps' properties as automation targets (their labels and values now).
+#[cfg(feature = "motion")]
+pub fn install_motion() {
+    commands::set_motion_target(|m, key| {
+        let p = motion::project_of(&m["motion"]).ok()?;
+        motion::edit::target_info(&p, key, 0.0).map(|(label, _, _, now)| (format!("{} > {label}", m["name"].as_str().unwrap_or("Motion")), now))
+    });
+}
+
 /// A motion comp's hash: it follows the document (media.motion sets it the same way).
 #[cfg(feature = "motion")]
 pub fn motion_hash(doc: &Value) -> String {

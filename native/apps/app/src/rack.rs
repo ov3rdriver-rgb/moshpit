@@ -352,6 +352,13 @@ pub fn target_label(s: &Snap, t: &Value) -> String {
         return format!("Base mix > {l}");
     }
     if let Some(m) = t.get("media").and_then(|m| s.media(m.as_str().unwrap_or(""))) {
+        // A motion comp's property: its layer and name.
+        #[cfg(feature = "motion")]
+        if m["origin"] == "motion"
+            && let Some((label, ..)) = motion::project_of(&m["motion"]).ok().and_then(|p| motion::edit::target_info(&p, param, 0.0))
+        {
+            return format!("{} > {label}", m["name"].as_str().unwrap_or("Motion"));
+        }
         let l = m["generator"]["type"].as_str().and_then(engine::generators::generator).and_then(|g| g.params.iter().find(|d| d.key == param)).map_or(param, |d| d.label);
         return format!("{} > {l}", m["name"].as_str().unwrap_or("generator"));
     }

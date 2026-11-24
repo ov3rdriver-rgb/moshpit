@@ -1187,7 +1187,10 @@ impl App {
         }
         // The picture clip the setting lives in (its base mix, or an effect in its chain or graph).
         let host = comp["tracks"].as_array().into_iter().flatten().flat_map(|t| t["clips"].as_array().into_iter().flatten()).find(|k| {
-            k["id"] == target["base"] || commands::doc::clip_chains(k).into_iter().flatten().any(|f| target.get("effect").is_some() && f["id"] == target["effect"])
+            k["id"] == target["base"]
+                || commands::doc::clip_chains(k).into_iter().flatten().any(|f| target.get("effect").is_some() && f["id"] == target["effect"])
+                // A motion comp's property: the clip that plays it.
+                || (target.get("media").is_some() && k["sources"][0]["media"] == target["media"])
         });
         let (start, length) = match host {
             Some(k) => (k["start"].as_f64().unwrap_or(0.0), k["length"].as_f64().unwrap_or(1.0)),
@@ -2225,6 +2228,8 @@ fn main() -> eframe::Result {
     };
     perform::relink(&doc.project);
     let recover = autosave::list();
+    #[cfg(feature = "motion")]
+    session::files::install_motion();
     // Face mesh, face boxes and the AI cut-out (a few hundred ms to load, so not on the way to the window).
     std::thread::spawn(|| {
         if let Err(e) = vision::install() {

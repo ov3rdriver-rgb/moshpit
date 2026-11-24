@@ -31,6 +31,21 @@ impl TargetDef {
     }
 }
 
+/// A motion comp's property as an automation target: its label and its value now (0–1), for the media item and
+/// the key (`mo:layer:prop:dim`). Installed by a host with motion graphics (`session::files::install_motion`).
+pub type MotionTarget = fn(&Value, &str) -> Option<(String, f64)>;
+
+static MOTION: std::sync::OnceLock<MotionTarget> = std::sync::OnceLock::new();
+
+pub fn set_motion_target(f: MotionTarget) {
+    let _ = MOTION.set(f);
+}
+
+fn motion_target(media: &[Value], t: &Value) -> Option<(String, f64)> {
+    let m = media.iter().find(|m| m["id"] == t["media"]).filter(|m| m["origin"] == "motion")?;
+    MOTION.get()?(m, s(t, "param"))
+}
+
 /// The param an automation target drives (None if it's gone).
 pub fn target_def(comp: &Value, t: &Value, media: &[Value]) -> Option<TargetDef> {
     let param = s(t, "param");
@@ -53,6 +68,9 @@ pub fn target_def(comp: &Value, t: &Value, media: &[Value]) -> Option<TargetDef>
         return base_params().iter().find(|d| d.key == param).map(TargetDef::of);
     }
     if has(t, "media") {
+        if let Some((label, now)) = motion_target(media, t) {
+            return Some(TargetDef::unit(label, now));
+        }
         let g = media.iter().find(|m| m["id"] == t["media"]).and_then(|m| given(m, "generator"))?;
         return engine::generators::generator(s(g, "type"))?.params.iter().find(|d| d.key == param).map(TargetDef::of);
     }
@@ -99,6 +117,9 @@ fn current_value(p: &mut Value, c: usize, t: &Value) -> R<f64> {
         return Ok(normalize(&d, base.as_ref().and_then(|b| b.get(s(t, "param")))));
     }
     if has(t, "media") {
+        if let Some((_, now)) = motion_target(media(p), t) {
+            return Ok(now);
+        }
         let g = media(p).iter().find(|m| m["id"] == t["media"]).and_then(|m| given(m, "generator"));
         return Ok(match g {
             Some(g) => {

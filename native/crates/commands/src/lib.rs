@@ -14,6 +14,7 @@ pub mod timing;
 mod audio;
 mod autoselect;
 mod automation;
+pub use automation::{MotionTarget, set_motion_target};
 mod controls;
 mod core;
 mod editing;

@@ -13,6 +13,7 @@ motion = ["dep:motion"]
 
 [dependencies]
 motion = { workspace = true, optional = true }
+commands = { workspace = true }
 engine.workspace = true
 modulate.workspace = true
 timeline.workspace = true

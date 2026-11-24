@@ -100,6 +100,22 @@ try {
   const fxPick = await rpc('app.motion', { edit: { op: 'effect', layer: text, effect: 'ec.blur.gaussian' } }).catch((e) => e);
   assert.ok(!(fxPick instanceof Error), `an EffectCraft effect goes on (${fxPick.message ?? 'ok'})`);
 
+  // Automation like everything else: a curve clip (ramp up) on the text's Position X (as the rack's right-click
+  // menu adds it) moves it across the comp over the clip; the lane is named after the layer and property.
+  await rpc('app.motion', { edit: { op: 'animate', layer: text, prop: pos.uid, on: false, t: 0 } });
+  const atrack = await rpc('run', { name: 'auto.addTrack', args: { comp } });
+  const key = `mo:${text}:${pos.uid}:0`;
+  await rpc('run', { name: 'auto.addClip', args: { track: atrack, start: 0, length: 90, target: { media: media.id, param: key }, kind: 'curve', preset: 'ramp up' } });
+  await frames(rpc);
+  const r0 = await pixels('auto-a.png', 5);
+  const r1 = await pixels('auto-b.png', 80);
+  assert.ok(diff(r0, r1) > 0.5, `the automation moves the text (${diff(r0, r1).toFixed(2)})`);
+  await rpc('undo');
+  await frames(rpc);
+  assert.ok(diff(await pixels('auto-undone.png', 80), await pixels('auto-undone0.png', 5)) < 0.3, 'without the clip it stays put');
+  await rpc('redo');
+  await frames(rpc);
+
   // The rack shows the layers (a screenshot for a look), then save inside the project and reopen.
   await frames(rpc, 4);
   await rpc('app.screenshot', { out: join(repo, 'native/target/motion-rack-window.png') });

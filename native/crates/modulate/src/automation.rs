@@ -406,6 +406,61 @@ pub fn generator_at(comp: &Comp, frame: f64, patterns: &std::collections::HashMa
     out
 }
 
+/// A motion comp as it is at a comp frame: its automation clips (curves set, audio adds) and the macros mapped to
+/// its properties, as drives for the renderer (which knows each property's range).
+pub fn motion_at(comp: &Comp, frame: f64, patterns: &std::collections::HashMap<String, Pattern>, m: &Media, sampler: Option<&dyn FeatureSampler>) -> Media {
+    if m.motion.is_none() {
+        return m.clone();
+    }
+    let seconds = frame / comp.fps;
+    let mut drives: Vec<MotionDrive> = Vec::new();
+    fn at(drives: &mut Vec<MotionDrive>, k: &str) -> usize {
+        match drives.iter().position(|d| d.key == k) {
+            Some(i) => i,
+            None => {
+                drives.push(MotionDrive { key: k.to_string(), set: None, add: 0.0 });
+                drives.len() - 1
+            }
+        }
+    }
+    let mut sets: Vec<(String, f64)> = vec![];
+    let mut adds: Vec<(String, f64)> = vec![];
+    for tr in comp.automation.iter().filter(|t| !t.mute) {
+        for c in &tr.clips {
+            if c.target.media.as_deref() != Some(&m.id) || frame < c.start || frame >= c.start + c.length {
+                continue;
+            }
+            let p = c.target.param.clone().unwrap_or_default();
+            if c.kind == "curve" {
+                if let Some(pat) = c.pattern.as_ref().and_then(|id| patterns.get(id)) {
+                    sets.push((p, pattern_value(pat, clip_pattern_frame(c, pat, frame))));
+                }
+            } else if let (Some(a), Some(s)) = (&c.audio, sampler) {
+                adds.push((p, follow_looked(comp, s, a, seconds) * a.amount));
+            }
+        }
+    }
+    for mac in &comp.macros {
+        for map in mac.maps.iter().filter(|x| x.target.media.as_deref() == Some(&m.id)) {
+            let p = map.target.param.clone().unwrap_or_default();
+            if !sets.iter().any(|s| s.0 == p) {
+                sets.push((p, map.lo + (map.hi - map.lo) * jmax(0.0, jmin(1.0, mac.value))));
+            }
+        }
+    }
+    for (k, v) in sets {
+        let i = at(&mut drives, &k);
+        drives[i].set = Some(v);
+    }
+    for (k, v) in adds {
+        let i = at(&mut drives, &k);
+        drives[i].add += v;
+    }
+    let mut out = m.clone();
+    out.motion_drive = drives;
+    out
+}
+
 // ---------- seed modes ----------
 
 fn musical_seed(mode: &SeedMode, seconds: f64, tempo: &Tempo, s: Option<&dyn FeatureSampler>, comp: &Comp) -> Option<f64> {

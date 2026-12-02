@@ -197,25 +197,69 @@ fn ext(f: Format) -> &'static str {
     f.ext()
 }
 
+const SOUNDS: [(session::export::Soundtrack, &str); 3] = [(session::export::Soundtrack::Tracks, "tracks"), (session::export::Soundtrack::Video, "video"), (session::export::Soundtrack::None, "none")];
+const ENCODERS: [(Encoder, &str); 3] = [(Encoder::Auto, "auto"), (Encoder::Hardware, "hardware"), (Encoder::Software, "software")];
+
+/// Keep a queued export's format, size (as a share of its comp's long side), sound and encoder for the next dialog.
+pub fn remember(job: &Job, long_side: f64, to: &mut crate::settings::Settings) {
+    to.export_format = job.format.label().to_string();
+    to.export_scale = job.size.map_or(1.0, |s| s / long_side.max(1.0));
+    to.export_audio = SOUNDS.iter().find(|x| x.0 == job.audio).map_or("", |x| x.1).to_string();
+    to.export_encoder = ENCODERS.iter().find(|x| x.0 == job.encoder).map_or("", |x| x.1).to_string();
+}
+
+/// The file an export would replace, if it is there: the file itself, or a PNG sequence's first frame.
+fn existing(out: &str, from: f64) -> Option<PathBuf> {
+    let p = PathBuf::from(out.trim().replace("%05d", &format!("{:05}", from as i64)));
+    p.is_file().then_some(p)
+}
+
+/// The next name that is free: `name-2.mp4`, `name-3.mp4`… (`name-2_%05d.png` for a sequence).
+fn free_name(out: &str, from: f64) -> String {
+    let p = PathBuf::from(out.trim());
+    let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, tail) = match file.find("_%05d") {
+        Some(i) => (file[..i].to_string(), file[i..].to_string()),
+        None => match file.rfind('.') {
+            Some(i) => (file[..i].to_string(), file[i..].to_string()),
+            None => (file.clone(), String::new()),
+        },
+    };
+    // A name already numbered counts on from its number.
+    let (base, start) = match stem.rsplit_once('-').and_then(|(b, n)| n.parse::<u32>().ok().map(|n| (b.to_string(), n))) {
+        Some((b, n)) if !b.is_empty() => (b, n + 1),
+        _ => (stem, 2),
+    };
+    (start..start + 10_000)
+        .map(|n| p.with_file_name(format!("{base}-{n}{tail}")).to_string_lossy().into_owned())
+        .find(|c| existing(c, from).is_none())
+        .unwrap_or_else(|| out.to_string())
+}
+
 impl Dialog {
     /// `last`: the folder the last export went to (it starts there when it still exists; else the project's folder,
     /// else Videos).
-    pub fn new(s: &Snap, last: &str) -> Dialog {
+    pub fn new(s: &Snap, kept: &crate::settings::Settings) -> Dialog {
+        let last = kept.export_dir.as_str();
         let last = Some(PathBuf::from(last)).filter(|d| !last.is_empty() && d.is_dir());
+        let format = Format::ALL.into_iter().find(|f| f.label() == kept.export_format).unwrap_or(Format::H264);
+        let long = s.comp["longSide"].as_f64().unwrap_or(1024.0);
+        let file = if format == Format::PngSeq { "_%05d.png".to_string() } else { format!(".{}", ext(format)) };
         let dir = last
             .or_else(|| s.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())))
             .or_else(|| std::env::var("USERPROFILE").ok().map(|h| PathBuf::from(h).join("Videos")))
             .unwrap_or_default();
         let stem = s.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "export".into());
         Dialog {
-            out: dir.join(format!("{stem}.mp4")).to_string_lossy().into_owned(),
-            format: Format::H264,
+            out: dir.join(format!("{stem}{file}")).to_string_lossy().into_owned(),
+            format,
             // The loop region when one is set, else the whole comp.
             from: s.loop_range.map_or(0.0, |l| l.0),
             to: s.loop_range.map_or(s.comp["frames"].as_f64().unwrap_or(1.0), |l| l.1),
-            size: s.comp["longSide"].as_f64().unwrap_or(1024.0),
-            audio: session::export::Soundtrack::Tracks,
-            encoder: Encoder::Auto,
+            // The last export's share of the comp's size (half size stays half size on a bigger comp), on even pixels.
+            size: if (kept.export_scale - 1.0).abs() < 1e-6 { long } else { ((long * kept.export_scale / 2.0).round() * 2.0).clamp(64.0, 8192.0) },
+            audio: SOUNDS.iter().find(|x| x.1 == kept.export_audio).map_or(session::export::Soundtrack::Tracks, |x| x.0),
+            encoder: ENCODERS.iter().find(|x| x.1 == kept.export_encoder).map_or(Encoder::Auto, |x| x.0),
             comp: s.comp["id"].as_str().unwrap_or("").to_string(),
         }
     }
@@ -302,8 +346,18 @@ impl Dialog {
                     ui.end_row();
                 }
             });
+            // A file already there is replaced only knowingly: the button says so, or the name moves to a free one.
+            let taken = existing(&self.out, self.from);
+            if let Some(p) = &taken {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{} is already there.", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())).small().color(T.warn));
+                    if ui.small_button("Keep both").on_hover_text("Export under the next free name instead").clicked() {
+                        self.out = free_name(&self.out, self.from);
+                    }
+                });
+            }
             ui.horizontal(|ui| {
-                if ui.button("Add to queue").clicked() && !self.out.trim().is_empty() {
+                if ui.button(if taken.is_some() { "Replace it and add to queue" } else { "Add to queue" }).clicked() && !self.out.trim().is_empty() {
                     choice = Choice::Add(Job {
                         out: self.out.trim().to_string(),
                         format: self.format,
@@ -324,5 +378,44 @@ impl Dialog {
             });
         });
         choice
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_taken_name_moves_to_the_next_free_one() {
+        let d = std::env::temp_dir().join(format!("export-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = |n: &str| d.join(n).to_string_lossy().into_owned();
+        assert!(existing(&p("song.mp4"), 0.0).is_none());
+        std::fs::write(d.join("song.mp4"), b"x").unwrap();
+        assert!(existing(&p("song.mp4"), 0.0).is_some());
+        assert_eq!(free_name(&p("song.mp4"), 0.0), p("song-2.mp4"));
+        // A numbered name counts on; taken numbers are skipped.
+        std::fs::write(d.join("song-2.mp4"), b"x").unwrap();
+        std::fs::write(d.join("song-3.mp4"), b"x").unwrap();
+        assert_eq!(free_name(&p("song.mp4"), 0.0), p("song-4.mp4"));
+        assert_eq!(free_name(&p("song-2.mp4"), 0.0), p("song-4.mp4"));
+        // A sequence is taken when its first frame is there, and keeps its frame number at the end.
+        std::fs::write(d.join("seq_00010.png"), b"x").unwrap();
+        assert!(existing(&p("seq_%05d.png"), 10.0).is_some());
+        assert!(existing(&p("seq_%05d.png"), 0.0).is_none());
+        assert_eq!(free_name(&p("seq_%05d.png"), 10.0), p("seq-2_%05d.png"));
+        // A name with a dash that isn't a number is left whole.
+        std::fs::write(d.join("my-song.mov"), b"x").unwrap();
+        assert_eq!(free_name(&p("my-song.mov"), 0.0), p("my-song-2.mov"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_last_exports_settings_are_kept() {
+        let mut s = crate::settings::Settings::defaults();
+        let job = Job { out: "x.mov".into(), format: Format::ProRes4444, comp: "c".into(), from: 0.0, to: 10.0, size: Some(960.0), audio: session::export::Soundtrack::None, encoder: Encoder::Software, effort: Effort::Fast, only_track: None, gpu: true };
+        remember(&job, 1920.0, &mut s);
+        assert_eq!((s.export_format.as_str(), s.export_scale, s.export_audio.as_str(), s.export_encoder.as_str()), (Format::ProRes4444.label(), 0.5, "none", "software"));
     }
 }

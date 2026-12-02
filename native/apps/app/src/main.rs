@@ -72,6 +72,10 @@ pub enum Action {
     TogglePlay,
     Undo,
     Redo,
+    /// Step through the undo history: back (negative) or forward that many steps.
+    History(i32),
+    /// Paste copied effects into a chain (None: the selected clip's, else the comp's final chain).
+    PasteEffects(Vec<Value>, Option<String>),
     Import(Vec<PathBuf>),
     /// Put a media item on the timeline at the playhead (on the selected track, or the top one).
     Place(String),
@@ -198,6 +202,9 @@ pub struct Snap {
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// What the last steps did, newest first: the ones undo takes back, and the ones redo brings back.
+    pub undo_names: Vec<String>,
+    pub redo_names: Vec<String>,
     /// MIDI inputs and the OSC port.
     pub live_status: String,
     /// The setting waiting for MIDI / OSC learn.
@@ -442,6 +449,8 @@ impl App {
             dirty: d.dirty(),
             can_undo: !d.history.undo.is_empty(),
             can_redo: !d.history.redo.is_empty(),
+            undo_names: d.history.undo_names.iter().rev().take(40).cloned().collect(),
+            redo_names: d.history.redo_names.iter().rev().take(40).cloned().collect(),
             live_status: self.inputs.as_ref().map_or_else(|| "live input off".into(), |i| i.status()),
             learning: self.live.learn.clone(),
             last_control: self.live.last.clone(),
@@ -492,6 +501,21 @@ impl App {
                 Action::Redo => {
                     d.redo();
                     Ok(())
+                }
+                Action::History(n) => {
+                    for _ in 0..n.abs() {
+                        if !(if n < 0 { d.undo() } else { d.redo() }) {
+                            break;
+                        }
+                    }
+                    Ok(())
+                }
+                Action::PasteEffects(effects, target) => {
+                    let target = target.or_else(|| s.selected_clip().and_then(|(_, k)| k["id"].as_str().map(str::to_string))).unwrap_or_else(|| format!("final:{}", s.comp["id"].as_str().unwrap_or("")));
+                    let n = effects.len();
+                    d.run("effect.paste", &json!({ "target": target, "effects": effects })).map(|_| {
+                        self.status = format!("Pasted {n} effect{}{}.", if n == 1 { "" } else { "s" }, if target.starts_with("final:") { " onto the comp's final chain" } else { "" });
+                    })
                 }
                 Action::Import(paths) => {
                     drop(d);
@@ -1470,7 +1494,7 @@ impl App {
             self.confirm_then(Pending::Open(None), s);
         }
         if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::E))) {
-            self.export_dialog = Some(exports::Dialog::new(s, &self.settings.export_dir));
+            self.export_dialog = Some(exports::Dialog::new(s, &self.settings));
         }
         if typing {
             return;
@@ -1629,7 +1653,7 @@ impl App {
                     }
                 }
                 if ui.button("Export…  Ctrl+E").clicked() {
-                    self.export_dialog = Some(exports::Dialog::new(s, &self.settings.export_dir));
+                    self.export_dialog = Some(exports::Dialog::new(s, &self.settings));
                 }
                 if ui.button("Relink missing media…").clicked() {
                     self.missing_open = true;
@@ -1669,6 +1693,57 @@ impl App {
                 }
                 if ui.add_enabled(s.can_redo, egui::Button::new("Redo  Ctrl+Shift+Z")).clicked() {
                     actions.push(Action::Redo);
+                }
+                ui.menu_button("History", |ui| {
+                    if s.undo_names.is_empty() && s.redo_names.is_empty() {
+                        ui.label(egui::RichText::new("Nothing done yet").color(T.dim));
+                    }
+                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                        // What redo would bring back (dim, the furthest first), then what was done, newest first.
+                        for (i, name) in s.redo_names.iter().enumerate().rev() {
+                            if ui.button(egui::RichText::new(name).color(T.dim)).on_hover_text("Redo up to here").clicked() {
+                                actions.push(Action::History(s.redo_names.len() as i32 - i as i32));
+                                ui.close();
+                            }
+                        }
+                        for (i, name) in s.undo_names.iter().enumerate() {
+                            let label = if i == 0 { format!("> {name}") } else { name.clone() };
+                            if ui.button(label).on_hover_text(if i == 0 { "The last thing done" } else { "Go back to just after this" }).clicked() {
+                                actions.push(Action::History(-(i as i32)));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                ui.separator();
+                let has = !self.timeline.selection(s).is_empty();
+                let cmd = |ui: &mut egui::Ui, on: bool, label: &str| ui.add_enabled(on, egui::Button::new(label)).clicked();
+                if cmd(ui, has, "Cut  Ctrl+X") {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCut);
+                    ui.close();
+                }
+                if cmd(ui, has, "Copy  Ctrl+C") {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCopy);
+                    ui.close();
+                }
+                if ui.button("Paste  Ctrl+V").on_hover_text("Copied clips at the playhead, copied effects onto the selected clip, or a picture from the clipboard").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    ui.close();
+                }
+                for (label, edit) in [("Duplicate  Ctrl+D", timeline::MenuEdit::Duplicate), ("Delete  Del", timeline::MenuEdit::Delete), ("Ripple delete  Shift+Del", timeline::MenuEdit::RippleDelete)] {
+                    if cmd(ui, has, label) {
+                        self.timeline.edit = Some(edit);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui.button("Select all  Ctrl+A").clicked() {
+                    self.timeline.edit = Some(timeline::MenuEdit::SelectAll);
+                    ui.close();
+                }
+                if cmd(ui, has, "Deselect  Esc") {
+                    self.timeline.edit = Some(timeline::MenuEdit::Deselect);
+                    ui.close();
                 }
                 ui.separator();
                 if ui.button("Variations…  V").on_hover_text("Six seeds of this frame side by side: keep one as a take of the clip (or the comp's seed)").clicked() {
@@ -2060,6 +2135,8 @@ impl eframe::App for App {
                     if let Some(dir) = PathBuf::from(&job.out).parent().filter(|d| !d.as_os_str().is_empty()) {
                         self.settings.export_dir = dir.to_string_lossy().into_owned();
                     }
+                    let long = s.project["comps"].as_array().into_iter().flatten().find(|c| c["id"] == job.comp.as_str()).and_then(|c| c["longSide"].as_f64()).unwrap_or(1024.0);
+                    exports::remember(&job, long, &mut self.settings);
                     match project_of(&s.project) {
                         Ok(p) => self.exports.add(job, p, self.lib.clone(), &ctx),
                         Err(e) => self.status = e,

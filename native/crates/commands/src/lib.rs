@@ -274,37 +274,78 @@ pub fn run_command(p: &Value, name: &str, args: &Value) -> R<(Value, Option<Valu
     Ok((draft, result))
 }
 
+/// A step's name for the undo history, from its command: `clip.rippleDelete` reads "Ripple delete clip", an added
+/// effect names its kind, a changed setting its key.
+pub fn step_name(name: &str, args: &Value) -> String {
+    let (ns, verb) = name.split_once('.').unwrap_or(("", name));
+    let noun = match ns {
+        "auto" => "automation",
+        "param" | "base" => "setting",
+        "audio" => "sound",
+        "fx" => "effect",
+        x => x,
+    };
+    let mut words = String::new();
+    for ch in verb.chars() {
+        if ch.is_uppercase() {
+            words.push(' ');
+        }
+        words.extend(ch.to_lowercase());
+    }
+    let words = format!("{}{}", words[..1].to_uppercase(), &words[1..]);
+    // "Move clip" of automation is "Move automation clip".
+    let part = [" clip", " track"].into_iter().find(|x| words.ends_with(x));
+    let mut out = match (verb, part) {
+        ("set", _) => format!("Change {noun}"),
+        (_, Some(x)) => format!("{} {noun}{x}", &words[..words.len() - x.len()]),
+        _ => format!("{words} {noun}"),
+    };
+    let detail = ["type", "key", "recipe", "name"].iter().find_map(|k| args.get(*k).and_then(Value::as_str));
+    if let Some(d) = detail {
+        out = format!("{out}: {d}");
+    }
+    out
+}
+
 /// A stack of projects for undo and redo: every command run through it can be undone.
 #[derive(Default, Clone)]
 pub struct History {
     pub undo: Vec<Value>,
     pub redo: Vec<Value>,
+    /// What each step did (the command that made it), beside `undo` and `redo`.
+    pub undo_names: Vec<String>,
+    pub redo_names: Vec<String>,
     /// The most steps kept.
     pub limit: usize,
 }
 
 impl History {
     pub fn new(limit: usize) -> History {
-        History { undo: vec![], redo: vec![], limit }
+        History { undo: vec![], redo: vec![], undo_names: vec![], redo_names: vec![], limit }
     }
     /// Run a command on `p`; on success `p` becomes the new project and the old one is kept for undo.
     pub fn run(&mut self, p: &mut Value, name: &str, args: &Value) -> R<Option<Value>> {
         let (next, result) = run_command(p, name, args)?;
         self.undo.push(std::mem::replace(p, next));
+        self.undo_names.push(step_name(name, args));
         if self.limit > 0 && self.undo.len() > self.limit {
             self.undo.remove(0);
+            self.undo_names.remove(0);
         }
         self.redo.clear();
+        self.redo_names.clear();
         Ok(result)
     }
     pub fn undo(&mut self, p: &mut Value) -> bool {
         let Some(prev) = self.undo.pop() else { return false };
         self.redo.push(std::mem::replace(p, prev));
+        self.redo_names.push(self.undo_names.pop().unwrap_or_default());
         true
     }
     pub fn redo(&mut self, p: &mut Value) -> bool {
         let Some(next) = self.redo.pop() else { return false };
         self.undo.push(std::mem::replace(p, next));
+        self.undo_names.push(self.redo_names.pop().unwrap_or_default());
         true
     }
 }

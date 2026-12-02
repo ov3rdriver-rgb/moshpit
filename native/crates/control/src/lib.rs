@@ -115,6 +115,7 @@ impl Doc {
             let (next, r) = commands::run_command(&self.project, name, args)?;
             self.project = next;
             self.history.redo.clear();
+            self.history.redo_names.clear();
             self.changed();
             return Ok(r.unwrap_or(Value::Null));
         }

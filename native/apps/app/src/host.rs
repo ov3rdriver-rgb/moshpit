@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 27] = ["app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 28] = ["app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -65,6 +65,9 @@ fn event(v: &Value) -> Result<Vec<egui::Event>, String> {
     }
     if v["copy"] == true {
         return Ok(vec![egui::Event::Copy]);
+    }
+    if v["cut"] == true {
+        return Ok(vec![egui::Event::Cut]);
     }
     if let Some(p) = pos("wheel") {
         return Ok(vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: p.to_vec2(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: m }]);
@@ -198,6 +201,18 @@ impl Inbox {
                             let _ = r.reply.send(Err("app.do action is split, closeGap, addMosh, transition, link {clip}, group {tracks} or edit {edit}.".into()));
                         }
                     }
+                }
+                "app.history" => {
+                    // The undo history as Edit > History lists it (newest first); `step` goes back (negative) or
+                    // forward that many steps first, and the answer is the history before it.
+                    let (undo, redo) = {
+                        let d = ctl.doc();
+                        (d.history.undo_names.iter().rev().cloned().collect::<Vec<_>>(), d.history.redo_names.iter().rev().cloned().collect::<Vec<_>>())
+                    };
+                    if let Some(n) = r.params["step"].as_i64() {
+                        actions.push(Action::History(n as i32));
+                    }
+                    let _ = r.reply.send(Ok(json!({ "undo": undo, "redo": redo })));
                 }
                 "app.control" => {
                     let done = live::Event::from_json(r.params.get("event").unwrap_or(&Value::Null)).map(|e| actions.push(Action::Control(e)));

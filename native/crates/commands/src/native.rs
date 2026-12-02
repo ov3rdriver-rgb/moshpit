@@ -76,4 +76,94 @@ pub(crate) fn register(r: &mut Reg) {
             Ok(None)
         },
     );
+    r.def(
+        "effect.paste",
+        "Paste copied effects (their JSON) into a chain, with fresh ids: settings, LFOs, seed modes and seed keys are kept, so they look as they did. Returns the new ids.",
+        vec![
+            str_("target", "Clip id, track:<trackId>, final:<compId> or node:<nodeId>"),
+            json_("effects", "Effects, as copied", "EffectInstance[]"),
+            int_opt("index", "Position (default: end)", 0.0),
+        ],
+        |p, a| {
+            let ptr = chain_of(p, s(a, "target"))?;
+            let copies = arr(a, "effects").iter().map(crate::core::renew_fx).collect::<R<Vec<_>>>()?;
+            if copies.is_empty() {
+                return fail("effect.paste: no effects to paste.");
+            }
+            let ids: Vec<Value> = copies.iter().map(|f| f["id"].clone()).collect();
+            let chain = arr_at_mut(p, &ptr);
+            let i = (fd(a, "index", chain.len() as f64) as usize).min(chain.len());
+            chain.splice(i..i, copies);
+            Ok(Some(Value::Array(ids)))
+        },
+    );
+    r.def("effect.reset", "Put every setting of an effect back to its default (its LFOs, seed mode and place in the chain stay).", vec![str_("effect", "Effect instance id")], |p, a| {
+        let (ptr, i) = locate_effect(p, s(a, "effect"))?;
+        let fresh = make_instance(s(&arr_at(p, &ptr)[i], "type"), &Obj::new())?;
+        set(&mut arr_at_mut(p, &ptr)[i], "params", fresh["params"].clone());
+        Ok(None)
+    });
+    r.def(
+        "audio.pasteClip",
+        "Paste a copied audio clip (its JSON) onto an audio track at a frame, with a fresh id: its in-point, length, gain, fades and direction are kept. Its media must be in this project. Overwrites what it lands on. Returns the new id.",
+        vec![str_("track", "Audio track id"), int_("start", "First comp frame", 0.0), json_("clip", "An audio clip, as copied", "AudioClip")],
+        |p, a| {
+            let (c, t) = locate_audio_track(p, s(a, "track"))?;
+            let mut k = a["clip"].clone();
+            if !k.is_object() || f(&k, "length") < 1.0 {
+                return fail("audio.pasteClip: \"clip\" must be an audio clip.");
+            }
+            crate::audio::audio_duration(p, s(&k, "media"))?;
+            let kid = json!(model::ids::uid("aclip"));
+            set(&mut k, "id", kid.clone());
+            set(&mut k, "start", a["start"].clone());
+            // A link to a picture clip stays with the original.
+            del(&mut k, "link");
+            let fps = f(&comps(p)[c], "fps");
+            let clips = crate::audio::aclips_mut(p, c, t);
+            clips.push(k);
+            crate::audio::settle(clips, kid.as_str().unwrap(), fps);
+            Ok(Some(kid))
+        },
+    );
+    r.def(
+        "auto.pasteClip",
+        "Paste a copied automation clip (its JSON, and its curve) onto an automation track at a frame, with a fresh id and its own copy of the curve. What it drives must still be in the comp. Returns the new id.",
+        vec![
+            str_("track", "Automation track id"),
+            int_("start", "First frame", 0.0),
+            json_("clip", "An automation clip, as copied", "AutomationClip"),
+            json_opt("pattern", "The curve it plays (curve clips)", "Pattern"),
+        ],
+        |p, a| {
+            let (c, t) = crate::automation::locate_auto_track(p, s(a, "track"))?;
+            let mut k = a["clip"].clone();
+            if !k.is_object() || f(&k, "length") < 1.0 {
+                return fail("auto.pasteClip: \"clip\" must be an automation clip.");
+            }
+            crate::automation::check_target(p, c, &k["target"])?;
+            if is(&k, "kind", "audio") {
+                if !arr(&comps(p)[c], "audio").iter().any(|t| t["id"] == k["audio"]["track"]) {
+                    return fail("The audio track this automation follows isn't in this comp.");
+                }
+            } else {
+                // Its own curve: the copied one, or the one it still shares in this project.
+                let mut pat = match a.get("pattern").filter(|x| x["points"].is_array()) {
+                    Some(x) => x.clone(),
+                    None => p["patterns"].get(s(&k, "pattern")).filter(|x| x.is_object()).cloned().ok_or("auto.pasteClip: a curve clip needs its pattern.")?,
+                };
+                let pid = model::ids::uid("pat");
+                set(&mut pat, "id", json!(pid));
+                obj_mut(p, "patterns").insert(pid.clone(), pat);
+                set(&mut k, "pattern", json!(pid));
+            }
+            let kid = json!(model::ids::uid("auto"));
+            set(&mut k, "id", kid.clone());
+            set(&mut k, "start", a["start"].clone());
+            let clips = crate::automation::auto_clips(p, c, t);
+            clips.push(k);
+            crate::automation::settle(clips, kid.as_str().unwrap());
+            Ok(Some(kid))
+        },
+    );
 }

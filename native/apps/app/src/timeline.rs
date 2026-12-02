@@ -123,19 +123,64 @@ enum DragKind {
     Copy,
 }
 
-/// Copied clips as clipboard text: `{"moshpit": "clips", "clips": [[frames after the first, tracks below, clip]…]}`.
-fn clips_to_text(clips: &[(f64, usize, Value)]) -> String {
-    json!({ "moshpit": "clips", "clips": clips.iter().map(|(off, dt, k)| json!([off, dt, k])).collect::<Vec<_>>() }).to_string()
+/// A copied clip: how many frames after the first copied clip it starts, how many tracks below the top copied one
+/// of its kind it sits, and (curve clips) the curve it plays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    off: f64,
+    dt: usize,
+    lane: Lane,
+    clip: Value,
+    pattern: Option<Value>,
+}
+
+/// Copied clips as clipboard text: `{"moshpit": "clips", "clips": [[frames after the first, tracks below, clip,
+/// "tracks" | "audio" | "automation", the curve]…]}`.
+fn clips_to_text(clips: &[Copied]) -> String {
+    json!({ "moshpit": "clips", "clips": clips.iter().map(|c| json!([c.off, c.dt, c.clip, c.lane.key(), c.pattern])).collect::<Vec<_>>() }).to_string()
 }
 
 /// Clips from clipboard text written by `clips_to_text` (None for any other text).
-fn clips_from_text(text: &str) -> Option<Vec<(f64, usize, Value)>> {
+fn clips_from_text(text: &str) -> Option<Vec<Copied>> {
     let v: Value = serde_json::from_str(text.trim()).ok()?;
     if v["moshpit"] != "clips" {
         return None;
     }
-    let out: Vec<(f64, usize, Value)> = v["clips"].as_array()?.iter().filter_map(|c| Some((c[0].as_f64()?, c[1].as_u64()? as usize, c.get(2)?.clone()))).filter(|c| c.2.is_object()).collect();
+    let out: Vec<Copied> = v["clips"]
+        .as_array()?
+        .iter()
+        .filter_map(|c| {
+            let lane = [Lane::Picture, Lane::Sound, Lane::Auto].into_iter().find(|l| c[3] == l.key()).unwrap_or(Lane::Picture);
+            Some(Copied { off: c[0].as_f64()?, dt: c[1].as_u64()? as usize, lane, clip: c.get(2)?.clone(), pattern: c.get(4).filter(|p| p.is_object()).cloned() })
+        })
+        .filter(|c| c.clip.is_object())
+        .collect();
     (!out.is_empty()).then_some(out)
+}
+
+/// Copied effects as clipboard text: `{"moshpit": "effects", "effects": […]}`.
+pub fn effects_to_text(effects: &[Value]) -> String {
+    json!({ "moshpit": "effects", "effects": effects }).to_string()
+}
+
+/// Effects from clipboard text written by `effects_to_text` (None for any other text).
+pub fn effects_from_text(text: &str) -> Option<Vec<Value>> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    if v["moshpit"] != "effects" {
+        return None;
+    }
+    let out: Vec<Value> = v["effects"].as_array()?.iter().filter(|f| f["type"].is_string()).cloned().collect();
+    (!out.is_empty()).then_some(out)
+}
+
+/// An Edit menu choice, done on the next frame as its key would be.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum MenuEdit {
+    Delete,
+    RippleDelete,
+    Duplicate,
+    SelectAll,
+    Deselect,
 }
 
 /// The command a picture clip's trim-like drag (trim, ripple, roll, slip, slide) runs when it ends, and whether it
@@ -253,7 +298,12 @@ pub struct View {
     /// Clips selected along with the document's selection (Shift/Ctrl-click, Y).
     pub also: Vec<String>,
     /// Copied picture clips: frames after the first one's start, tracks below the first one's, and the clip.
-    clipboard: Vec<(f64, usize, Value)>,
+    clipboard: Vec<Copied>,
+    /// An Edit menu choice waiting for the next frame.
+    pub edit: Option<MenuEdit>,
+    /// A selection was just made that the document hasn't taken yet (its first clip becomes the document's
+    /// selection on the next frame): the rest are kept until then.
+    selecting: bool,
     /// The monitor is showing a trim's edge (cleared when the drag ends).
     previewing: bool,
     /// A track being renamed on its header: its id, lane, and the text so far.
@@ -591,6 +641,7 @@ impl View {
     fn select_all(&mut self, ids: Vec<String>, actions: &mut Vec<Action>) {
         actions.push(Action::Select(ids.first().cloned()));
         self.also = ids.into_iter().skip(1).collect();
+        self.selecting = !self.also.is_empty();
     }
 
     pub fn shortcuts(&mut self, ctx: &egui::Context, s: &Snap, actions: &mut Vec<Action>) {
@@ -609,8 +660,16 @@ impl View {
             let pasted = i.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None });
             (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), pasted, i.events.iter().any(|e| matches!(e, egui::Event::PasteImage(_))))
         });
+        let cut = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Cut)));
+        let copy = copy || cut;
+        let menu = self.edit.take();
         if let Some(clips) = pasted.as_deref().and_then(clips_from_text) {
             self.clipboard = clips;
+        }
+        // Copied effects: onto the selected clip (or the comp's final chain).
+        if let Some(fx) = pasted.as_deref().and_then(effects_from_text) {
+            actions.push(Action::PasteEffects(fx, None));
+            return;
         }
         let paste = pasted.is_some();
         // An image on the clipboard (or text, with no clips copied): into the bin and onto the timeline.
@@ -659,15 +718,46 @@ impl View {
                 actions.push(Action::Status(format!("Selected {n} clip{} from the playhead on.", if n == 1 { "" } else { "s" })));
             }
         });
-        // Paste: the copied clips at the playhead, from the selected track down (one undo step).
+        // Ctrl+A (or the menu): every clip of the comp.
+        if menu == Some(MenuEdit::SelectAll) || ctx.input(|i| i.key_pressed(Key::A) && i.modifiers.command && !i.modifiers.shift && !i.modifiers.alt) {
+            let mut all: Vec<(f64, String)> = vec![];
+            for l in [Lane::Picture, Lane::Sound, Lane::Auto] {
+                for t in s.comp[l.key()].as_array().into_iter().flatten() {
+                    all.extend(clips(t).iter().map(|k| (k["start"].as_f64().unwrap_or(0.0), k["id"].as_str().unwrap_or("").to_string())));
+                }
+            }
+            all.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let n = all.len();
+            self.select_all(all.into_iter().map(|x| x.1).collect(), actions);
+            actions.push(Action::Status(format!("Selected {n} clip{}.", if n == 1 { "" } else { "s" })));
+            return;
+        }
+        // Paste: the copied clips at the playhead, each kind from its selected track down (one undo step).
         if paste && !image && !self.clipboard.is_empty() {
-            let tracks = s.comp["tracks"].as_array().cloned().unwrap_or_default();
-            let top = s.selected_track().and_then(|t| tracks.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
-            let runs = self
-                .clipboard
-                .iter()
-                .filter_map(|(off, dt, k)| tracks.get(top + dt).map(|t| ("clip.paste".to_string(), json!({ "track": t["id"], "start": (s.frame + off).round(), "clip": k }))))
-                .collect();
+            let mut runs = vec![];
+            let mut skipped = 0;
+            for l in [Lane::Picture, Lane::Sound, Lane::Auto] {
+                let tracks = s.comp[l.key()].as_array().cloned().unwrap_or_default();
+                // The selected picture track (or the selected picture clip's); for sound and automation, the track of
+                // the selected clip of that kind.
+                let of_sel = sel.iter().filter_map(|id| find_clip(s, id)).find(|(kl, _, _)| *kl == l).map(|(_, ti, _)| ti);
+                let picked = if l == Lane::Picture { s.selected_track().and_then(|t| tracks.iter().position(|x| x["id"] == t["id"])) } else { None };
+                let top = picked.or(of_sel).unwrap_or(0);
+                for c in self.clipboard.iter().filter(|c| c.lane == l) {
+                    let Some(t) = tracks.get(top + c.dt) else {
+                        skipped += 1;
+                        continue;
+                    };
+                    let mut args = json!({ "track": t["id"], "start": (s.frame + c.off).round(), "clip": c.clip });
+                    if let Some(p) = &c.pattern {
+                        args["pattern"] = p.clone();
+                    }
+                    runs.push((match l { Lane::Picture => "clip.paste", Lane::Sound => "audio.pasteClip", Lane::Auto => "auto.pasteClip" }.to_string(), args));
+                }
+            }
+            if skipped > 0 {
+                actions.push(Action::Status(format!("{skipped} copied clip{} had no track to go on.", if skipped == 1 { "" } else { "s" })));
+            }
             one_step(actions, runs);
         }
         if sel.is_empty() {
@@ -676,14 +766,46 @@ impl View {
         let primary = sel[0].clone();
         let lane = lane_of(s, &primary);
         if copy {
-            let picked: Vec<(usize, &Value)> = sel.iter().filter_map(|id| find_clip(s, id)).filter(|(l, _, _)| *l == Lane::Picture).map(|(_, ti, k)| (ti, k)).collect();
-            let first = picked.iter().map(|(_, k)| k["start"].as_f64().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
-            let top = picked.iter().map(|(ti, _)| *ti).min().unwrap_or(0);
-            self.clipboard = picked.iter().map(|(ti, k)| (k["start"].as_f64().unwrap_or(0.0) - first, ti - top, (*k).clone())).collect();
+            let picked: Vec<(Lane, usize, &Value)> = sel.iter().filter_map(|id| find_clip(s, id)).collect();
+            let first = picked.iter().map(|(_, _, k)| k["start"].as_f64().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
+            // Tracks below the top copied one, per kind of track.
+            let top = |l: Lane| picked.iter().filter(|(kl, _, _)| *kl == l).map(|(_, ti, _)| *ti).min().unwrap_or(0);
+            self.clipboard = picked
+                .iter()
+                .map(|(l, ti, k)| Copied {
+                    off: k["start"].as_f64().unwrap_or(0.0) - first,
+                    dt: ti - top(*l),
+                    lane: *l,
+                    clip: (*k).clone(),
+                    pattern: k["pattern"].as_str().and_then(|p| s.project["patterns"].get(p)).filter(|p| p.is_object()).cloned(),
+                })
+                .collect();
             if !self.clipboard.is_empty() {
                 ctx.copy_text(clips_to_text(&self.clipboard));
             }
-            actions.push(Action::Status(format!("Copied {} clip{} (Ctrl+V pastes at the playhead).", self.clipboard.len(), if self.clipboard.len() == 1 { "" } else { "s" })));
+            let n = self.clipboard.len();
+            actions.push(Action::Status(format!("{} {n} clip{} (Ctrl+V pastes at the playhead).", if cut { "Cut" } else { "Copied" }, if n == 1 { "" } else { "s" })));
+        }
+        // Cut, Delete and Ripple delete (keys or the menu): the selected clips go, in one undo step.
+        let (del, ripple) = ctx.input(|i| {
+            let key = i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace);
+            (cut || key || matches!(menu, Some(MenuEdit::Delete | MenuEdit::RippleDelete)), (key && i.modifiers.shift) || menu == Some(MenuEdit::RippleDelete))
+        });
+        if del {
+            let runs = sel
+                .iter()
+                .map(|id| {
+                    let l = lane_of(s, id);
+                    if ripple && l == Lane::Picture { ("clip.rippleDelete".to_string(), json!({ "clip": id })) } else { (l.cmd("remove"), json!({ "clip": id })) }
+                })
+                .collect();
+            one_step(actions, runs);
+            self.select_all(vec![], actions);
+            return;
+        }
+        if menu == Some(MenuEdit::Deselect) {
+            self.select_all(vec![], actions);
+            return;
         }
         ctx.input(|i| {
             let plain = i.modifiers.is_none();
@@ -692,18 +814,7 @@ impl View {
             if split {
                 actions.push(Action::Split);
             }
-            if i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace) {
-                let runs = sel
-                    .iter()
-                    .map(|id| {
-                        let l = lane_of(s, id);
-                        if i.modifiers.shift && l == Lane::Picture { ("clip.rippleDelete".to_string(), json!({ "clip": id })) } else { (l.cmd("remove"), json!({ "clip": id })) }
-                    })
-                    .collect();
-                one_step(actions, runs);
-                self.select_all(vec![], actions);
-            }
-            if i.key_pressed(Key::D) && i.modifiers.command {
+            if (i.key_pressed(Key::D) && i.modifiers.command) || menu == Some(MenuEdit::Duplicate) {
                 match lane {
                     Lane::Picture => actions.push(Action::Run("clip.duplicate".into(), json!({ "clip": primary }))),
                     Lane::Auto => actions.push(Action::Run("auto.duplicateClip".into(), json!({ "clip": primary }))),
@@ -753,10 +864,11 @@ impl View {
         let lists: Vec<(Lane, Vec<Value>)> = [Lane::Picture, Lane::Sound, Lane::Auto].into_iter().map(|l| (l, comp[l.key()].as_array().cloned().unwrap_or_default())).collect();
         let sel_lane = s.selected.as_deref().map(|x| lane_of(s, x));
         // The clips selected with the document's selection: none once it's cleared, never the selection itself.
-        if s.selected.is_none() {
+        let fresh = std::mem::take(&mut self.selecting);
+        if s.selected.is_none() && !fresh {
             self.also.clear();
         }
-        self.also.retain(|a| Some(a) != s.selected.as_ref() && find_clip(s, a).is_some());
+        self.also.retain(|a| (fresh || Some(a) != s.selected.as_ref()) && find_clip(s, a).is_some());
         let multi = self.selection(s);
 
         // Toolbar: icon groups in a row (it wraps on a narrow window): view and add on the left; the tools, edits,
@@ -2196,5 +2308,40 @@ impl View {
                 ui.close();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::*;
+
+    #[test]
+    fn copied_clips_of_every_kind_survive_the_clipboard() {
+        let clips = vec![
+            Copied { off: 0.0, dt: 0, lane: Lane::Picture, clip: json!({ "id": "a", "start": 10, "length": 20 }), pattern: None },
+            Copied { off: 5.0, dt: 1, lane: Lane::Sound, clip: json!({ "id": "b", "media": "m", "start": 15, "length": 30 }), pattern: None },
+            Copied { off: 8.0, dt: 0, lane: Lane::Auto, clip: json!({ "id": "c", "pattern": "p" }), pattern: Some(json!({ "id": "p", "length": 4, "points": [] })) },
+        ];
+        assert_eq!(clips_from_text(&clips_to_text(&clips)), Some(clips));
+    }
+
+    #[test]
+    fn clips_copied_by_an_older_build_are_picture_clips() {
+        let got = clips_from_text(r#"{"moshpit":"clips","clips":[[0,0,{"id":"a"}],[12,1,{"id":"b"}]]}"#).unwrap();
+        assert!(got.iter().all(|c| c.lane == Lane::Picture && c.pattern.is_none()));
+        assert_eq!(got[1].off, 12.0);
+        assert_eq!(got[1].dt, 1);
+    }
+
+    #[test]
+    fn other_text_is_neither_clips_nor_effects() {
+        for t in ["hello", "{}", r#"{"moshpit":"clips","clips":[]}"#, r#"{"moshpit":"effects","effects":[{"no":"type"}]}"#] {
+            assert!(clips_from_text(t).is_none(), "{t}");
+            assert!(effects_from_text(t).is_none(), "{t}");
+        }
+        let fx = vec![json!({ "id": "fx1", "type": "rgb", "params": { "amount": 3 } })];
+        assert_eq!(effects_from_text(&effects_to_text(&fx)), Some(fx.clone()));
+        // Effects aren't clips and clips aren't effects.
+        assert!(clips_from_text(&effects_to_text(&fx)).is_none());
     }
 }

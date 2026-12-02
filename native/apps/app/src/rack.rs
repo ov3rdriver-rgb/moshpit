@@ -38,6 +38,8 @@ pub struct View {
     /// Soloed effects, by chain (target): the one playing alone, and the others that were on before (switched back
     /// on when the solo ends).
     solo: std::collections::HashMap<String, (String, Vec<String>)>,
+    /// The effects copied last (also on the system clipboard as text, so Ctrl+V pastes them onto the selected clip).
+    fx_clip: Vec<Value>,
     /// The motion section (a clip of a motion comp): its layers and properties.
     #[cfg(feature = "motion")]
     motion: crate::motion_rack::State,
@@ -45,7 +47,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { size_free: false, preset_menu: false, preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), #[cfg(feature = "motion")] motion: Default::default() }
+        View { size_free: false, preset_menu: false, preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), fx_clip: vec![], #[cfg(feature = "motion")] motion: Default::default() }
     }
 }
 
@@ -151,8 +153,10 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
             let ended = r.drag_stopped() || r.lost_focus();
             // Rounded to the step's decimals (0.7, not 0.7000000000000001), and only what the user did.
             let decimals = (-step.log10().floor()).max(0.0).min(9.0) as i32;
-            let x = (x * 10f64.powi(decimals)).round() / 10f64.powi(decimals);
-            let mut e = edit((by_user(&r) && x != old).then(|| engine::params::num_value(x)), true, ended).on(r);
+            // Double-click: back to the default (the click that came first moved it; both are one undo step).
+            let reset = r.double_clicked();
+            let x = if reset { *default } else { (x * 10f64.powi(decimals)).round() / 10f64.powi(decimals) };
+            let mut e = edit(((by_user(&r) || reset) && x != old).then(|| engine::params::num_value(x)), true, ended || reset).on(r);
             e.pick = picked.then_some(false);
             e
         }
@@ -1515,8 +1519,33 @@ impl View {
                         let moved = chain[p.1]["id"].clone();
                         actions.push(Action::Run("effect.move".into(), json!({ "effect": moved, "delta": i as i64 - p.1 as i64 })));
                     }
+                    l.context_menu(|ui| {
+                        if ui.button("Copy").on_hover_text("Copy this effect with its settings, LFOs and seed: paste it on any clip, track insert or final chain").clicked() {
+                            self.fx_clip = vec![fx.clone()];
+                            ui.ctx().copy_text(crate::timeline::effects_to_text(&self.fx_clip));
+                            actions.push(Action::Status(format!("Copied {} (Ctrl+V pastes it onto the selected clip).", def.label)));
+                            ui.close();
+                        }
+                        if ui.add_enabled(!self.fx_clip.is_empty(), egui::Button::new(format!("Paste after ({})", self.fx_clip.len()))).clicked() {
+                            actions.push(Action::Run("effect.paste".into(), json!({ "target": target, "effects": self.fx_clip, "index": i + 1 })));
+                            ui.close();
+                        }
+                        if ui.button("Duplicate").clicked() {
+                            actions.push(Action::Run("effect.duplicate".into(), json!({ "effect": fid })));
+                            ui.close();
+                        }
+                        if ui.button("Reset settings").on_hover_text("Every setting back to its default (double-click a slider resets just that one)").clicked() {
+                            actions.push(Action::Run("effect.reset".into(), json!({ "effect": fid })));
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Remove").clicked() {
+                            actions.push(Action::Run("effect.remove".into(), json!({ "effect": fid })));
+                            ui.close();
+                        }
+                    });
                     let tip = crate::help::effect(fx["type"].as_str().unwrap_or("")).unwrap_or("");
-                    l.on_hover_text(format!("{tip}{}Drag onto another effect to move it.", if tip.is_empty() { "" } else { " " }));
+                    l.on_hover_text(format!("{tip}{}Drag onto another effect to move it; right-click to copy, paste or reset.", if tip.is_empty() { "" } else { " " }));
                     // Its render time (the last frames, smoothed); orange over 25 ms, as in the Electron rack.
                     if let Some(ms) = engine::timing::ms(&fid).filter(|_| on) {
                         ui.label(RichText::new(format!("{ms:.0} ms")).small().color(if ms > 25.0 { T.warn } else { T.dim })).on_hover_text("How long this effect took on the last frames");
@@ -1598,7 +1627,17 @@ impl View {
                     }
                 });
         }
-        // Add effect: the effects in folders; a click adds one to the end of the chain.
+        // Add effect: the effects in folders; a click adds one to the end of the chain. Beside it, the chain copied
+        // whole and copied effects pasted at its end.
+        ui.horizontal(|ui| {
+        if ui.add_enabled(!chain.is_empty(), egui::Button::new("Copy all").small()).on_hover_text("Copy this whole chain: paste it on another clip, a track insert or the final chain (Ctrl+V pastes onto the selected clip)").clicked() {
+            self.fx_clip = chain.to_vec();
+            ui.ctx().copy_text(crate::timeline::effects_to_text(&self.fx_clip));
+            actions.push(Action::Status(format!("Copied {} effect{}.", chain.len(), if chain.len() == 1 { "" } else { "s" })));
+        }
+        if ui.add_enabled(!self.fx_clip.is_empty(), egui::Button::new(format!("Paste ({})", self.fx_clip.len())).small()).on_hover_text("The copied effects at the end of this chain").clicked() {
+            actions.push(Action::Run("effect.paste".into(), json!({ "target": target, "effects": self.fx_clip })));
+        }
         ui.menu_button("Add effect", |ui| {
             for (folder, kinds) in folders() {
                 ui.menu_button(folder, |ui| {
@@ -1615,6 +1654,7 @@ impl View {
                     }
                 });
             }
+        });
         });
         self.solo = solo;
     }

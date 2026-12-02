@@ -32,7 +32,7 @@ pub fn locate_audio_clip(p: &Value, kid: &str) -> R<(usize, usize, usize)> {
     fail(format!("No audio clip {kid}."))
 }
 
-fn aclips_mut(p: &mut Value, c: usize, t: usize) -> &mut Vec<Value> {
+pub(crate) fn aclips_mut(p: &mut Value, c: usize, t: usize) -> &mut Vec<Value> {
     arr_mut(&mut p["comps"][c]["audio"][t], "clips")
 }
 
@@ -49,7 +49,7 @@ pub fn audio_duration(p: &Value, mid: &str) -> R<f64> {
 }
 
 /// Overwrite edit on an audio track: `keep` wins; what it covers goes, what it overlaps is trimmed or split.
-fn settle(clips: &mut Vec<Value>, keep: &str, fps: f64) {
+pub(crate) fn settle(clips: &mut Vec<Value>, keep: &str, fps: f64) {
     let Some(k) = clips.iter().find(|c| is(c, "id", keep)) else { return };
     let (ks, ke) = (f(k, "start"), end(k));
     let mut i = clips.len();

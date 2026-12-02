@@ -284,7 +284,7 @@ pub fn locate_auto_clip(p: &Value, kid: &str) -> R<(usize, usize, usize)> {
     fail(format!("No automation clip {kid}."))
 }
 
-fn auto_clips(p: &mut Value, c: usize, t: usize) -> &mut Vec<Value> {
+pub(crate) fn auto_clips(p: &mut Value, c: usize, t: usize) -> &mut Vec<Value> {
     arr_mut(&mut p["comps"][c]["automation"][t], "clips")
 }
 
@@ -292,7 +292,7 @@ fn auto_clip(p: &mut Value, c: usize, t: usize, k: usize) -> &mut Value {
     &mut p["comps"][c]["automation"][t]["clips"][k]
 }
 
-fn settle(clips: &mut Vec<Value>, keep: &str) {
+pub(crate) fn settle(clips: &mut Vec<Value>, keep: &str) {
     let Some(k) = clips.iter().find(|c| is(c, "id", keep)) else { return };
     let (ks, ke) = (f(k, "start"), end(k));
     let mut i = clips.len();

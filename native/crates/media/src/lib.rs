@@ -58,7 +58,8 @@ struct Ahead {
 /// they go (`dir`: up for each new highest, down for each new lowest). Played backwards (a ping-pong clip end, a
 /// reversed clip) it decodes a stretch below the frames asked for at a time, in order, from the stretch's own key
 /// frame (`back`: the lowest frame asked of it so far), rather than starting again from a key frame for every
-/// frame.
+/// frame. `stride` is the step between new highest frames (a clip at twice the speed asks for every other one),
+/// and it reads ahead that many times further.
 struct Lane {
     next: i64,
     until: i64,
@@ -67,18 +68,93 @@ struct Lane {
     hi: i64,
     dir: i32,
     back: Option<i64>,
+    stride: i64,
 }
 
 impl Lane {
     fn at(n: i64, running: bool) -> Lane {
-        Lane { next: n, until: n, running, lo: n, hi: n, dir: 0, back: None }
+        Lane { next: n, until: n, running, lo: n, hi: n, dir: 0, back: None, stride: 1 }
     }
     /// It's still making frames it was asked for.
     fn busy(&self) -> bool {
         self.running && self.next <= self.until
     }
+    /// Played backwards: mostly new lowest frames, over more than the spread of render threads starting at once
+    /// (a dozen threads asking for their first frames in no order can make four new lowest frames in a row, and
+    /// a start taken for playing backwards decoded stretches below the frames and left the threads to decode
+    /// their own from the key frame: thirty restarts starting a clip of four videos, at 4 fps).
     fn backwards(&self) -> bool {
-        self.dir >= 4
+        self.dir >= 4 && self.hi - self.lo > BACK_SPAN / 2 + 4
+    }
+    /// Frame `n` was asked for: the range, direction and stride follow it.
+    fn observe(&mut self, n: i64) {
+        if n > self.hi {
+            // Out of order the steps vary; the stride follows the smallest, creeping up one at a time.
+            let step = (n - self.hi).min(4);
+            self.stride = if step <= self.stride { step } else { self.stride + 1 };
+            self.hi = n;
+            self.lo = self.lo.max(n - RECENT);
+            self.dir = (self.dir - 1).max(-8);
+        } else if n < self.lo {
+            self.lo = n;
+            self.hi = self.hi.min(n + RECENT);
+            self.dir = (self.dir + 1).min(8);
+        }
+    }
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+
+    fn after(order: impl IntoIterator<Item = i64>) -> Lane {
+        let mut it = order.into_iter();
+        let mut l = Lane::at(it.next().unwrap(), false);
+        for n in it {
+            l.observe(n);
+        }
+        l
+    }
+
+    #[test]
+    fn a_jumbled_start_is_forwards() {
+        // Twelve render threads' first frames arriving last first, then playing on.
+        assert!(!after((100..112).rev()).backwards());
+        assert!(!after((100..112).rev().chain(112..140)).backwards());
+    }
+
+    #[test]
+    fn playing_backwards_is_seen() {
+        assert!(after((0..100).rev()).backwards());
+        // At twice the speed too.
+        assert!(after((0..100).rev().step_by(2)).backwards());
+    }
+
+    #[test]
+    fn a_frame_waited_for_stays_when_memory_is_full() {
+        let mut a = Ahead::default();
+        // 1080x1920 RGBA frames: 8 MB each, so about a hundred fit.
+        let key = |n: i64| ("v.mp4".to_string(), n, 1080, 1920, false);
+        let waited = a.slot(key(0));
+        let made = a.slot(key(1));
+        let _ = made.set(Err(String::new()));
+        drop(made);
+        for n in 2..400 {
+            let s = a.slot(key(n));
+            let _ = s.set(Err(String::new()));
+        }
+        // The frame waited for is the same slot still; a made one as old is gone.
+        assert!(Arc::ptr_eq(&a.slot(key(0)), &waited));
+        assert!(!a.slots.contains_key(&key(1)));
+        assert!(a.bytes <= KEEP_BYTES + bytes_of(&key(0)));
+    }
+
+    #[test]
+    fn the_stride_follows_the_speed() {
+        assert_eq!(after(0..50).stride, 1);
+        assert_eq!(after((0..100).step_by(2)).stride, 2);
+        // Out of order at normal speed it stays small.
+        assert!(after([0, 2, 1, 4, 3, 5, 7, 6, 8, 9, 11, 10, 12]).stride <= 2);
     }
 }
 
@@ -92,11 +168,18 @@ impl Ahead {
         self.bytes += bytes_of(&key);
         self.slots.insert(key.clone(), s.clone());
         self.order.push_back(key);
-        while self.bytes > KEEP_BYTES && self.order.len() > 8 {
-            if let Some(old) = self.order.pop_front() {
-                self.bytes -= bytes_of(&old);
-                self.slots.remove(&old);
+        // Oldest first, but never a frame a render thread is waiting for that isn't made yet (it holds the slot).
+        let mut kept = 0;
+        while self.bytes > KEEP_BYTES && self.order.len() > 8 + kept {
+            let Some(old) = self.order.pop_front() else { break };
+            let waited = self.slots.get(&old).is_some_and(|s| s.get().is_none() && Arc::strong_count(s) > 1);
+            if waited {
+                self.order.push_back(old);
+                kept += 1;
+                continue;
             }
+            self.bytes -= bytes_of(&old);
+            self.slots.remove(&old);
         }
         s
     }
@@ -120,7 +203,7 @@ fn ahead_pool() -> &'static rayon::ThreadPool {
 }
 
 /// How far past the latest frame asked for a reader decodes, and the memory frames made ahead may take.
-const READ_AHEAD: i64 = 4;
+const READ_AHEAD: i64 = 8;
 /// Frames decoded at a time when played backwards (more than a usual key frame interval, so a stretch costs one
 /// restart), and how wide the range of recent frames asked for is kept.
 const BACK_SPAN: i64 = 24;
@@ -217,8 +300,12 @@ impl Library {
         let (w, h) = size.unwrap_or_else(|| src.info().video.as_ref().map_or((1920, 1080), |v| (v.width as usize, v.height as usize)));
         let lane: LaneKey = (path.to_string(), w, h, size.is_none());
         let mut a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
-        let slot = a.slot((path.to_string(), n, w, h, size.is_none()));
+        let key: AheadKey = (path.to_string(), n, w, h, size.is_none());
         loop {
+            // Looked up again on every wake: the slot may have been dropped for memory while this waited, and the
+            // reader then fills a new one (waiting on the old one, it sent the reader back for this frame again
+            // and again, for ever: a clip at twice the speed with a slow chain filled the cap and hung).
+            let slot = a.slot(key.clone());
             let coming = self.want(&mut a, &lane, n, rate, slot.get().is_some());
             if let Some(v) = slot.get() {
                 return v.clone();
@@ -245,15 +332,7 @@ impl Library {
         if n > l.hi + RECENT || n < l.lo - RECENT - 2 * BACK_SPAN {
             *l = Lane::at(n, l.running);
         }
-        if n > l.hi {
-            l.hi = n;
-            l.lo = l.lo.max(n - RECENT);
-            l.dir = (l.dir - 1).max(-8);
-        } else if n < l.lo {
-            l.lo = n;
-            l.hi = l.hi.min(n + RECENT);
-            l.dir = (l.dir + 1).min(8);
-        }
+        l.observe(n);
         let coming = if l.backwards() {
             let back = l.back.unwrap_or(n + 1);
             if !l.busy() && n - back < BACK_SPAN / 2 && back > 0 {
@@ -266,10 +345,10 @@ impl Library {
             // While it decodes a stretch, frames it won't make wait for it to finish rather than decode beside it.
             l.busy()
         } else {
-            if n > l.next + 8 * READ_AHEAD || (n < l.next && !made) {
+            if n > l.next + 8 * READ_AHEAD * l.stride || (n < l.next && !made) {
                 l.next = n;
             }
-            l.until = l.until.max(n + READ_AHEAD);
+            l.until = l.until.max(n + READ_AHEAD * l.stride);
             l.back = None;
             true
         };

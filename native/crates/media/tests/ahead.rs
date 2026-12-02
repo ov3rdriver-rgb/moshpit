@@ -58,10 +58,23 @@ fn many_threads_forwards_then_backwards() {
     let forwards: Vec<usize> = (0..FRAMES).collect();
     let cold = play(&lib, path, &forwards, 12);
     assert!(cold <= 3, "starting on twelve threads restarted the decoder {cold} times");
+    // Twelve threads starting with their first frames arriving last first (as they can: they start in no order)
+    // is still playing forwards: it used to be taken for playing backwards.
+    let lib = Arc::new(media::Library::new());
+    let jumbled: Vec<usize> = (0..12).rev().chain(12..FRAMES).collect();
+    let cold = play(&lib, path, &jumbled, 12);
+    assert!(cold <= 3, "starting with the first frames last first restarted the decoder {cold} times");
     // Backwards from a fresh library (nothing left in the caches from the run forwards).
     let lib = Arc::new(media::Library::new());
     let backwards: Vec<usize> = (0..FRAMES).rev().collect();
     let back = play(&lib, path, &backwards, 12);
     assert!(back <= (FRAMES / 12) as u64 + 3, "{} frames backwards restarted the decoder {back} times", FRAMES);
+    // Twice the speed with a ping-pong end: every other frame, up and back down, round and round.
+    let p = 2 * FRAMES - 2;
+    let order: Vec<usize> = (0..4 * FRAMES).map(|i| (2 * i) % p).map(|f| if f >= FRAMES { p - f } else { f }).collect();
+    let lib = Arc::new(media::Library::new());
+    for threads in [12, 1] {
+        play(&lib, path, &order, threads);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

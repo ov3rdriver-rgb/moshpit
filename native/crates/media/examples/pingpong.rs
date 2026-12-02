@@ -10,11 +10,13 @@ fn main() {
     let files: Vec<String> = std::env::args().skip(1).collect();
     let threads: usize = std::env::var("PINGPONG_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(12);
     let lib = Arc::new(media::Library::new());
-    let frames = 96i64;
+    // PINGPONG_SPEED: the clip's speed (2 asks for every other frame).
+    let speed: i64 = std::env::var("PINGPONG_SPEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let frames = 96i64 / speed;
     let phases = [
-        ("forwards from cold", (0..frames / 2).collect::<Vec<_>>()),
-        ("forwards", (frames / 2..frames + frames / 2).collect()),
-        ("backwards", (frames..2 * frames).rev().collect()),
+        ("forwards from cold", (0..frames / 2).map(|f| f * speed).collect::<Vec<_>>()),
+        ("forwards", (frames / 2..frames + frames / 2).map(|f| f * speed).collect()),
+        ("backwards", (frames..2 * frames).rev().map(|f| f * speed).collect()),
     ];
     for (name, order) in phases {
         let frames = order.len() as i64;

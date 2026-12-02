@@ -383,7 +383,7 @@ impl Inbox {
                             actions.push(Action::Generator(k.to_string()));
                             Ok(Value::Null)
                         }
-                        _ => Err("app.generator takes type: solid, gradient or text.".into()),
+                        _ => Err("app.generator takes type: solid, gradient, text, glyph or panel.".into()),
                     };
                     let _ = r.reply.send(res);
                 }

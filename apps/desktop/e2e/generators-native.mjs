@@ -41,7 +41,7 @@ try {
   const clipsOf = (st) => st.comps.find((c) => c.id === st.comp).tracks.flatMap((t) => t.clips);
 
   const before = await rpc('state');
-  await assert.rejects(rpc('app.generator', { type: 'plasma' }), /solid, gradient or text/);
+  await assert.rejects(rpc('app.generator', { type: 'plasma' }), /solid, gradient, text, glyph or panel/);
   // At three playhead positions (each lands on the timeline at the playhead, on the selected track).
   await rpc('run', { name: 'comp.set', args: { comp: before.comp, frames: 600 } });
   for (const [i, type] of ['solid', 'gradient', 'text'].entries()) {
@@ -73,6 +73,27 @@ try {
   await sleep(800);
   const r = await rpc('render', { size: 256, out: join(dir, 'frame.png') });
   assert.ok(r.width === 256 || r.height === 256, `rendered ${r.width}x${r.height}`);
+  // The native-only generators: a glyph and a panel, each with a kind's own settings; the rack shows them.
+  for (const [type, params] of [['panel', { layout: 'card', shoulders: 2, notches: 2, tabs: 1 }], ['glyph', { kind: 'chevrons', chCount: 6, chDir: 'left' }]]) {
+    await rpc('seek', { frame: type === 'panel' ? 20 : 80 });
+    await sleep(200);
+    await rpc('app.generator', { type });
+    await sleep(300);
+    const now = await rpc('state');
+    const m = now.media.find((x) => x.name === (type === 'panel' ? 'Panel' : 'Glyph'));
+    assert.ok(m, `${type} is in the bin`);
+    const full = async () => { const r = await rpc('app.media', { id: m.id }); return Array.isArray(r) ? r[0] : (r.media?.[0] ?? r.media ?? r); };
+    const was = await full();
+    assert.equal(was.generator.type, type);
+    await rpc('run', { name: 'media.set', args: { media: m.id, generator: { params } } });
+    const after = await full();
+    assert.notEqual(after.hash, was.hash, `${type}'s settings changed its hash`);
+    const k = clipsOf(await rpc('state')).find((c) => c.sources.some((s) => s.media === m.id));
+    await rpc('app.select', { clip: k.id });
+    await rpc('seek', { frame: k.start });
+    await sleep(600);
+    await rpc('app.screenshot', { out: join(repo, `native/target/generators-${type}.png`) });
+  }
   const shot = await rpc('app.screenshot', { out: join(repo, 'native/target/generators-window.png') });
   console.log(`generators e2e: ${made.map((m) => m.name).join(', ')} added and edited; window ${shot.path}`);
   ws.close();

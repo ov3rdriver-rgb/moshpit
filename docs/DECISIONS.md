@@ -191,3 +191,7 @@ The owner tried the embedded editor in its own Motion window and found the workf
   - EffectCraft's egui and winit forks, so the workspace is back on stock egui 0.37;
   - the pinned wasm-bindgen.
 - **Added back as rack features over time:** their pen tool, graph editor, text animators and Character/Paragraph panels.
+
+## A comp's length leaves its clips alone (2026-12-02, owner's call)
+
+The TypeScript command `comp.set` cut every clip that ran to the old end to the new end and deleted clips starting past it, and the rack applied a typed length digit by digit, so typing 2400 went through 2, 24 and 240 and wrecked the timeline (lengthening again brought nothing back). Natively a length change sets the length only: clips past the end stay where they are and don't render. A still comp (one frame) taking a length still stretches its one-frame clips over it. The rack's length, seconds and frame-rate fields apply when typing is done. `crates/commands/tests/oracle.rs` lists the three recorded commands whose results differ (`LENGTH_CHANGED`) and the reworded description; `tests/length.rs` checks the rule.

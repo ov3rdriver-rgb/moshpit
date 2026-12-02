@@ -72,7 +72,7 @@ pub fn target_def(comp: &Value, t: &Value, media: &[Value]) -> Option<TargetDef>
             return Some(TargetDef::unit(label, now));
         }
         let g = media.iter().find(|m| m["id"] == t["media"]).and_then(|m| given(m, "generator"))?;
-        return engine::generators::generator(s(g, "type"))?.params.iter().find(|d| d.key == param).map(TargetDef::of);
+        return engine::generators::param_def(s(g, "type"), param).as_ref().map(TargetDef::of);
     }
     let fx = comp_effects(comp).into_iter().find(|f| f["id"] == t["effect"])?;
     engine::effects::effect(s(fx, "type"))?.params.iter().find(|d| d.key == param).map(TargetDef::of)
@@ -125,7 +125,7 @@ fn current_value(p: &mut Value, c: usize, t: &Value) -> R<f64> {
             Some(g) => {
                 let params = engine::generators::generator(s(g, "type")).map(|d| &d.params);
                 let resolved = params.map(|sc| resolve(sc, g.get("params").and_then(Value::as_object).unwrap_or(&Obj::new()))).unwrap_or_default();
-                normalize(&d, resolved.get(s(t, "param")))
+                normalize(&d, engine::generators::param_value(&resolved, s(t, "param")).as_ref())
             }
             None => 0.0,
         });

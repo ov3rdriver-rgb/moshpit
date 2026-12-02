@@ -163,6 +163,9 @@ pub enum Action {
     DropSource(drops::BinItem),
     /// Paste a clipboard image into the bin and onto the timeline.
     PasteImage,
+    /// While a clip is trimmed: the monitor shows this frame of this project (the edit as it would be), keyed by
+    /// the edit; None goes back to the playhead.
+    Preview(Option<(Value, f64, String)>),
     /// Detect a bin item's tempo and key, and set the project's tempo from it.
     DetectTempoOf(String),
     /// Relink a missing media item to a file (Some(media)), or every missing item found in a folder (None).
@@ -833,6 +836,10 @@ impl App {
                     drop(d);
                     self.paste_image(s)
                 }
+                Action::Preview(p) => {
+                    self.monitor.preview = p;
+                    Ok(())
+                }
                 Action::DropItem(item, spot) => {
                     drop(d);
                     self.drop_item(s, item, spot)
@@ -1463,7 +1470,7 @@ impl App {
             self.confirm_then(Pending::Open(None), s);
         }
         if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::E))) {
-            self.export_dialog = Some(exports::Dialog::new(s));
+            self.export_dialog = Some(exports::Dialog::new(s, &self.settings.export_dir));
         }
         if typing {
             return;
@@ -1622,7 +1629,7 @@ impl App {
                     }
                 }
                 if ui.button("Export…  Ctrl+E").clicked() {
-                    self.export_dialog = Some(exports::Dialog::new(s));
+                    self.export_dialog = Some(exports::Dialog::new(s, &self.settings.export_dir));
                 }
                 if ui.button("Relink missing media…").clicked() {
                     self.missing_open = true;
@@ -2049,6 +2056,10 @@ impl eframe::App for App {
                 exports::Choice::Open => {}
                 exports::Choice::Cancel => self.export_dialog = None,
                 exports::Choice::Add(job) => {
+                    // The next export starts in this one's folder.
+                    if let Some(dir) = PathBuf::from(&job.out).parent().filter(|d| !d.as_os_str().is_empty()) {
+                        self.settings.export_dir = dir.to_string_lossy().into_owned();
+                    }
                     match project_of(&s.project) {
                         Ok(p) => self.exports.add(job, p, self.lib.clone(), &ctx),
                         Err(e) => self.status = e,
@@ -2207,7 +2218,25 @@ impl eframe::App for App {
     }
 }
 
+/// Panics are written to `%LOCALAPPDATA%\moshpit-native\crashes\crash-<unix ms>.txt` (message, thread, place
+/// and a backtrace): the window has no console, so a panic used to close the app leaving no trace of why.
+fn log_panics() {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("moshpit-native").join("crashes");
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let trace = std::backtrace::Backtrace::force_capture();
+        let text = format!("{info}\nthread: {thread}\nversion: {}\n\n{trace}\n", env!("CARGO_PKG_VERSION"));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(format!("crash-{ms}.txt")), text);
+        previous(info);
+    }));
+}
+
 fn main() -> eframe::Result {
+    log_panics();
     let path = std::env::args().nth(1).map(PathBuf::from);
     // One window: a second launch (double-clicking a project, say) hands its file to the running app and stops.
     // Only a native app answers app.focus (the Electron app shares the connection file but not that method).

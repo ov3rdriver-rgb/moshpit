@@ -1,6 +1,6 @@
 //! Settings kept between sessions (the Electron app's remembered view preferences and Settings dialog): the
 //! timeline's strips, waves, lanes, follow and track height, the monitor's preview size and handles, the info
-//! view, and the ffmpeg used for files FilmCraft can't decode. Kept in `%LOCALAPPDATA%\moshpit-native\settings.json`
+//! view, the ffmpeg used for files FilmCraft can't decode, and the folder the last export went to. Kept in `%LOCALAPPDATA%\moshpit-native\settings.json`
 //! (`MOSHPIT_SETTINGS_FILE`); off when `MOSHPIT_CONTROL_FILE` is set without it, so test runs never touch them.
 
 use eframe::egui::{self, RichText};
@@ -20,6 +20,8 @@ pub struct Settings {
     pub ffmpeg: String,
     /// The walkthrough was offered (shown or skipped).
     pub toured: bool,
+    /// The folder the last export went to (the Export dialog starts there).
+    pub export_dir: String,
 }
 
 fn file() -> Option<PathBuf> {
@@ -36,7 +38,7 @@ fn file() -> Option<PathBuf> {
 impl Settings {
     /// The defaults: every view on, lanes under tracks, fitted rows and preview.
     pub fn defaults() -> Settings {
-        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false }
+        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new() }
     }
 
     pub fn load() -> Settings {
@@ -57,6 +59,7 @@ impl Settings {
         s.info = b("info", false);
         s.ffmpeg = v["ffmpeg"].as_str().unwrap_or("").to_string();
         s.toured = b("toured", false);
+        s.export_dir = v["exportDir"].as_str().unwrap_or("").to_string();
         s
     }
 
@@ -65,7 +68,7 @@ impl Settings {
         let v = json!({
             "strips": self.strips, "waves": self.waves, "lanesUnder": self.lanes_under, "follow": self.follow,
             "rowHeight": self.row_h, "preview": self.preview, "handles": self.handles, "info": self.info,
-            "ffmpeg": self.ffmpeg, "toured": self.toured,
+            "ffmpeg": self.ffmpeg, "toured": self.toured, "exportDir": self.export_dir,
         });
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);

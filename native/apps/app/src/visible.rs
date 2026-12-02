@@ -24,6 +24,22 @@ fn routed(p: &Value) -> bool {
     s(p, "links") != "none" || (s(p, "from") == "pose" && truthy(p, "skeleton"))
 }
 
+/// The glyph kind a setting belongs to (None for the settings every kind has).
+fn glyph_kind(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "arrange" | "fold" | "gridCols" | "gridRows" | "bands" | "bandLen" | "segLen" | "jogs" | "tips" | "centre" | "centreSize" | "centreDots" | "studs" | "overlap" | "spacing" | "parallel" | "parGap" | "vary" | "diag" | "arcs" | "arcSpan" | "arcRadius" | "arcRings" | "ring" | "ringRadius" | "ringWidth" | "teeth" | "accDots" | "accRows" | "accSides" | "aspect" => "emblem",
+        k if k.starts_with("fr") => "frame",
+        k if k.starts_with("ch") => "chevrons",
+        k if k.starts_with("sl") => "slats",
+        k if k.starts_with("st") => "stripes",
+        k if k.starts_with("bc") => "barcode",
+        k if k.starts_with("dt") => "dots",
+        k if k.starts_with("ar") => "arrows",
+        k if k.starts_with("or") => "orbit",
+        _ => return None,
+    })
+}
+
 /// Whether `key` shows, given the params it lives with (missing params count as their defaults, which callers
 /// fill in before asking).
 pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
@@ -44,6 +60,43 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         ("track", "pin" | "pinSize" | "pinX" | "pinY") => truthy(p, "pinOn"),
         ("gradient", "angle") => s(p, "shape") == "linear",
         ("gradient", "cx" | "cy" | "radius") => s(p, "shape") == "radial",
+        // Glyphs: each kind's own settings show for that kind (none while the seed picks the kind), and within a
+        // kind only the ones its other settings use.
+        ("glyph", "wall") => s(p, "fill").contains("outline") || s(p, "fill") == "any",
+        ("glyph", k) if glyph_kind(k).is_some() => {
+            let kind = glyph_kind(k).unwrap_or("");
+            let arrange = s(p, "arrange");
+            let cells = matches!(arrange, "row" | "column" | "grid");
+            s(p, "kind") == kind
+                && match k {
+                    "fold" => matches!(arrange, "any" | "radial" | "pinwheel" | "row" | "column"),
+                    "gridCols" | "gridRows" => arrange == "grid",
+                    "centre" => !cells,
+                    "centreSize" => !cells && s(p, "centre") != "none",
+                    "centreDots" => !cells && matches!(s(p, "centre"), "dots" | "seed"),
+                    "parGap" => p["parallel"].as_f64().unwrap_or(1.0) > 1.5,
+                    "arcs" | "ring" | "accDots" | "aspect" => !cells,
+                    "arcSpan" | "arcRadius" | "arcRings" => !cells && truthy(p, "arcs"),
+                    "ringRadius" | "ringWidth" | "teeth" => !cells && truthy(p, "ring"),
+                    "accRows" | "accSides" => !cells && truthy(p, "accDots"),
+                    "frSlashLen" => truthy(p, "frSlash"),
+                    "frTicks" => s(p, "frMark") == "ticks",
+                    "frMarkSides" => s(p, "frMark") != "none",
+                    "frMarkDir" | "frMarkRings" | "frMarkSize" => matches!(s(p, "frMark"), "chevrons" | "seed"),
+                    "studs" => matches!(arrange, "any" | "radial" | "pinwheel"),
+                    "frInsideSize" => s(p, "frInside") != "nothing",
+                    "dtCut" => s(p, "dtBrackets") != "none",
+                    "orCoreSize" => s(p, "orCore") != "none",
+                    _ => true,
+                }
+        }
+        // Panels.
+        ("panel", "shLen") => truthy(p, "shoulders"),
+        ("panel", "ntLen") => truthy(p, "notches"),
+        ("panel", "depth" | "ramp") => truthy(p, "shoulders") || truthy(p, "notches"),
+        ("panel", "tabs") => s(p, "fill") != "outline",
+        ("panel", "tabSize" | "tabCorner" | "tabWindow") => s(p, "fill") != "outline" && truthy(p, "tabs"),
+        ("panel", "line") => s(p, "fill") == "outline",
         // The native image modes.
         ("halftone", "ink") => s(p, "mode") == "ink",
         ("threshold", "dark" | "light") => s(p, "mode") == "brightness",

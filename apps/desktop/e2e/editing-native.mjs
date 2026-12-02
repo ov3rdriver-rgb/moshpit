@@ -4,7 +4,7 @@
 // J/K/L shuttle. Needs `cargo build --release -p app` in native/ (NATIVE_APP picks another exe). Writes the window
 // to native/target/editing-window.png.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -99,13 +99,20 @@ try {
   clips = await clipsOn();
   assert.deepEqual([a.id, b.id].map((i) => clips.find((k) => k.id === i).start), [0, 100], 'one undo put both back');
 
-  // Ctrl+C, then Ctrl+V onto a new top track at frame 0: two clips, the same spacing.
+  // Ctrl+C, then Ctrl+V onto a new top track at frame 0: two clips, the same spacing. The copy goes on the system
+  // clipboard as text (Ctrl+V only reaches the app as a paste when the clipboard holds text: pasting clips used to
+  // work only when other text happened to be there), and the paste is that text, as Windows hands it over.
   await input([{ copy: true }], { command: true });
+  await sleep(150);
+  const board = execSync('powershell -NoProfile -Command Get-Clipboard -Raw', { encoding: 'utf8' }).trim();
+  const onBoard = JSON.parse(board);
+  assert.equal(onBoard.moshpit, 'clips', `the clips are on the system clipboard: ${board.slice(0, 80)}`);
+  assert.equal(onBoard.clips.length, 2, 'both of them');
   const t = await rpc('run', { name: 'track.add', args: { comp: st0.comp, index: 0 } });
   await rpc('app.select', { clip: t });
   await rpc('seek', { frame: 0 });
   await sleep(150);
-  await input([{ paste: '' }], { command: true });
+  await input([{ paste: board }], { command: true });
   await sleep(200);
   const pasted = await clipsOn(0);
   assert.deepEqual(pasted.map((k) => [k.start, k.length]), [[0, 100], [100, 100]], `pasted with the same spacing: ${JSON.stringify(pasted)}`);
@@ -113,12 +120,47 @@ try {
   await rpc('run', { name: 'track.remove', args: { track: t } });
   await sleep(300);
 
+  // Where two clips touch (0–100 and 100–200), the edge belongs to the selected clip: with the second selected,
+  // dragging the shared edge to 120 trims its start and leaves the first alone (the first's end always won).
+  g = await layout();
+  await click(centre(g.clips[b.id]));
+  g = await layout();
+  const yb = centre(g.clips[b.id])[1];
+  await drag([xOf(g, 100), yb], [xOf(g, 120), yb]);
+  clips = await clipsOn();
+  const touch = (i) => clips.find((k) => k.id === i);
+  assert.deepEqual([touch(a.id).length, touch(b.id).start, touch(b.id).length], [100, 120, 80], `the selected clip's start was trimmed, not its neighbour's end: ${JSON.stringify(clips)}`);
+  await rpc('undo');
+  await sleep(200);
+  // The first clip selected again: the edge it shares with the second is its own.
+  g = await layout();
+  await click(centre(g.clips[a.id]));
+
   // Trim tool: drag the first clip's end 10 frames earlier: a ripple (the clips after it follow).
   await key('T');
   g = await layout();
   assert.equal(g.tool, 'Trim');
   const y = centre(g.clips[a.id])[1];
-  await drag([xOf(g, 100) - 2, y], [xOf(g, 90) - 2, y]);
+  // While the edge is dragged the monitor shows the clip's new last frame (89), not the playhead's (250), and
+  // goes back to the playhead when it's let go.
+  await rpc('seek', { frame: 250 });
+  await sleep(150);
+  const [x0, x1] = [xOf(g, 100) - 2, xOf(g, 90) - 2];
+  await input([{ down: [x0, y] }]);
+  for (let i = 1; i <= 8; i++) await input([{ move: [x0 + ((x1 - x0) * i) / 8, y] }]);
+  let mon;
+  for (let i = 0; i < 40 && !(mon?.trimming && mon.shown === 89); i++) {
+    mon = (await rpc('app.input', { events: [{ move: [x1, y] }] })).monitor;
+    await sleep(100);
+  }
+  assert.ok(mon.trimming && mon.shown === 89, `the monitor shows the trimmed edge while dragging: ${JSON.stringify(mon)}`);
+  await input([{ up: [x1, y] }]);
+  await sleep(150);
+  for (let i = 0; i < 40 && !(mon && !mon.trimming && mon.shown === 250); i++) {
+    mon = (await rpc('app.input', { events: [{ move: [x1, y + 200] }] })).monitor;
+    await sleep(100);
+  }
+  assert.ok(!mon.trimming && mon.shown === 250, `and the playhead's frame after: ${JSON.stringify(mon)}`);
   clips = await clipsOn();
   const at = (i) => clips.find((k) => k.id === i);
   assert.equal(at(a.id).length, 90, `ripple shortened the clip: ${JSON.stringify(clips)}`);

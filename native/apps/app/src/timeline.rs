@@ -123,6 +123,56 @@ enum DragKind {
     Copy,
 }
 
+/// Copied clips as clipboard text: `{"moshpit": "clips", "clips": [[frames after the first, tracks below, clip]…]}`.
+fn clips_to_text(clips: &[(f64, usize, Value)]) -> String {
+    json!({ "moshpit": "clips", "clips": clips.iter().map(|(off, dt, k)| json!([off, dt, k])).collect::<Vec<_>>() }).to_string()
+}
+
+/// Clips from clipboard text written by `clips_to_text` (None for any other text).
+fn clips_from_text(text: &str) -> Option<Vec<(f64, usize, Value)>> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    if v["moshpit"] != "clips" {
+        return None;
+    }
+    let out: Vec<(f64, usize, Value)> = v["clips"].as_array()?.iter().filter_map(|c| Some((c[0].as_f64()?, c[1].as_u64()? as usize, c.get(2)?.clone()))).filter(|c| c.2.is_object()).collect();
+    (!out.is_empty()).then_some(out)
+}
+
+/// The command a picture clip's trim-like drag (trim, ripple, roll, slip, slide) runs when it ends, and whether it
+/// works on the clip's end (the frame the monitor shows while dragging is that edge's). None while it changes
+/// nothing. `st` and `len` are `placed`'s, `at` snaps an edge moved by the drag.
+fn edge_edit(d: &Drag, st: f64, len: f64, at: &dyn Fn(f64) -> f64) -> Option<(String, Value, bool)> {
+    let df = (d.now - d.grab).round();
+    let end = matches!(d.kind, DragKind::TrimEnd | DragKind::RippleEnd | DragKind::RollEnd);
+    let edit = match d.kind {
+        DragKind::Slip if df != 0.0 => ("clip.slip".to_string(), json!({ "clip": d.clip, "delta": -df })),
+        DragKind::Slide => {
+            let fr = (at(d.start) - d.start).round();
+            (fr != 0.0).then(|| ("clip.slide".to_string(), json!({ "clip": d.clip, "frames": fr })))?
+        }
+        DragKind::RippleStart if df != 0.0 => ("clip.rippleTrim".to_string(), json!({ "clip": d.clip, "edge": "start", "frames": df })),
+        DragKind::RippleEnd => {
+            let e = d.start + d.length;
+            let to = at(e).max(d.start + 1.0);
+            (to != e).then(|| ("clip.rippleTrim".to_string(), json!({ "clip": d.clip, "edge": "end", "frames": e - to })))?
+        }
+        DragKind::RollStart | DragKind::RollEnd => {
+            let e = if end { d.start + d.length } else { d.start };
+            let fr = (at(e) - e).round();
+            (fr != 0.0).then(|| ("clip.roll".to_string(), json!({ "clip": d.clip, "edge": if end { "end" } else { "start" }, "frames": fr })))?
+        }
+        DragKind::TrimStart if st != d.start => (d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "start", "frame": st })),
+        DragKind::TrimEnd if len != d.length => (d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "end", "frame": st + len })),
+        _ => return None,
+    };
+    Some((edit.0, edit.1, end))
+}
+
+/// Whether a drag is trim-like (it changes what a picture clip shows at an edge, so the monitor follows it).
+fn trims(d: &Drag) -> bool {
+    d.lane == Lane::Picture && matches!(d.kind, DragKind::TrimStart | DragKind::TrimEnd | DragKind::Slip | DragKind::Slide | DragKind::RippleStart | DragKind::RippleEnd | DragKind::RollStart | DragKind::RollEnd)
+}
+
 /// What a Trim-tool drag (or a slip) will do, shown by the pointer while dragging.
 fn trim_tool_label(d: &Drag) -> Option<String> {
     let df = (d.now - d.grab).round();
@@ -204,6 +254,8 @@ pub struct View {
     pub also: Vec<String>,
     /// Copied picture clips: frames after the first one's start, tracks below the first one's, and the clip.
     clipboard: Vec<(f64, usize, Value)>,
+    /// The monitor is showing a trim's edge (cleared when the drag ends).
+    previewing: bool,
     /// A track being renamed on its header: its id, lane, and the text so far.
     renaming: Option<(String, Lane, String)>,
     /// The last frame's layout (clip rectangles, frame to x), for the control API.
@@ -549,11 +601,20 @@ impl View {
             }
             actions.push(Action::EndMerge);
         };
-        // Copy and paste come as events (Ctrl+C / Ctrl+V), not key presses.
-        let (copy, paste) = ctx.input(|i| (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))));
-        // Ctrl+V with an image on the clipboard (no text, so no Paste event) and no clips copied: the image.
-        let paste_key = ctx.input(|i| i.key_pressed(Key::V) && i.modifiers.command);
-        if (paste || paste_key) && self.clipboard.is_empty() {
+        // Copy and paste come as events (Ctrl+C / Ctrl+V), not key presses. Ctrl+V only becomes a Paste event when
+        // the system clipboard holds text (an image comes as PasteImage, an empty clipboard as nothing at all), so
+        // copied clips are also put there, as text: pasting used to work only when some other text happened to be
+        // on the clipboard. The text carries the clips, so they paste into another window too.
+        let (copy, pasted, image) = ctx.input(|i| {
+            let pasted = i.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None });
+            (i.events.iter().any(|e| matches!(e, egui::Event::Copy)), pasted, i.events.iter().any(|e| matches!(e, egui::Event::PasteImage(_))))
+        });
+        if let Some(clips) = pasted.as_deref().and_then(clips_from_text) {
+            self.clipboard = clips;
+        }
+        let paste = pasted.is_some();
+        // An image on the clipboard (or text, with no clips copied): into the bin and onto the timeline.
+        if image || (paste && self.clipboard.is_empty()) {
             actions.push(Action::PasteImage);
         }
         let sel = self.selection(s);
@@ -599,7 +660,7 @@ impl View {
             }
         });
         // Paste: the copied clips at the playhead, from the selected track down (one undo step).
-        if paste && !self.clipboard.is_empty() {
+        if paste && !image && !self.clipboard.is_empty() {
             let tracks = s.comp["tracks"].as_array().cloned().unwrap_or_default();
             let top = s.selected_track().and_then(|t| tracks.iter().position(|x| x["id"] == t["id"])).unwrap_or(0);
             let runs = self
@@ -619,6 +680,9 @@ impl View {
             let first = picked.iter().map(|(_, k)| k["start"].as_f64().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
             let top = picked.iter().map(|(ti, _)| *ti).min().unwrap_or(0);
             self.clipboard = picked.iter().map(|(ti, k)| (k["start"].as_f64().unwrap_or(0.0) - first, ti - top, (*k).clone())).collect();
+            if !self.clipboard.is_empty() {
+                ctx.copy_text(clips_to_text(&self.clipboard));
+            }
             actions.push(Action::Status(format!("Copied {} clip{} (Ctrl+V pastes at the playhead).", self.clipboard.len(), if self.clipboard.len() == 1 { "" } else { "s" })));
         }
         ctx.input(|i| {
@@ -1598,21 +1662,32 @@ impl View {
         // Pointer: what's under it, and the cursor it gets. A clip's edges (its real ones, not where the view cuts it)
         // grab within EDGE px on either side, at most a third of a short clip each.
         let hit_at = |p: Pos2| hits.iter().find(|h| h.rect.contains(p) && p.x >= lane_r.left());
+        // Where two clips touch, both edges are under the pointer: the selected clip's is taken, else the clip the
+        // pointer is over (the left clip's end always won, so the selected clip on the right couldn't be trimmed).
         let edge_at = |p: Pos2| -> Option<(&Hit, DragKind)> {
-            hits.iter().find_map(|h| {
-                if p.y < h.rect.top() || p.y > h.rect.bottom() {
-                    return None;
-                }
-                let (l, r) = (x_of(h.start), x_of(h.start + h.length));
-                let zone = EDGE.min((r - l) / 3.0).max(2.0);
-                if (p.x - l).abs() <= zone && l >= lane_r.left() {
-                    Some((h, DragKind::TrimStart))
-                } else if (p.x - r).abs() <= zone && r <= lane_r.right() {
-                    Some((h, DragKind::TrimEnd))
-                } else {
-                    None
-                }
-            })
+            let found: Vec<(&Hit, DragKind)> = hits
+                .iter()
+                .filter_map(|h| {
+                    if p.y < h.rect.top() || p.y > h.rect.bottom() {
+                        return None;
+                    }
+                    let (l, r) = (x_of(h.start), x_of(h.start + h.length));
+                    let zone = EDGE.min((r - l) / 3.0).max(2.0);
+                    if (p.x - l).abs() <= zone && l >= lane_r.left() {
+                        Some((h, DragKind::TrimStart))
+                    } else if (p.x - r).abs() <= zone && r <= lane_r.right() {
+                        Some((h, DragKind::TrimEnd))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            found
+                .iter()
+                .find(|(h, _)| multi.contains(&h.id))
+                .or_else(|| found.iter().find(|(h, _)| h.rect.contains(p)))
+                .or_else(|| found.first())
+                .copied()
         };
         // In the open curve editor (below its strip, away from its edges): a point, or empty curve space.
         let in_editor = |p: Pos2| editor.as_ref().filter(|(_, r, _)| r.contains(p) && edge_at(p).is_none());
@@ -1797,6 +1872,28 @@ impl View {
         if new_loop.is_some() {
             self.loop_range = new_loop;
         }
+        // Trimming a picture clip: the monitor shows the frame at the edge being dragged, as the edit would leave
+        // it (the first frame for a start edge, the last for an end), until the drag ends.
+        let peek = self.drag.as_ref().filter(|d| trims(d) && !resp.drag_stopped_by(egui::PointerButton::Primary)).and_then(|d| {
+            let (st, len) = placed(d, &snap_to);
+            let at = |e: f64| snap_to(e + d.now - d.grab, &d.clip);
+            let (project, end, sig) = match edge_edit(d, st, len, &at) {
+                Some((name, args, end)) => (commands::run_command(&s.project, &name, &args).ok()?.0, end, format!("{name}{args}")),
+                None => (s.project.clone(), matches!(d.kind, DragKind::TrimEnd | DragKind::RippleEnd | DragKind::RollEnd), "none".to_string()),
+            };
+            let comp = project["comps"].as_array()?.iter().find(|c| c["id"] == s.comp["id"])?;
+            let k = comp["tracks"].as_array()?.iter().flat_map(clips).find(|k| k["id"] == d.clip.as_str())?;
+            let (a, n) = (k["start"].as_f64()?, k["length"].as_f64()?);
+            let frame = if end { a + n - 1.0 } else { a };
+            Some((project, frame.max(0.0), sig))
+        });
+        if let Some(p) = peek {
+            self.previewing = true;
+            actions.push(Action::Preview(Some(p)));
+        } else if self.previewing {
+            self.previewing = false;
+            actions.push(Action::Preview(None));
+        }
         if resp.drag_stopped_by(egui::PointerButton::Primary) {
             if let Some(d) = self.drag.take() {
                 let (st, len) = placed(&d, &snap_to);
@@ -1829,33 +1926,10 @@ impl View {
                         let inn = (k["in"].as_f64().unwrap_or(0.0) - df / fps * k["speed"].as_f64().unwrap_or(1.0)).max(0.0);
                         actions.push(Action::Run("audio.setClip".into(), json!({ "clip": d.clip, "in": (inn * 1000.0).round() / 1000.0 })));
                     }
-                    DragKind::Slip if df != 0.0 => actions.push(Action::Run("clip.slip".into(), json!({ "clip": d.clip, "delta": -df }))),
-                    DragKind::Slide => {
-                        let fr = (at(d.start) - d.start).round();
-                        if fr != 0.0 {
-                            actions.push(Action::Run("clip.slide".into(), json!({ "clip": d.clip, "frames": fr })));
+                    DragKind::Slip | DragKind::Slide | DragKind::RippleStart | DragKind::RippleEnd | DragKind::RollStart | DragKind::RollEnd | DragKind::TrimStart | DragKind::TrimEnd => {
+                        if let Some((name, args, _)) = edge_edit(&d, st, len, &at) {
+                            actions.push(Action::Run(name, args));
                         }
-                    }
-                    DragKind::RippleStart if df != 0.0 => actions.push(Action::Run("clip.rippleTrim".into(), json!({ "clip": d.clip, "edge": "start", "frames": df }))),
-                    DragKind::RippleEnd => {
-                        let end = d.start + d.length;
-                        let to = at(end).max(d.start + 1.0);
-                        if to != end {
-                            actions.push(Action::Run("clip.rippleTrim".into(), json!({ "clip": d.clip, "edge": "end", "frames": end - to })));
-                        }
-                    }
-                    DragKind::RollStart | DragKind::RollEnd => {
-                        let e = if d.kind == DragKind::RollEnd { d.start + d.length } else { d.start };
-                        let fr = (at(e) - e).round();
-                        if fr != 0.0 {
-                            actions.push(Action::Run("clip.roll".into(), json!({ "clip": d.clip, "edge": if d.kind == DragKind::RollEnd { "end" } else { "start" }, "frames": fr })));
-                        }
-                    }
-                    DragKind::TrimStart if st != d.start => {
-                        actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "start", "frame": st })));
-                    }
-                    DragKind::TrimEnd if len != d.length => {
-                        actions.push(Action::Run(d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "end", "frame": st + len })));
                     }
                     DragKind::Point(_) | DragKind::Tension(..) | DragKind::Pencil => actions.push(Action::EndMerge),
                     _ => {}

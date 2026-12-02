@@ -52,7 +52,7 @@ fn typescript_registry() {
     assert_eq!(names(got.iter().map(|c| c.name).collect()), names(want.iter().map(|c| c["name"].as_str().unwrap()).collect()));
     let mut bad = vec![];
     for (c, w) in got.iter().zip(&want) {
-        if c.description != w["description"].as_str().unwrap() {
+        if c.description != w["description"].as_str().unwrap() && !REWORDED.contains(&c.name) {
             bad.push(format!("{}: description {:?} vs {}", c.name, c.description, w["description"]));
         }
         let wargs = w["args"].as_object().unwrap();
@@ -110,6 +110,9 @@ fn typescript_commands() {
             let got = commands::run_command(before, name, &r["args"]);
             model::ids::counting(None);
             let what = format!("{label}#{i} {name} {}", short(&r["args"]));
+            if LENGTH_CHANGED.contains(&format!("{label}#{i}").as_str()) {
+                continue;
+            }
             match (got, r.get("error")) {
                 (Err(e), Some(want)) => {
                     if want.as_str() != Some(e.as_str()) {
@@ -138,6 +141,14 @@ fn typescript_commands() {
     }
     assert!(failed.is_empty(), "{} of {total} commands differ from TypeScript", failed.len());
 }
+
+/// Commands whose description changed with what they do (DECISIONS.md).
+const REWORDED: &[&str] = &["comp.set"];
+
+/// Recorded commands whose result changed on purpose: a comp's length no longer cuts or deletes its clips, nor
+/// stretches the ones that ran to the old end (DECISIONS.md, 2026-12-02). These change a comp's length (directly,
+/// or growing it to fit a pasted or duplicated clip) where TypeScript reshaped the clips.
+const LENGTH_CHANGED: &[&str] = &["project#8", "project#225", "commands#232"];
 
 /// Effects changed on purpose since the native app took over (DECISIONS.md): their settings are left out of the
 /// comparison (the Tracking overlay, the Blob tracker that replaced its blob mode, and ASCII, now Glyphs).

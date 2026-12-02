@@ -171,6 +171,7 @@ pub fn blend_mode(op: &str) -> BlendMode {
         "darken" => BlendMode::Darken,
         "lighten" => BlendMode::Lighten,
         "destination-out" => BlendMode::DestinationOut,
+        "destination-over" => BlendMode::DestinationOver,
         "destination-in" => BlendMode::DestinationIn,
         "source-in" => BlendMode::SourceIn,
         "copy" => BlendMode::Source,

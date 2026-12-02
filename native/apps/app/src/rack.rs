@@ -27,7 +27,6 @@ pub struct View {
     size_free: bool,
     /// The preset save / load row is open.
     preset_menu: bool,
-    add_effect: String,
     preset: String,
     /// Cycle length in beats (None: the whole clip).
     cycle: Option<f64>,
@@ -46,11 +45,50 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { size_free: false, preset_menu: false, add_effect: String::new(), preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), #[cfg(feature = "motion")] motion: Default::default() }
+        View { size_free: false, preset_menu: false, preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), #[cfg(feature = "motion")] motion: Default::default() }
     }
 }
 
 const FIT_KEYS: [&str; 5] = ["fit", "px", "py", "scale", "turn"];
+
+/// The Add effect menu's folders. Every effect is in one (the test below fails for an effect left out); one missing
+/// from these still shows, under Other.
+const FOLDERS: &[(&str, &[&str])] = &[
+    ("Glitch", &["datamosh", "bleed", "jpeg", "glitch", "glitchmap", "slices", "crush", "quad"]),
+    ("Sort & smear", &["pixelsort", "flowsort", "drag", "smear", "melt", "stretch"]),
+    ("Time & feedback", &["feedback", "echo", "stutter", "strobe", "slitscan"]),
+    ("Distort", &["transform", "wave", "twist", "lens", "mirror", "droste", "shatter", "tiles", "flyeye", "wrap3d", "shake", "splitter"]),
+    ("Colour & light", &["color", "rgb", "duotone", "solarize", "threshold", "glow", "blur", "edges"]),
+    ("Texture & retro", &["noise", "dither", "halftone", "ascii", "vhs", "crt", "coral"]),
+    ("Tracking & overlays", &["tracker", "blobs", "track", "vectors", "labels"]),
+    ("Faces & cut-outs", &["face", "cutout"]),
+];
+
+/// The folders, each effect by kind, with any effect no folder names under Other.
+fn folders() -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut out: Vec<(&str, Vec<&str>)> = FOLDERS.iter().map(|(f, k)| (*f, k.to_vec())).collect();
+    let rest: Vec<&str> = engine::effects::effects().iter().map(|e| e.kind).filter(|k| !FOLDERS.iter().any(|(_, ks)| ks.contains(k))).collect();
+    if !rest.is_empty() {
+        out.push(("Other", rest));
+    }
+    out
+}
+
+#[cfg(test)]
+mod folder_tests {
+    #[test]
+    fn every_effect_is_in_one_folder() {
+        for e in engine::effects::effects() {
+            let n = super::FOLDERS.iter().filter(|(_, ks)| ks.contains(&e.kind)).count();
+            assert_eq!(n, 1, "{} is in {n} folders", e.kind);
+        }
+        for (f, ks) in super::FOLDERS {
+            for k in *ks {
+                assert!(engine::effects::effect(k).is_some(), "{f} names {k}, which isn't an effect");
+            }
+        }
+    }
+}
 
 /// One param's edit: the new value, whether it merges with the edits before it (a drag, typing), and whether a drag
 /// (or typing) just ended.
@@ -279,6 +317,33 @@ fn generator_settings(ui: &mut egui::Ui, s: &Snap, m: &Value, actions: &mut Vec<
         if let Some(l) = lfo {
             lfo_panel(ui, &json!({ "media": mid, "param": d.key }), l, actions);
         }
+        // A colour's red, green and blue (0–255): each a slider that edits the colour, and that right-click
+        // automates (a curve, the music, an LFO, a macro) on its own.
+        if matches!(d.kind, engine::params::Kind::Color { .. }) {
+            let kind = m["generator"]["type"].as_str().unwrap_or("");
+            let hex = resolved.get(d.key).and_then(Value::as_str).unwrap_or("#000000").to_string();
+            for (c, _, i) in engine::generators::CHANNELS {
+                let key = format!("{}.{c}", d.key);
+                let Some(cd) = engine::generators::param_def(kind, &key) else { continue };
+                let e = param_ui(ui, &cd, &json!(engine::generators::hex_channel(&hex, i)), 0);
+                let lfo = m["generator"]["anim"].get(&key).filter(|l| l.is_object());
+                if let Some(r) = &e.resp {
+                    automate_menu(r, s, json!({ "media": mid, "param": key }), Some(lfo.is_some()), actions);
+                }
+                if let Some(v) = e.value {
+                    let mut p = resolved.as_object().cloned().unwrap_or_default();
+                    engine::generators::set_param(&mut p, &key, v);
+                    let args = json!({ "media": mid, "generator": { "params": { d.key: p.get(d.key).cloned().unwrap_or(Value::Null) } } });
+                    actions.push(if e.merge { Action::Merged("media.set".into(), args, format!("gen:{mid}:{key}")) } else { Action::Run("media.set".into(), args) });
+                }
+                if e.ended {
+                    actions.push(Action::EndMerge);
+                }
+                if let Some(l) = lfo {
+                    lfo_panel(ui, &json!({ "media": mid, "param": key }), l, actions);
+                }
+            }
+        }
     }
 }
 
@@ -359,7 +424,7 @@ pub fn target_label(s: &Snap, t: &Value) -> String {
         {
             return format!("{} > {label}", m["name"].as_str().unwrap_or("Motion"));
         }
-        let l = m["generator"]["type"].as_str().and_then(engine::generators::generator).and_then(|g| g.params.iter().find(|d| d.key == param)).map_or(param, |d| d.label);
+        let l = m["generator"]["type"].as_str().and_then(|k| engine::generators::param_def(k, param)).map_or(param, |d| d.label);
         return format!("{} > {l}", m["name"].as_str().unwrap_or("generator"));
     }
     let fx = commands::doc::comp_effects(comp).into_iter().find(|f| f["id"] == t["effect"]);
@@ -895,18 +960,19 @@ impl View {
         let mut aspect = c["aspect"].as_str().unwrap_or("first image").to_string();
         egui::Grid::new("comp").num_columns(2).show(ui, |ui| {
             ui.label("Frame rate");
-            if ui.add(egui::DragValue::new(&mut fps).range(1.0..=240.0).speed(0.1)).changed() {
+            if ui.add(egui::DragValue::new(&mut fps).range(1.0..=240.0).speed(0.1).update_while_editing(false)).changed() {
                 actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "fps": fps }), "comp.fps".into()));
             }
             ui.end_row();
             ui.label("Length");
             ui.horizontal(|ui| {
-                if ui.add(egui::DragValue::new(&mut frames).range(1..=1_000_000).suffix(" frames")).changed() {
+                // Typed lengths apply when the typing is done (Enter or clicking away), not digit by digit.
+                if ui.add(egui::DragValue::new(&mut frames).range(1..=1_000_000).suffix(" frames").update_while_editing(false)).changed() {
                     actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "frames": frames }), "comp.frames".into()));
                 }
                 // The same length in seconds (at the frame rate).
                 let mut secs = frames as f64 / fps.max(1.0);
-                if ui.add(egui::DragValue::new(&mut secs).range(0.01..=100_000.0).speed(0.05).max_decimals(2).suffix(" s")).changed() {
+                if ui.add(egui::DragValue::new(&mut secs).range(0.01..=100_000.0).speed(0.05).max_decimals(2).suffix(" s").update_while_editing(false)).changed() {
                     actions.push(Action::Merged("comp.set".into(), json!({ "comp": cid, "frames": (secs * fps).round().max(1.0) }), "comp.frames".into()));
                 }
             });
@@ -1532,19 +1598,22 @@ impl View {
                     }
                 });
         }
-        ui.horizontal(|ui| {
-            let effects = engine::effects::effects();
-            if self.add_effect.is_empty() {
-                self.add_effect = effects[0].kind.to_string();
-            }
-            let label = engine::effects::effect(&self.add_effect).map_or("", |e| e.label);
-            egui::ComboBox::from_id_salt(("add", target)).selected_text(label).height(400.0).show_ui(ui, |ui| {
-                for e in effects {
-                    ui.selectable_value(&mut self.add_effect, e.kind.to_string(), e.label);
-                }
-            });
-            if ui.button("Add effect").clicked() {
-                actions.push(Action::Run("effect.add".into(), json!({ "target": target, "type": self.add_effect })));
+        // Add effect: the effects in folders; a click adds one to the end of the chain.
+        ui.menu_button("Add effect", |ui| {
+            for (folder, kinds) in folders() {
+                ui.menu_button(folder, |ui| {
+                    for kind in kinds {
+                        let Some(e) = engine::effects::effect(kind) else { continue };
+                        let mut b = ui.button(e.label);
+                        if let Some(h) = crate::help::effect(kind) {
+                            b = b.on_hover_text(h);
+                        }
+                        if b.clicked() {
+                            actions.push(Action::Run("effect.add".into(), json!({ "target": target, "type": kind })));
+                            ui.close();
+                        }
+                    }
+                });
             }
         });
         self.solo = solo;

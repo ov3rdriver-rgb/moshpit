@@ -130,6 +130,8 @@ impl Queue {
             return;
         }
         let mut remove = None;
+        // The jobs scroll in the room under the bin (a long queue was cut off at the window's bottom).
+        egui::ScrollArea::vertical().id_salt("exports").auto_shrink([false, true]).show(ui, |ui| {
         for (i, e) in self.jobs.iter().enumerate() {
             let s = e.state.lock().unwrap();
             ui.horizontal(|ui| {
@@ -163,6 +165,7 @@ impl Queue {
                 }
             }
         }
+        });
         if let Some(i) = remove {
             self.jobs.remove(i);
         }
@@ -195,8 +198,14 @@ fn ext(f: Format) -> &'static str {
 }
 
 impl Dialog {
-    pub fn new(s: &Snap) -> Dialog {
-        let dir = s.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())).or_else(|| std::env::var("USERPROFILE").ok().map(|h| PathBuf::from(h).join("Videos"))).unwrap_or_default();
+    /// `last`: the folder the last export went to (it starts there when it still exists; else the project's folder,
+    /// else Videos).
+    pub fn new(s: &Snap, last: &str) -> Dialog {
+        let last = Some(PathBuf::from(last)).filter(|d| !last.is_empty() && d.is_dir());
+        let dir = last
+            .or_else(|| s.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())))
+            .or_else(|| std::env::var("USERPROFILE").ok().map(|h| PathBuf::from(h).join("Videos")))
+            .unwrap_or_default();
         let stem = s.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "export".into());
         Dialog {
             out: dir.join(format!("{stem}.mp4")).to_string_lossy().into_owned(),

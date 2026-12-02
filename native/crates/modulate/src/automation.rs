@@ -137,7 +137,7 @@ pub fn target_def(comp: &Comp, t: &AutoTarget, media: Option<&[Media]>) -> Optio
     }
     if let Some(mid) = &t.media {
         let g = media?.iter().find(|m| &m.id == mid)?.generator.as_ref()?;
-        return generator(&g.kind)?.params.iter().find(|d| d.key == param).cloned();
+        return engine::generators::param_def(&g.kind, param);
     }
     let fx = find_effect(comp, t.effect.as_deref()?)?;
     effect(&fx.kind)?.params.iter().find(|d| d.key == param).cloned()
@@ -395,9 +395,17 @@ pub fn generator_at(comp: &Comp, frame: f64, patterns: &std::collections::HashMa
         }
     }
     for p in keys {
-        let Some(d) = def.params.iter().find(|d| d.key == p).filter(|d| automatable(d)) else { continue };
-        let base = get(&sets, &p).unwrap_or_else(|| normalize(d, current.get(&p)));
-        params.insert(p.clone(), denormalize(d, base + get(&adds, &p).unwrap_or(0.0)));
+        // A colour channel (`color.r`) is a 0–255 setting written into its colour.
+        let Some(d) = engine::generators::param_def(&g.kind, &p).filter(automatable) else { continue };
+        let base = get(&sets, &p).unwrap_or_else(|| normalize(&d, engine::generators::param_value(&current, &p).as_ref()));
+        if let Some((colour, _)) = engine::generators::channel_of(&p) {
+            if !params.contains_key(colour) {
+                if let Some(v) = current.get(colour) {
+                    params.insert(colour.to_string(), v.clone());
+                }
+            }
+        }
+        engine::generators::set_param(&mut params, &p, denormalize(&d, base + get(&adds, &p).unwrap_or(0.0)));
     }
     let mut out = m.clone();
     let spec = out.generator.as_mut().unwrap();

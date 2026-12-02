@@ -18,6 +18,8 @@ struct Key {
     long: f64,
     /// Counts up while a live source plays into a still playhead, so each render is a new request.
     tick: u64,
+    /// A trim being previewed (its edit), empty for the document itself.
+    peek: String,
 }
 
 struct Req {
@@ -58,6 +60,9 @@ pub struct Monitor {
     pic: Rect,
     /// The preview size chosen: None fits the monitor; Some(0) is the comp's full size; else a long side.
     pub cap: Option<f64>,
+    /// A clip being trimmed: this frame of this project (the edit applied) is shown instead of the playhead's, so
+    /// the edge being dragged can be seen (as an editor's trim view does). Keyed by the edit.
+    pub preview: Option<(Value, f64, String)>,
 }
 
 /// A setting waiting for a click on the monitor: a colour (from the picture shown) or a point (0-1 across and down).
@@ -89,7 +94,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None, preview: None }
     }
 
     /// The picture shown last (for bug reports).
@@ -146,10 +151,16 @@ impl Monitor {
             self.tick += 1;
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
         }
-        let key = Key { rev: s.rev, comp: s.comp["id"].as_str().unwrap_or("").into(), frame: s.frame, long: self.long, tick: self.tick };
+        let comp = s.comp["id"].as_str().unwrap_or("").to_string();
+        let (frame, peek) = match &self.preview {
+            Some((_, f, edit)) => (*f, edit.clone()),
+            None => (s.frame, String::new()),
+        };
+        let key = Key { rev: s.rev, comp, frame, long: self.long, tick: self.tick, peek };
         if self.shown.as_ref() != Some(&key) && self.pending.as_ref() != Some(&key) {
             self.pending = Some(key.clone());
-            let _ = self.tx.send(Req { key, project: s.project.clone() });
+            let project = self.preview.as_ref().map_or_else(|| s.project.clone(), |p| p.0.clone());
+            let _ = self.tx.send(Req { key, project });
         }
     }
 
@@ -160,7 +171,7 @@ impl Monitor {
             self.fresh = Some(img.clone());
         }
         self.last = Some(img);
-        self.shown = Some(Key { rev, comp: String::new(), frame, long: self.long, tick: self.tick });
+        self.shown = Some(Key { rev, comp: String::new(), frame, long: self.long, tick: self.tick, peek: String::new() });
         self.error = None;
     }
 
@@ -206,7 +217,9 @@ impl Monitor {
 
     /// The view, for the control API: `{rect: [x0, y0, x1, y1], zoom, pan: [x, y]}`.
     pub fn view(&self) -> serde_json::Value {
-        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "picture": [self.pic.left(), self.pic.top(), self.pic.right(), self.pic.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y], "handles": self.gizmo, "preview": self.cap })
+        json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "picture": [self.pic.left(), self.pic.top(), self.pic.right(), self.pic.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y], "handles": self.gizmo, "preview": self.cap,
+            // The frame on screen, and whether it is a trim's edge (not the playhead's).
+            "shown": self.shown.as_ref().map(|k| k.frame), "trimming": self.shown.as_ref().is_some_and(|k| !k.peek.is_empty()) })
     }
 
     /// The newest picture since the last call (only while keep is set).

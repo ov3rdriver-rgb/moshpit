@@ -189,19 +189,23 @@ fn adopt_video_timing(p: &mut Value, c: usize, sources: &[Value]) {
 }
 
 /// Change a comp's length; clips that ran to the old end keep running to the new end.
+///
+/// Native (owner's call, DECISIONS.md): the clips are left alone. The TypeScript app cut every clip that ran to the
+/// old end to the new one and deleted clips starting past it, so typing a length (each digit applied on its way to,
+/// say, 2400) or dragging it shorter and back wrecked the timeline. Clips past the end stay where they are and
+/// don't render. Only a still comp (one frame) taking a length stretches its one-frame clips over it.
 pub fn set_comp_frames(c: &mut Value, frames: f64, old: f64) {
     set(c, "frames", num(frames));
+    if old > 1.0 {
+        return;
+    }
     for t in arr_mut(c, "tracks") {
         for k in arr_mut(t, "clips") {
             if end(k) >= old {
                 let l = jmax(1.0, frames - f(k, "start"));
                 set(k, "length", num(l));
             }
-            if f(k, "start") >= frames {
-                set(k, "length", json!(0));
-            }
         }
-        arr_mut(t, "clips").retain(|k| f(k, "length") > 0.0);
     }
 }
 
@@ -284,7 +288,7 @@ pub(crate) fn register(r: &mut Reg) {
     );
     r.def(
         "comp.set",
-        "Change comp settings. Changing the length keeps clips that ran to the end running to the new end.",
+        "Change comp settings. Changing the length leaves the clips as they are (past the end they don't render).",
         vec![
             str_("comp", "Comp id"),
             str_opt("name", "Name"),
@@ -1179,11 +1183,11 @@ pub(crate) fn register(r: &mut Reg) {
         ],
         |p, a| {
             let key = s(a, "param");
-            let (owner, schema, field): (String, &'static engine::params::Schema, &str) = if tru(a, "effect") {
+            let (owner, schema, field): (String, std::borrow::Cow<'static, engine::params::Schema>, &str) = if tru(a, "effect") {
                 let (ptr, i) = locate_effect(p, s(a, "effect"))?;
                 let kind = s(&arr_at(p, &ptr)[i], "type").to_string();
                 let d = engine::effects::effect(&kind).ok_or_else(|| format!("Unknown effect: {kind}"))?;
-                (format!("{ptr}/{i}"), &d.params, "anim")
+                (format!("{ptr}/{i}"), std::borrow::Cow::Borrowed(&d.params), "anim")
             } else if tru(a, "clip") {
                 let kid = s(a, "clip");
                 let ptr = if kid.starts_with("node_") {
@@ -1193,13 +1197,14 @@ pub(crate) fn register(r: &mut Reg) {
                     let (c, t, k) = locate_clip(p, kid)?;
                     format!("/comps/{c}/tracks/{t}/clips/{k}")
                 };
-                (ptr, base_params(), "baseAnim")
+                (ptr, std::borrow::Cow::Borrowed(base_params()), "baseAnim")
             } else if tru(a, "media") {
                 let i = media(p).iter().position(|m| m["id"] == a["media"]).filter(|i| tru(&media(p)[*i], "generator"));
                 let Some(i) = i else { return fail("Only generators (solid, gradient, text) have settings to animate.") };
-                static NONE: engine::params::Schema = Vec::new();
-                let schema = engine::generators::generator(s(&media(p)[i]["generator"], "type")).map(|g| &g.params).unwrap_or(&NONE);
-                (format!("/media/{i}/generator"), schema, "anim")
+                // Generators' settings, their colours' channels included (`color.r`: 0–255).
+                let kind = s(&media(p)[i]["generator"], "type").to_string();
+                let d = engine::generators::param_def(&kind, key).ok_or_else(|| format!("No param \"{key}\"."))?;
+                (format!("/media/{i}/generator"), std::borrow::Cow::Owned(vec![d]), "anim")
             } else {
                 return fail("param.animate: pass effect, clip or media.");
             };

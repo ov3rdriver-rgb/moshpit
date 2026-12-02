@@ -54,7 +54,7 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
     });
     // Generators: pictures made from settings, at the comp's size, onto the timeline at the playhead.
     ui.horizontal(|ui| {
-        for (kind, label) in [("solid", "+ Solid"), ("gradient", "+ Gradient"), ("text", "+ Text")] {
+        for (kind, label) in [("solid", "+ Solid"), ("gradient", "+ Gradient"), ("text", "+ Text"), ("glyph", "+ Glyph"), ("panel", "+ Panel")] {
             if ui.small_button(label).on_hover_text("A new generator at the comp's size, on the timeline at the playhead; its settings are on the clip's rack").clicked() {
                 actions.push(Action::Generator(kind.into()));
             }

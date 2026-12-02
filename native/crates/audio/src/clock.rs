@@ -24,7 +24,35 @@ pub fn gain() -> f32 {
     f32::from_bits(GAIN.load(Ordering::Relaxed))
 }
 
-/// Sound playing on the default output device from a 48 kHz stereo buffer.
+/// The output playback uses, by name (empty: the system's default).
+static OUTPUT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Choose the output playback uses from its next start (empty, or a name that is gone: the system's default).
+pub fn set_output(name: &str) {
+    let mut o = OUTPUT.lock().unwrap();
+    if *o != name {
+        *o = name.to_string();
+    }
+}
+
+/// The sound outputs by name.
+pub fn outputs() -> Vec<String> {
+    cpal::default_host().output_devices().map(|ds| ds.filter_map(|d| d.description().ok().map(|x| x.name().to_string())).collect()).unwrap_or_default()
+}
+
+/// The chosen output when it is there, else the system's default.
+fn output_device(host: &cpal::Host) -> Option<cpal::Device> {
+    let want = OUTPUT.lock().unwrap().clone();
+    if !want.is_empty() {
+        if let Some(d) = host.output_devices().ok().and_then(|mut ds| ds.find(|d| d.description().is_ok_and(|x| x.name() == want))) {
+            return Some(d);
+        }
+    }
+    host.default_output_device()
+}
+
+/// Sound playing on the chosen output device (the default one unless `set_output` named another) from a 48 kHz
+/// stereo buffer.
 pub struct Output {
     _stream: cpal::Stream,
     /// Frames (sample pairs at 48 kHz) handed to the device so far.
@@ -41,7 +69,7 @@ impl Output {
     /// (the time reported keeps counting on). None without an output device.
     pub fn start(pcm: Arc<[Vec<f32>; 2]>, from: usize, muted: bool, wrap: Option<(usize, usize)>) -> Option<Output> {
         let host = cpal::default_host();
-        let dev = host.default_output_device()?;
+        let dev = output_device(&host)?;
         let device = dev.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "output".into());
         let cfg = dev.default_output_config().ok()?;
         let rate = cfg.sample_rate();

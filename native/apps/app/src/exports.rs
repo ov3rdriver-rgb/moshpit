@@ -76,10 +76,15 @@ impl Queue {
                         ctx.request_repaint();
                         !cancel.load(Ordering::Relaxed)
                     });
+                    let cancelled = cancel.load(Ordering::Relaxed);
                     state.lock().unwrap().status = match r {
                         Ok(enc) => Status::Done(enc, t.elapsed().as_secs_f64()),
                         Err(e) => Status::Failed(e),
                     };
+                    // Done (or failed) while the window is behind others: its taskbar button flashes.
+                    if !cancelled {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+                    }
                     ctx.request_repaint();
                 }
             });
@@ -158,7 +163,12 @@ impl Queue {
                     ui.add(egui::ProgressBar::new(p).text(format!("{}/{}{}", s.done, s.total, s.eta())));
                 }
                 Status::Done(enc, secs) => {
-                    ui.label(RichText::new(format!("done in {secs:.1} s · {enc}")).small().color(T.dim));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("done in {secs:.1} s · {enc}")).small().color(T.dim));
+                        if ui.small_button("show").on_hover_text("Show the file in Explorer").clicked() {
+                            reveal(&media::export::png_path(&e.job.out, e.job.from as usize));
+                        }
+                    });
                 }
                 Status::Failed(m) => {
                     ui.label(RichText::new(m).small().color(T.warn));
@@ -169,6 +179,24 @@ impl Queue {
         if let Some(i) = remove {
             self.jobs.remove(i);
         }
+    }
+}
+
+/// Show a file in Explorer, selected (or its folder when it is gone).
+pub fn reveal(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("explorer");
+        if path.exists() {
+            c.arg(format!("/select,{}", path.display()));
+        } else if let Some(d) = path.parent() {
+            c.arg(d);
+        }
+        let _ = c.spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(path.parent().unwrap_or(path)).spawn();
     }
 }
 
@@ -190,6 +218,7 @@ pub struct Dialog {
     size: f64,
     audio: session::export::Soundtrack,
     encoder: Encoder,
+    effort: Effort,
     comp: String,
 }
 
@@ -198,6 +227,8 @@ fn ext(f: Format) -> &'static str {
 }
 
 const SOUNDS: [(session::export::Soundtrack, &str); 3] = [(session::export::Soundtrack::Tracks, "tracks"), (session::export::Soundtrack::Video, "video"), (session::export::Soundtrack::None, "none")];
+/// The software H.264 encoder's effort: how hard it works for the same quality in a smaller file.
+const EFFORTS: [(Effort, &str, &str); 3] = [(Effort::Fast, "fast", "fast (bigger file)"), (Effort::Balanced, "balanced", "balanced"), (Effort::Best, "best", "best (slow, smallest file)")];
 const ENCODERS: [(Encoder, &str); 3] = [(Encoder::Auto, "auto"), (Encoder::Hardware, "hardware"), (Encoder::Software, "software")];
 
 /// Keep a queued export's format, size (as a share of its comp's long side), sound and encoder for the next dialog.
@@ -206,6 +237,7 @@ pub fn remember(job: &Job, long_side: f64, to: &mut crate::settings::Settings) {
     to.export_scale = job.size.map_or(1.0, |s| s / long_side.max(1.0));
     to.export_audio = SOUNDS.iter().find(|x| x.0 == job.audio).map_or("", |x| x.1).to_string();
     to.export_encoder = ENCODERS.iter().find(|x| x.0 == job.encoder).map_or("", |x| x.1).to_string();
+    to.export_effort = EFFORTS.iter().find(|x| x.0 == job.effort).map_or("", |x| x.1).to_string();
 }
 
 /// The file an export would replace, if it is there: the file itself, or a PNG sequence's first frame.
@@ -260,6 +292,7 @@ impl Dialog {
             size: if (kept.export_scale - 1.0).abs() < 1e-6 { long } else { ((long * kept.export_scale / 2.0).round() * 2.0).clamp(64.0, 8192.0) },
             audio: SOUNDS.iter().find(|x| x.1 == kept.export_audio).map_or(session::export::Soundtrack::Tracks, |x| x.0),
             encoder: ENCODERS.iter().find(|x| x.1 == kept.export_encoder).map_or(Encoder::Auto, |x| x.0),
+            effort: EFFORTS.iter().find(|x| x.1 == kept.export_effort).map_or(Effort::Fast, |x| x.0),
             comp: s.comp["id"].as_str().unwrap_or("").to_string(),
         }
     }
@@ -313,7 +346,17 @@ impl Dialog {
                 });
                 ui.end_row();
                 ui.label("Long side (px)");
-                ui.add(egui::DragValue::new(&mut self.size).range(64.0..=8192.0));
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut self.size).range(64.0..=8192.0));
+                    // The comp's size, half or double it, and the usual video sizes.
+                    let long = s.project["comps"].as_array().into_iter().flatten().find(|c| c["id"] == self.comp.as_str()).and_then(|c| c["longSide"].as_f64()).unwrap_or(1024.0);
+                    for (label, px, tip) in [("½", long / 2.0, "Half the comp's size"), ("1×", long, "The comp's size"), ("2×", long * 2.0, "Twice the comp's size"), ("720", 1280.0, "1280 on the long side (720p)"), ("1080", 1920.0, "1920 on the long side (1080p)"), ("4K", 3840.0, "3840 on the long side")] {
+                        let px = ((px / 2.0).round() * 2.0).clamp(64.0, 8192.0);
+                        if ui.add(egui::Button::new(label).small().selected((self.size - px).abs() < 0.5)).on_hover_text(tip).clicked() {
+                            self.size = px;
+                        }
+                    }
+                });
                 ui.end_row();
                 if self.format.has_audio() {
                     ui.label("Sound");
@@ -344,6 +387,15 @@ impl Dialog {
                             ui.selectable_value(&mut self.encoder, Encoder::Software, "software (same file on every machine)");
                         });
                     ui.end_row();
+                    if self.encoder != Encoder::Hardware {
+                        ui.label("Software effort").on_hover_text("How hard the software encoder works: more effort is a smaller file of the same quality, and a slower export. The hardware encoder has no such setting");
+                        egui::ComboBox::from_id_salt("effort").selected_text(EFFORTS.iter().find(|x| x.0 == self.effort).map_or("", |x| x.2)).show_ui(ui, |ui| {
+                            for (e, _, label) in EFFORTS {
+                                ui.selectable_value(&mut self.effort, e, label);
+                            }
+                        });
+                        ui.end_row();
+                    }
                 }
             });
             // A file already there is replaced only knowingly: the button says so, or the name moves to a free one.
@@ -367,7 +419,7 @@ impl Dialog {
                         size: Some(self.size),
                         audio: self.audio,
                         encoder: self.encoder,
-                        effort: Effort::Fast,
+                        effort: self.effort,
                         only_track: None,
                         gpu: true,
                     });

@@ -357,6 +357,7 @@ pub struct App {
     resample_mode: resample::Mode,
     /// The bin item clicked last (F9–F12 place it).
     bin_sel: Option<String>,
+    bin: bin::View,
     /// Thumbnails, filmstrips and waveforms.
     thumbs: thumbs::Thumbs,
     /// The Missing media window is open, and the project it was last checked for.
@@ -2038,7 +2039,7 @@ impl eframe::App for App {
             }
         }
         egui::Panel::right("bin").resizable(true).default_size(240.0).min_size(160.0).show(ui, |ui| {
-            self.bin_geometry = bin::show(ui, &s, &mut self.thumbs, &mut actions);
+            self.bin_geometry = self.bin.show(ui, &s, &mut self.thumbs, &mut actions);
             ui.separator();
             self.exports.show(ui);
         });
@@ -2178,6 +2179,19 @@ impl eframe::App for App {
         // Settings: the window, the info view's instant tooltips, and keeping the view preferences.
         if settings::window(&ctx, &mut self.settings_open, &mut self.settings) {
             media::proxy::set_ffmpeg(Some(self.settings.ffmpeg.clone()));
+        }
+        audio::clock::set_output(&self.settings.audio_out);
+        autosave::set_interval(self.settings.autosave_seconds);
+        // The interface's scale (Settings, or Ctrl + / Ctrl -) and the window's size are remembered. The size is kept
+        // in pixels at 100% (points × scale), and only while the window is neither maximised nor minimised.
+        self.settings.scale = ctx.zoom_factor();
+        let (inner, maximized, minimized) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false), i.viewport().minimized.unwrap_or(false)));
+        if !minimized {
+            self.settings.maximized = maximized;
+            if let Some(r) = inner.filter(|r| !maximized && r.width() > 100.0 && r.height() > 100.0) {
+                let z = ctx.zoom_factor();
+                self.settings.window = [(r.width() * z).round(), (r.height() * z).round()];
+            }
         }
         let info = self.settings.info;
         ctx.global_style_mut(|st| {
@@ -2357,7 +2371,12 @@ fn main() -> eframe::Result {
     };
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
-        viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 560.0]).with_title("app").with_drag_and_drop(true),
+        // The size it had last time (and maximised if it was); its place is the system's to choose, so a window
+        // last on a screen that has gone still opens where it can be seen.
+        viewport: {
+            let last = settings::Settings::load();
+            egui::ViewportBuilder::default().with_inner_size(last.window).with_maximized(last.maximized).with_min_inner_size([900.0, 560.0]).with_title("app").with_drag_and_drop(true)
+        },
         ..Default::default()
     };
     eframe::run_native(
@@ -2367,6 +2386,9 @@ fn main() -> eframe::Result {
             theme::apply(&cc.egui_ctx);
             let prefs = settings::Settings::load();
             media::proxy::set_ffmpeg(Some(prefs.ffmpeg.clone()));
+            cc.egui_ctx.set_zoom_factor(prefs.scale);
+            audio::clock::set_output(&prefs.audio_out);
+            autosave::set_interval(prefs.autosave_seconds);
             // The rack shows each effect's render time.
             engine::timing::enable(true);
             Ok(Box::new(App {
@@ -2439,6 +2461,7 @@ fn main() -> eframe::Result {
                 resampling: vec![],
                 resample_mode: resample::Mode::Add,
                 bin_sel: None,
+                bin: bin::View::default(),
                 inputs: Some(live::Inputs::start({
                     let ctx = cc.egui_ctx.clone();
                     Arc::new(move || ctx.request_repaint())

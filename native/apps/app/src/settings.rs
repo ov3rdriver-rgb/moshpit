@@ -28,6 +28,16 @@ pub struct Settings {
     pub export_scale: f64,
     pub export_audio: String,
     pub export_encoder: String,
+    pub export_effort: String,
+    /// The interface's scale (1 is the system's; Ctrl + and Ctrl - change it too).
+    pub scale: f32,
+    /// The window's size when it was last open (not maximised), and whether it was maximised.
+    pub window: [f32; 2],
+    pub maximized: bool,
+    /// Seconds between autosaves.
+    pub autosave_seconds: f64,
+    /// The sound output playback uses (empty: the system's default).
+    pub audio_out: String,
 }
 
 fn file() -> Option<PathBuf> {
@@ -44,7 +54,7 @@ fn file() -> Option<PathBuf> {
 impl Settings {
     /// The defaults: every view on, lanes under tracks, fitted rows and preview.
     pub fn defaults() -> Settings {
-        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new(), export_format: String::new(), export_scale: 1.0, export_audio: String::new(), export_encoder: String::new() }
+        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new(), export_format: String::new(), export_scale: 1.0, export_audio: String::new(), export_encoder: String::new(), export_effort: String::new(), scale: 1.0, window: [1440.0, 900.0], maximized: false, autosave_seconds: 30.0, audio_out: String::new() }
     }
 
     pub fn load() -> Settings {
@@ -71,6 +81,16 @@ impl Settings {
         s.export_scale = v["exportScale"].as_f64().filter(|x| *x > 0.0 && x.is_finite()).unwrap_or(1.0);
         s.export_audio = text("exportAudio");
         s.export_encoder = text("exportEncoder");
+        s.export_effort = text("exportEffort");
+        s.scale = v["scale"].as_f64().filter(|x| (0.5..=3.0).contains(x)).unwrap_or(1.0) as f32;
+        if let (Some(w), Some(h)) = (v["window"][0].as_f64(), v["window"][1].as_f64()) {
+            if w >= 900.0 && h >= 560.0 && w <= 16000.0 && h <= 16000.0 {
+                s.window = [w as f32, h as f32];
+            }
+        }
+        s.maximized = b("maximized", false);
+        s.autosave_seconds = v["autosaveSeconds"].as_f64().filter(|x| (5.0..=3600.0).contains(x)).unwrap_or(30.0);
+        s.audio_out = text("audioOut");
         s
     }
 
@@ -80,7 +100,8 @@ impl Settings {
             "strips": self.strips, "waves": self.waves, "lanesUnder": self.lanes_under, "follow": self.follow,
             "rowHeight": self.row_h, "preview": self.preview, "handles": self.handles, "info": self.info,
             "ffmpeg": self.ffmpeg, "toured": self.toured, "exportDir": self.export_dir,
-            "exportFormat": self.export_format, "exportScale": self.export_scale, "exportAudio": self.export_audio, "exportEncoder": self.export_encoder,
+            "exportFormat": self.export_format, "exportScale": self.export_scale, "exportAudio": self.export_audio, "exportEncoder": self.export_encoder, "exportEffort": self.export_effort,
+            "scale": self.scale, "window": self.window, "maximized": self.maximized, "autosaveSeconds": self.autosave_seconds, "audioOut": self.audio_out,
         });
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);
@@ -88,6 +109,15 @@ impl Settings {
         let _ = std::fs::write(f, serde_json::to_string_pretty(&v).unwrap_or_default());
     }
 }
+
+/// The interface scale one step (10%) up or down from `scale`, on a multiple of 10%, within 70% to 200%.
+pub fn scale_step(scale: f32, dir: i32) -> f32 {
+    let tenths = (scale * 10.0).round() as i32 + dir;
+    tenths.clamp(7, 20) as f32 / 10.0
+}
+
+/// The sound outputs, listed once (asking the system for them takes a moment).
+static OUTPUTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
 /// The Settings window: the ffmpeg path (and where the preferences live). Returns true when the ffmpeg changed.
 pub fn window(ctx: &egui::Context, open: &mut bool, s: &mut Settings) -> bool {
@@ -97,6 +127,37 @@ pub fn window(ctx: &egui::Context, open: &mut bool, s: &mut Settings) -> bool {
     let mut changed = false;
     let mut keep = true;
     egui::Window::new("Settings").open(&mut keep).collapsible(false).default_width(460.0).show(ctx, |ui| {
+        egui::Grid::new("settings").num_columns(2).show(ui, |ui| {
+            ui.label("Interface size").on_hover_text("How big the whole interface draws (Ctrl + and Ctrl - change it too; Ctrl+0 is 100%)");
+            ui.horizontal(|ui| {
+                // Steps, not a slider: a slider would move from under the pointer as the interface resized.
+                let pct = (s.scale * 100.0).round();
+                if ui.add_enabled(pct > 70.0, egui::Button::new("−").small()).clicked() {
+                    ui.ctx().set_zoom_factor(scale_step(s.scale, -1));
+                }
+                ui.label(format!("{pct:.0}%"));
+                if ui.add_enabled(pct < 200.0, egui::Button::new("+").small()).clicked() {
+                    ui.ctx().set_zoom_factor(scale_step(s.scale, 1));
+                }
+                if ui.add_enabled(pct != 100.0, egui::Button::new("100%").small()).clicked() {
+                    ui.ctx().set_zoom_factor(1.0);
+                }
+            });
+            ui.end_row();
+            ui.label("Sound output").on_hover_text("Where playback is heard (the next time it starts)");
+            let outs = OUTPUTS.get_or_init(audio::clock::outputs);
+            egui::ComboBox::from_id_salt("audio-out").selected_text(if s.audio_out.is_empty() { "the system's default" } else { s.audio_out.as_str() }).width(260.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.audio_out, String::new(), "the system's default");
+                for o in outs {
+                    ui.selectable_value(&mut s.audio_out, o.clone(), o);
+                }
+            });
+            ui.end_row();
+            ui.label("Autosave every").on_hover_text("How often unsaved work is written to a snapshot that is offered back after a crash");
+            ui.add(egui::Slider::new(&mut s.autosave_seconds, 10.0..=600.0).step_by(5.0).suffix(" s").logarithmic(true));
+            ui.end_row();
+        });
+        ui.separator();
         ui.label(RichText::new("ffmpeg (optional): opens files FilmCraft can't decode (old codecs, AVI, WMV) through a ProRes proxy. Never bundled; any ffmpeg that writes ProRes or DNxHD works.").small());
         ui.horizontal(|ui| {
             let r = ui.add(egui::TextEdit::singleline(&mut s.ffmpeg).hint_text("ffmpeg on the PATH").desired_width(300.0));
@@ -126,4 +187,40 @@ pub fn window(ctx: &egui::Context, open: &mut bool, s: &mut Settings) -> bool {
         *open = false;
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_come_back_as_saved_and_bad_ones_fall_back() {
+        let f = std::env::temp_dir().join(format!("settings-{}.json", std::process::id()));
+        // One test owns the variable (tests run in threads).
+        unsafe { std::env::set_var("MOSHPIT_SETTINGS_FILE", &f) };
+        let mut s = Settings::defaults();
+        (s.scale, s.window, s.maximized, s.autosave_seconds) = (1.3, [1700.0, 1000.0], true, 120.0);
+        s.audio_out = "Speakers".into();
+        (s.export_format, s.export_scale, s.export_effort) = ("ProRes".into(), 0.5, "best".into());
+        s.save();
+        assert_eq!(Settings::load(), s);
+        // Out of range or the wrong kind: the defaults, and the rest still read.
+        std::fs::write(&f, r#"{"scale": 40, "window": [10, 10], "autosaveSeconds": 0, "exportScale": -1, "audioOut": 5, "follow": false}"#).unwrap();
+        let got = Settings::load();
+        let d = Settings::defaults();
+        assert_eq!((got.scale, got.window, got.autosave_seconds, got.export_scale, got.audio_out.as_str()), (d.scale, d.window, d.autosave_seconds, d.export_scale, ""));
+        assert!(!got.follow);
+        let _ = std::fs::remove_file(&f);
+        unsafe { std::env::remove_var("MOSHPIT_SETTINGS_FILE") };
+    }
+
+    #[test]
+    fn the_interface_scale_steps_by_tenths_within_its_range() {
+        assert_eq!(scale_step(1.0, 1), 1.1);
+        assert_eq!(scale_step(1.0, -1), 0.9);
+        // From an odd scale (Ctrl + / Ctrl - leave any) to the next tenth.
+        assert_eq!(scale_step(1.26, 1), 1.4);
+        assert_eq!(scale_step(0.7, -1), 0.7);
+        assert_eq!(scale_step(2.0, 1), 2.0);
+    }
 }

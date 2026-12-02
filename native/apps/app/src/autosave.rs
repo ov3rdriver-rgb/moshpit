@@ -23,8 +23,17 @@ pub fn dir() -> Option<PathBuf> {
     Some(base.join("moshpit-native").join("autosave"))
 }
 
+/// Seconds between snapshots as Settings has it (f64 bits; 30 until set).
+static SECONDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Set the time between snapshots (Settings); `MOSHPIT_AUTOSAVE_SECONDS` still wins.
+pub fn set_interval(seconds: f64) {
+    SECONDS.store(seconds.max(1.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
 fn interval() -> Duration {
-    let s = std::env::var("MOSHPIT_AUTOSAVE_SECONDS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or(30.0);
+    let set = f64::from_bits(SECONDS.load(std::sync::atomic::Ordering::Relaxed));
+    let s = std::env::var("MOSHPIT_AUTOSAVE_SECONDS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or(if set >= 1.0 { set } else { 30.0 });
     Duration::from_secs_f64(s)
 }
 

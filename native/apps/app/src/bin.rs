@@ -1,5 +1,6 @@
 //! The bin: the project's media. Import (or drop files on the window), put an item on the timeline at the playhead
-//! (double-click or ➕), remove one nothing uses.
+//! (double-click or ➕), find one by name, sort them, rename one, show its file in Explorer, point it at another
+//! file, remove one nothing uses (or all of those at once).
 
 use crate::theme::{self, T};
 use crate::{Action, Snap};
@@ -39,8 +40,52 @@ fn detail(m: &Value) -> String {
     }
 }
 
+/// The order the bin lists its media in.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Sort {
+    /// As they were added.
+    #[default]
+    Added,
+    Name,
+    /// Videos, pictures, sounds, generators: each kind together.
+    Kind,
+    /// The ones no clip uses first.
+    Unused,
+}
+
+const SORTS: [(Sort, &str); 4] = [(Sort::Added, "as added"), (Sort::Name, "by name"), (Sort::Kind, "by kind"), (Sort::Unused, "unused first")];
+
+/// What the bin shows of `media`: the ones whose name or kind holds every word of `search`, in `sort` order
+/// (ties stay in the order added). `uses` counts the clips using an item.
+pub fn listed<'a>(media: &'a [Value], search: &str, sort: Sort, uses: &dyn Fn(&str) -> usize) -> Vec<&'a Value> {
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    let mut v: Vec<&Value> = media
+        .iter()
+        .filter(|m| {
+            let hay = format!("{} {} {}", m["name"].as_str().unwrap_or(""), kind(m), m["origin"].as_str().unwrap_or("")).to_lowercase();
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .collect();
+    match sort {
+        Sort::Added => {}
+        Sort::Name => v.sort_by_key(|m| m["name"].as_str().unwrap_or("").to_lowercase()),
+        Sort::Kind => v.sort_by_key(|m| ["video", "image", "audio", "generator"].iter().position(|k| *k == kind(m)).unwrap_or(9)),
+        Sort::Unused => v.sort_by_key(|m| uses(m["id"].as_str().unwrap_or("")) > 0),
+    }
+    v
+}
+
+/// The bin's own state: what is searched for, the order, and the item being renamed (its id and the text so far).
+#[derive(Default)]
+pub struct View {
+    pub search: String,
+    pub sort: Sort,
+    rename: Option<(String, String)>,
+}
+
+impl View {
 /// The bin; returns its rows' rectangles ({id: [l, t, r, b]}) for the control API.
-pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, actions: &mut Vec<Action>) -> Value {
+pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, actions: &mut Vec<Action>) -> Value {
     let mut rects = serde_json::Map::new();
     ui.horizontal(|ui| {
         theme::heading(ui, "Bin");
@@ -101,8 +146,32 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
         ui.label(RichText::new("Drop images, videos or songs here.").color(T.dim));
         return Value::Object(rects);
     }
+    // Find and sort; remove everything nothing uses.
+    let unused: Vec<String> = media.iter().filter_map(|m| m["id"].as_str()).filter(|id| uses_of(s, id) == 0).map(str::to_string).collect();
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("find…").desired_width(90.0)).on_hover_text("Show only the media whose name or kind (video, image, audio, generator) holds these words");
+        if !self.search.is_empty() && ui.small_button("x").on_hover_text("Show everything").clicked() {
+            self.search.clear();
+        }
+        egui::ComboBox::from_id_salt("bin-sort").selected_text(SORTS.iter().find(|x| x.0 == self.sort).map_or("", |x| x.1)).width(86.0).show_ui(ui, |ui| {
+            for (sort, label) in SORTS {
+                ui.selectable_value(&mut self.sort, sort, label);
+            }
+        });
+        if ui.add_enabled(!unused.is_empty(), egui::Button::new(format!("Remove unused ({})", unused.len())).small()).on_hover_text("Take every item no clip uses out of the project (the files stay on disk; one undo brings them back)").clicked() {
+            let key = format!("unused:{}", s.rev);
+            for id in &unused {
+                actions.push(Action::Merged("media.remove".into(), json!({ "media": id }), key.clone()));
+            }
+            actions.push(Action::EndMerge);
+        }
+    });
+    let shown = listed(&media, &self.search, self.sort, &|id| uses_of(s, id));
+    if shown.is_empty() {
+        ui.label(RichText::new("Nothing here by that name.").color(T.dim));
+    }
     egui::ScrollArea::vertical().id_salt("bin").max_height(ui.available_height() * 0.6).show(ui, |ui| {
-        for m in &media {
+        for m in shown {
             let id = m["id"].as_str().unwrap_or("").to_string();
             let r = ui
                 .horizontal(|ui| {
@@ -134,8 +203,23 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
                     }
                     ui.vertical(|ui| {
                         let picked = s.bin_sel.as_deref() == Some(id.as_str());
-                        let name = RichText::new(m["name"].as_str().unwrap_or("?"));
-                        ui.label(if picked { name.color(T.accent).strong() } else { name });
+                        if self.rename.as_ref().is_some_and(|r| r.0 == id) {
+                            // Renaming: Enter (or a click away) keeps the name, Esc leaves it.
+                            let (_, text) = self.rename.as_mut().unwrap();
+                            let r = ui.add(egui::TextEdit::singleline(text).desired_width(140.0));
+                            r.request_focus();
+                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                self.rename = None;
+                            } else if r.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                let (_, text) = self.rename.take().unwrap();
+                                if !text.trim().is_empty() && text.trim() != m["name"].as_str().unwrap_or("") {
+                                    actions.push(Action::Run("media.set".into(), json!({ "media": id, "name": text.trim() })));
+                                }
+                            }
+                        } else {
+                            let name = RichText::new(m["name"].as_str().unwrap_or("?"));
+                            ui.label(if picked { name.color(T.accent).strong() } else { name });
+                        }
                         // Where it came from (when not a file), how many clips use it, and its tempo and key.
                         let uses = uses_of(s, &id);
                         let mut line = format!("{} · {}", kind(m), detail(m));
@@ -185,6 +269,27 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
                     actions.push(Action::TakePalette(id.clone()));
                     ui.close();
                 }
+                if ui.button("Rename").clicked() {
+                    self.rename = Some((id.clone(), m["name"].as_str().unwrap_or("").to_string()));
+                    ui.close();
+                }
+                // A file on disk: where it is, and another file in its place (every clip using it follows).
+                if let Some(path) = m["path"].as_str().filter(|p| !p.is_empty()) {
+                    if ui.button("Show in Explorer").on_hover_text(path).clicked() {
+                        crate::exports::reveal(std::path::Path::new(path));
+                        ui.close();
+                    }
+                    if ui.button("Replace the file…").on_hover_text("Point this item at another file: every clip using it follows").clicked() {
+                        let mut d = rfd::FileDialog::new();
+                        if let Some(dir) = std::path::Path::new(path).parent() {
+                            d = d.set_directory(dir);
+                        }
+                        if let Some(f) = d.pick_file() {
+                            actions.push(Action::Relink(Some(id.clone()), f));
+                        }
+                        ui.close();
+                    }
+                }
                 if ui.button("Remove from the project").clicked() {
                     actions.push(Action::Run("media.remove".into(), json!({ "media": id })));
                     ui.close();
@@ -193,4 +298,46 @@ pub fn show(ui: &mut egui::Ui, s: &Snap, thumbs: &mut crate::thumbs::Thumbs, act
         }
     });
     Value::Object(rects)
+}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn media() -> Vec<Value> {
+        vec![
+            json!({ "id": "a", "name": "Street loop", "video": { "duration": 4 } }),
+            json!({ "id": "b", "name": "amen break", "audio": { "duration": 8 } }),
+            json!({ "id": "c", "name": "Cover photo" }),
+            json!({ "id": "d", "name": "Blue", "origin": "generator", "generator": { "type": "solid" } }),
+        ]
+    }
+
+    fn ids(v: Vec<&Value>) -> Vec<&str> {
+        v.into_iter().map(|m| m["id"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn the_bin_finds_by_name_and_kind() {
+        let m = media();
+        let none = |_: &str| 0;
+        assert_eq!(ids(listed(&m, "", Sort::Added, &none)), ["a", "b", "c", "d"]);
+        assert_eq!(ids(listed(&m, "LOOP", Sort::Added, &none)), ["a"]);
+        assert_eq!(ids(listed(&m, "audio", Sort::Added, &none)), ["b"]);
+        assert_eq!(ids(listed(&m, "generator", Sort::Added, &none)), ["d"]);
+        // Every word must be there.
+        assert_eq!(ids(listed(&m, "cover image", Sort::Added, &none)), ["c"]);
+        assert!(listed(&m, "cover video", Sort::Added, &none).is_empty());
+    }
+
+    #[test]
+    fn the_bin_sorts() {
+        let m = media();
+        let used = |id: &str| if id == "a" || id == "c" { 2 } else { 0 };
+        assert_eq!(ids(listed(&m, "", Sort::Name, &used)), ["b", "d", "c", "a"]);
+        assert_eq!(ids(listed(&m, "", Sort::Kind, &used)), ["a", "c", "b", "d"]);
+        // Unused first, each group in the order added.
+        assert_eq!(ids(listed(&m, "", Sort::Unused, &used)), ["b", "d", "a", "c"]);
+    }
 }

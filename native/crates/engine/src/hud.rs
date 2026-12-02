@@ -37,7 +37,7 @@ impl R {
 // ---------- shapes (unit space: the transform scales them) ----------
 
 thread_local! {
-    /// How far every shape is drawn inside its outline (unit space). An outlined glyph is drawn whole, then drawn
+    /// How far every shape is drawn inside its outline, as a share of its own width (so thin lines hollow too). An outlined glyph is drawn whole, then drawn
     /// again inset and cut away, leaving one contour round the union of its shapes. Set only by draw_glyph, for
     /// the length of one pass.
     static INSET: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
@@ -90,7 +90,7 @@ fn trace_round(x: &mut Ctx, pts: &[(f64, f64)], r: f64, closed: bool) {
 
 /// A closed stroked outline `t` wide, inset as the rest.
 fn closed_line(x: &mut Ctx, pts: &[(f64, f64)], t: f64) {
-    let t = t - 2.0 * inset();
+    let t = t * (1.0 - 2.0 * inset());
     if t <= 0.0 || pts.len() < 3 {
         return;
     }
@@ -112,14 +112,12 @@ fn trace(x: &mut Ctx, pts: &[(f64, f64)]) {
 
 /// A filled polygon (inset: pulled toward its middle).
 fn poly(x: &mut Ctx, pts: &[(f64, f64)]) {
-    let k = inset();
-    let pts: Vec<(f64, f64)> = if k > 0.0 {
+    let frac = inset();
+    let pts: Vec<(f64, f64)> = if frac > 0.0 {
         let n = pts.len() as f64;
         let (cx, cy) = (pts.iter().map(|p| p.0).sum::<f64>() / n, pts.iter().map(|p| p.1).sum::<f64>() / n);
         let size = pts.iter().map(|p| ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt()).fold(f64::MAX, f64::min);
-        if size <= k * 1.5 {
-            return;
-        }
+        let k = frac * size * 0.7;
         pts.iter()
             .map(|p| {
                 let d = ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt().max(1e-9);
@@ -138,7 +136,7 @@ fn poly(x: &mut Ctx, pts: &[(f64, f64)]) {
 
 /// A stroked path `t` wide (inset: thinner, and its ends drawn back).
 fn line(x: &mut Ctx, pts: &[(f64, f64)], t: f64) {
-    let k = inset();
+    let k = inset() * t;
     let t = t - 2.0 * k;
     if t <= 0.0 || pts.len() < 2 {
         return;
@@ -174,7 +172,7 @@ fn line(x: &mut Ctx, pts: &[(f64, f64)], t: f64) {
 /// A band: a path `t` wide whose ends are cut at 45° (`tips`: which side each end's cut leans to, 0 for square).
 fn band(x: &mut Ctx, pts: &[(f64, f64)], t: f64, tips: (i8, i8)) {
     line(x, pts, t);
-    let k = inset();
+    let k = inset() * t;
     let t = t - 2.0 * k;
     if t <= 0.0 || pts.len() < 2 {
         return;
@@ -213,7 +211,7 @@ fn poly_raw(x: &mut Ctx, pts: &[(f64, f64)]) {
 
 /// A filled dot, and a ring (a stroked circle), inset as the rest.
 fn dot(x: &mut Ctx, cx: f64, cy: f64, r: f64) {
-    let r = r - inset();
+    let r = r * (1.0 - 2.0 * inset());
     if r > 0.0 {
         x.begin_path();
         x.circle(cx, cy, r);
@@ -222,7 +220,7 @@ fn dot(x: &mut Ctx, cx: f64, cy: f64, r: f64) {
 }
 
 fn ring(x: &mut Ctx, cx: f64, cy: f64, rx: f64, ry: f64, t: f64) {
-    let t = t - 2.0 * inset();
+    let t = t * (1.0 - 2.0 * inset());
     if t > 0.0 {
         x.set_line_width(t);
         x.begin_path();
@@ -233,7 +231,7 @@ fn ring(x: &mut Ctx, cx: f64, cy: f64, rx: f64, ry: f64, t: f64) {
 
 /// A filled rectangle, inset.
 fn rect(x: &mut Ctx, x0: f64, y0: f64, w: f64, h: f64) {
-    let k = inset();
+    let k = inset() * w.min(h);
     if w > 2.0 * k && h > 2.0 * k {
         x.fill_rect(x0 + k, y0 + k, w - 2.0 * k, h - 2.0 * k);
     }
@@ -348,7 +346,7 @@ pub fn draw_glyph(x: &mut Ctx, w: f64, h: f64, p: &Params) {
         x.save();
         x.translate(w / 2.0, h / 2.0);
         x.rotate(p.num("rot") * PI / 180.0);
-        INSET.with(|c| c.set(k * weight));
+        INSET.with(|c| c.set(k));
         ROUND.with(|c| c.set(p.num("round").clamp(0.0, 1.0)));
         if wide {
             x.scale(bw, bh);
@@ -366,7 +364,7 @@ pub fn draw_glyph(x: &mut Ctx, w: f64, h: f64, p: &Params) {
     x.set_alpha(p.num("alpha"));
     x.set_fill(&ink);
     x.set_stroke(&ink);
-    let wall = p.num("wall").clamp(0.05, 0.5);
+    let wall = p.num("wall").clamp(0.05, 0.45);
     match fill.as_str() {
         "outline" => {
             pass(x, 0.0);
@@ -460,7 +458,10 @@ fn seg_dist(a: Pt, b: Pt, c: Pt, d: Pt) -> f64 {
     };
     let cross = |o: Pt, p: Pt, q: Pt| (p.0 - o.0) * (q.1 - o.1) - (p.1 - o.1) * (q.0 - o.0);
     let (d1, d2, d3, d4) = (cross(c, d, a), cross(c, d, b), cross(a, b, c), cross(a, b, d));
-    if ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) {
+    // Crossing: each segment's ends strictly either side of the other (segments along one line never count: their
+    // cross products are rounding noise, and their distance is their ends').
+    let apart = |p: f64, q: f64| (p > 1e-12 && q < -1e-12) || (p < -1e-12 && q > 1e-12);
+    if apart(d1, d2) && apart(d3, d4) {
         return 0.0;
     }
     pt(a, c, d).min(pt(b, c, d)).min(pt(c, a, b)).min(pt(d, a, b))
@@ -751,7 +752,10 @@ fn emblem(x: &mut Ctx, r: &mut R, e: &Emblem, weight: f64) {
                 break;
             }
             let half = e.arc_span * PI / e.arcs as f64;
-            let tips = (tip(r), tip(r));
+            // Each bracket is the same either side of its middle (its cut tips lean opposite ways); a pinwheel's lean
+            // the same way round.
+            let end = tip(r);
+            let tips = if arrange == "pinwheel" || end.abs() != 1 { (end, end) } else { (end, -end) };
             for k in 0..e.arcs {
                 let mid = k as f64 * 2.0 * PI / e.arcs as f64 + if ring % 2 == 1 { PI / e.arcs as f64 } else { 0.0 };
                 let pts = oct_arc(rad, mid - half, mid + half, long);
@@ -783,16 +787,25 @@ fn emblem(x: &mut Ctx, r: &mut R, e: &Emblem, weight: f64) {
             })
             .collect()
     };
-    // Whether a path (two points or more, `hw` its half width) keeps clear: of everything placed, of its own other
-    // copies, of itself (bar neighbouring segments) and of the centre piece. `relax` scales the room asked for.
+    // Whether a path (two points or more, `hw` its half width) still keeps clear after its newest step: of what
+    // was there before the bands (brackets, the ring, dots), of the bands placed, of its own other copies, of
+    // itself (bar the step before) and of the centre piece. `relax` scales the room asked for. Only the newest
+    // step is checked (the earlier ones were, as they were added), and where the copies are turns and mirrors of
+    // each other, only the first copy's against the bands (the others' are the same checks, turned).
+    let fixed_n = placed.len();
     let fits = |pts: &[Pt], placed: &[(Pt, Pt, f64)], relax: f64, hw: f64| -> bool {
         let clear = clear * relax;
         let segs = copies_of(pts, 2.0 * hw);
-        let hits_kept = segs.iter().flatten().any(|(a, b)| placed.iter().any(|(c, d, w)| seg_dist(*a, *b, *c, *d) < hw + w + clear));
-        let hits_self = (0..segs.len()).any(|i| (i + 1..segs.len()).any(|j| segs[i].iter().any(|(a, b)| segs[j].iter().any(|(c, d)| seg_dist(*a, *b, *c, *d) < 2.0 * hw + clear))));
-        let within = segs.iter().any(|s| (0..s.len()).any(|i| (i + 2..s.len()).any(|j| seg_dist(s[i].0, s[i].1, s[j].0, s[j].1) < 2.0 * hw + clear * 0.5)));
-        let hits_centre = centre_r > 0.0 && segs.iter().flatten().any(|(a, b)| seg_dist(*a, *b, (0.0, 0.0), (0.0, 0.0)) < centre_r + hw + clear);
-        !(hits_kept || hits_self || within || hits_centre)
+        let last = segs[0].len() - 1;
+        let news: Vec<(Pt, Pt)> = segs.iter().map(|s| s[last]).collect();
+        let (fixed, bands) = placed.split_at(fixed_n);
+        let lead = if cells { news.len() } else { 1 };
+        let hits_fixed = news.iter().any(|(a, b)| fixed.iter().any(|(c, d, w)| seg_dist(*a, *b, *c, *d) < hw + w + clear));
+        let hits_kept = news[..lead].iter().any(|(a, b)| bands.iter().any(|(c, d, w)| seg_dist(*a, *b, *c, *d) < hw + w + clear));
+        let hits_self = (0..lead).any(|i| (0..segs.len()).filter(|j| *j != i).any(|j| segs[j].iter().any(|(c, d)| seg_dist(news[i].0, news[i].1, *c, *d) < 2.0 * hw + clear)));
+        let within = (0..last.saturating_sub(1)).any(|j| seg_dist(news[0].0, news[0].1, segs[0][j].0, segs[0][j].1) < 2.0 * hw + clear * 0.5);
+        let hits_centre = centre_r > 0.0 && news.iter().any(|(a, b)| seg_dist(*a, *b, (0.0, 0.0), (0.0, 0.0)) < centre_r + hw + clear);
+        !(hits_fixed || hits_kept || hits_self || within || hits_centre)
     };
     // Each band is placed, not dropped: a band that won't fit where it starts is moved (many starts are tried, the
     // roomiest of a few each time), every turn is tried at each step and a run shortened before the band ends
@@ -802,6 +815,11 @@ fn emblem(x: &mut Ctx, r: &mut R, e: &Emblem, weight: f64) {
         // This band's weight, and its half width (all of its parallel lines).
         let bt = t * (1.0 + e.vary * r.range(-0.5, 1.5)).max(0.45);
         let hw = (par as f64 * bt + (par as f64 - 1.0) * e.par_gap * bt) / 2.0;
+        // How far a band reaches past its path (its half width, and a tip), in the motif's units: paths stop that
+        // short of the design's edge.
+        let reach = (hw + 0.5 * bt) / cell_scale;
+        let lim = (0.98 * short - reach).max(0.3 * short);
+        let (lx, ly) = ((0.95 * ex - reach).max(0.3 * ex), (0.95 * ey - reach).max(0.3 * ey));
         let mut best: Vec<Pt> = vec![];
         let tries = if e.overlap { 6 } else { 110 };
         for attempt in 0..tries {
@@ -811,13 +829,14 @@ fn emblem(x: &mut Ctx, r: &mut R, e: &Emblem, weight: f64) {
                 let p = match arrange {
                     "radial" | "pinwheel" => {
                         let lo = if arrange == "pinwheel" { (0.5 * short).max(inner + 0.05) } else { (0.3 * short).max(inner + 0.05) };
-                        let rad = r.range(lo.min(0.84 * short), 0.85 * short);
+                        let hi = lim.min(0.85 * short);
+                        let rad = r.range(lo.min(hi - 0.01), hi);
                         let a = r.range(0.05, if arrange == "pinwheel" { 0.95 } else { 0.5 }) * wedge;
                         (rad * a.sin(), -rad * a.cos())
                     }
-                    "quad" => (r.range(sp * 0.4 + 0.05, 0.85) * ex, r.range(sp * 0.4 + 0.05, 0.85) * ey),
-                    "single" => (r.range(-0.8, 0.8) * ex, r.range(-0.8, 0.8) * ey),
-                    _ => (r.range(sp * 0.4 + 0.05, 0.85) * ex, r.range(-0.85, 0.85) * ey),
+                    "quad" => ((r.range(sp * 0.4 + 0.05, 0.85) * ex).min(lx), (r.range(sp * 0.4 + 0.05, 0.85) * ey).min(ly)),
+                    "single" => ((r.range(-0.8, 0.8) * ex).clamp(-lx, lx), (r.range(-0.8, 0.8) * ey).clamp(-ly, ly)),
+                    _ => ((r.range(sp * 0.4 + 0.05, 0.85) * ex).min(lx), (r.range(-0.85, 0.85) * ey).clamp(-ly, ly)),
                 };
                 let grid = local_t * 0.5;
                 ((p.0 / grid).round() * grid, (p.1 / grid).round() * grid)
@@ -866,9 +885,9 @@ fn emblem(x: &mut Ctx, r: &mut R, e: &Emblem, weight: f64) {
                             let (sx, sy) = (next.0 - p.0, next.1 - p.1);
                             let u = (-(p.0 * sx + p.1 * sy) / (sx * sx + sy * sy).max(1e-12)).clamp(0.0, 1.0);
                             let near = ((p.0 + sx * u).powi(2) + (p.1 + sy * u).powi(2)).sqrt();
-                            (next.0 * next.0 + next.1 * next.1).sqrt() <= 0.98 * short && near >= inner
+                            (next.0 * next.0 + next.1 * next.1).sqrt() <= lim && near >= inner
                         } else {
-                            next.0.abs() <= 0.95 * ex && next.1 >= -0.95 * ey + top_room && next.1 <= 0.95 * ey - bottom_room
+                            next.0.abs() <= lx && next.1 >= -ly + top_room && next.1 <= ly - bottom_room
                         };
                         if !inside {
                             continue;
@@ -908,12 +927,26 @@ fn emblem(x: &mut Ctx, r: &mut R, e: &Emblem, weight: f64) {
     // Nothing at all: one plain band, so a seed never draws an empty glyph.
     if kept.is_empty() && count > 0 && arcs.is_empty() && ring_pts.is_empty() {
         let a = 0.25 * wedge;
-        let path = if radial { vec![(0.6 * short * a.sin(), -0.6 * short * a.cos()), (0.92 * short * a.sin(), -0.92 * short * a.cos())] } else { vec![(0.5 * ex, -0.5 * ey), (0.5 * ex, 0.5 * ey)] };
-        kept.push((path, (1, -1), t));
+        // (Square ended, and short of the edge by its own width.)
+        let far = (0.95 * short - local_t).max(0.5 * short);
+        let path = if radial { vec![(0.45 * short * a.sin(), -0.45 * short * a.cos()), (far * a.sin(), -far * a.cos())] } else { vec![(0.5 * ex, -0.5 * ey), (0.5 * ex, 0.5 * ey)] };
+        kept.push((path, (0, 0), t));
     }
     // Studs at the rim (radial arrangements): without overlap, only where they stand clear of the rest.
     let stud = (radial && r.chance(e.studs)).then(|| (r.range(0.6, 0.85) * short, r.range(0.08, 0.14)));
     let stud = stud.filter(|(sr, ss)| e.overlap || !placed.iter().any(|(c, d, w)| seg_dist((0.0, -sr), (0.0, -sr), *c, *d) < ss * 1.42 + w + clear));
+    #[cfg(test)]
+    trace::LOG.with(|l| {
+        let mut l = l.borrow_mut();
+        for (band, (pts, _, bt)) in kept.iter().enumerate() {
+            let hw = (par as f64 * bt + (par as f64 - 1.0) * e.par_gap * bt) / 2.0;
+            for (copy, m) in copies.iter().enumerate() {
+                l.push(trace::Rec::Band { band, copy, pts: pts.iter().map(|p| apply(m, *p)).collect(), hw });
+            }
+        }
+        l.extend(placed[..fixed_n].iter().map(|(a, b, hw)| trace::Rec::Fixed { a: *a, b: *b, hw: *hw }));
+        l.push(trace::Rec::Emblem { centre: centre_r, asked: count, kept: kept.len(), steps: kept.iter().map(|k| k.0.len() - 1).collect() });
+    });
     for m in &copies {
         // A mirrored copy runs the other way round: its cut tips lean the other way.
         let flip = |v: i8| if v.abs() == 1 && m[0] * m[4] - m[1] * m[3] < 0.0 { -v } else { v };
@@ -1156,6 +1189,12 @@ fn slats(x: &mut Ctx, r: &mut R, s: &Set) {
     let th = pitch * (1.0 - gap);
     // How far an end rises (or falls) off its bar.
     let d = slant * pitch * 0.8;
+    // Steep ends and long tips reach past the box: the whole stack is scaled to fit.
+    let high = (n - 1) as f64 / 2.0 * pitch + d + th / 2.0;
+    let wide = 0.95 + if tips.0 == 0 { 0.0 } else { th / 2.0 };
+    let k = (0.97 / high).min(0.97 / wide).min(1.0);
+    x.save();
+    x.scale(k, k);
     for i in 0..n {
         let y = (i as f64 - (n - 1) as f64 / 2.0) * pitch;
         let off = if i % 2 == 0 { shift / 2.0 } else { -shift / 2.0 };
@@ -1165,6 +1204,7 @@ fn slats(x: &mut Ctx, r: &mut R, s: &Set) {
         let path: Vec<Pt> = if d > 0.01 { vec![(xl, y + d), (xl + st, y + d), (xl + st + d, y), (xr - st - d, y), (xr - st, y - d), (xr, y - d)] } else { vec![(xl, y), (xr, y)] };
         band(x, &path, th, tips);
     }
+    x.restore();
 }
 
 /// Ellipses turned round a core (a small emblem, a dot or nothing).
@@ -1202,6 +1242,9 @@ fn stripes(x: &mut Ctx, r: &mut R, s: &Set, aspect: f64) {
     let bw = step * s.num(r, "stWidth", 0.45, 0.65).clamp(0.05, 1.0);
     let slant = s.num(r, "stSlant", 0.4, 1.0).clamp(-2.0, 2.0) / aspect;
     let gaps = s.num(r, "stGaps", 0.0, 0.15).clamp(0.0, 0.95);
+    // The slant leans the stripes half its width past each end: the row is narrowed to fit.
+    x.save();
+    x.scale(1.0 / (1.0 + slant.abs() / 2.0), 1.0);
     for i in 0..n {
         if r.chance(gaps) {
             continue;
@@ -1209,6 +1252,7 @@ fn stripes(x: &mut Ctx, r: &mut R, s: &Set, aspect: f64) {
         let x0 = -1.0 + i as f64 * step + slant / 2.0;
         poly(x, &[(x0, -1.0), (x0 + bw, -1.0), (x0 + bw - slant, 1.0), (x0 - slant, 1.0)]);
     }
+    x.restore();
 }
 
 /// A barcode: bars a few units wide with gaps, some full height (guard bars).
@@ -1384,25 +1428,61 @@ pub fn draw_panel(x: &mut Ctx, w: f64, h: f64, p: &Params) {
     for i in (1..4).rev() {
         order.swap(i, r.int(0, i as i64) as usize);
     }
-    let reserved = if tabs > 0 { tab_corner } else { None };
-    let mut open: Vec<usize> = order.iter().copied().filter(|c| Some(*c) != reserved).collect();
+    // The tabs' corners (the one chosen first), kept plain, with room for the tab along both their edges.
+    let tab_side = if pw > ph * 2.0 { ph } else { short * p.num("tabSize").clamp(0.1, 0.6) };
+    let tab_corners: Vec<usize> = tab_corner.into_iter().chain(order.iter().copied().filter(|c| Some(*c) != tab_corner)).take(tabs).collect();
+    // (A tab as long as an edge, a strip's end, needs the corner at the edge's other end plain as well.)
+    let mut plain = tab_corners.clone();
+    for c in &tab_corners {
+        if tab_side >= 0.9 * lens[*c] {
+            plain.push((*c + 1) % 4);
+        }
+        if tab_side >= 0.9 * lens[(*c + 3) % 4] {
+            plain.push((*c + 3) % 4);
+        }
+    }
+    let mut open: Vec<usize> = order.iter().copied().filter(|c| !plain.contains(c)).collect();
     let mut corners = [Corner::Plain; 4];
     // What the corners take of each edge, at its start and at its end.
     let (mut head, mut tail) = ([0.0f64; 4], [0.0f64; 4]);
+    for c in &tab_corners {
+        head[*c] += tab_side * 1.05;
+        tail[(*c + 3) % 4] += tab_side * 1.05;
+        // A tab as long as an edge also lies along the edge past that edge's other corner.
+        if tab_side >= 0.9 * lens[*c] {
+            head[(*c + 1) % 4] += tab_side * 1.05;
+        }
+        if tab_side >= 0.9 * lens[(*c + 3) % 4] {
+            tail[(*c + 2) % 4] += tab_side * 1.05;
+        }
+    }
     let shoulder_len = p.num("shLen").clamp(0.05, 0.9);
+    // How deep each edge has been stepped in: steps on facing edges together never take more than 70% of the
+    // plate between them (they would meet, and the outline cross itself).
+    let mut deep = [0.0f64; 4];
+    let across = [ph, pw, ph, pw];
     for _ in 0..(p.num("shoulders").round().max(0.0) as usize).min(open.len()) {
         let c = open.remove(0);
         // The edge arriving at the corner, and the stepped one: it, or the edge leaving.
         let arriving = (c + 3) % 4;
         let out = r.chance(0.4);
         let stepped = if out { c } else { arriving };
-        let d = short * r.range(0.08, 0.12 + 0.45 * depth).min(0.6);
+        let d = (short * r.range(0.08, 0.12 + 0.45 * depth).min(0.6)).min(0.7 * across[stepped] - deep[(stepped + 2) % 4]);
+        if d < short * 0.04 {
+            continue;
+        }
+        // The edge beside the stepped one is shortened by the step: it needs that much left.
+        let beside = if out { arriving } else { c };
+        if lens[beside] - head[beside] - tail[beside] - d < short * 0.08 {
+            continue;
+        }
         let room = lens[stepped] - head[stepped] - tail[stepped] - 2.0 * d - short * 0.1;
         let a = (lens[stepped] * shoulder_len * r.range(0.7, 1.15)).min(room);
         if a < short * 0.04 {
             continue;
         }
         corners[c] = Corner::Shoulder { a, d, out };
+        deep[stepped] = deep[stepped].max(d);
         if out {
             head[c] += a + d;
             tail[arriving] += d;
@@ -1426,19 +1506,23 @@ pub fn draw_panel(x: &mut Ctx, w: f64, h: f64, p: &Params) {
     let notch_len = p.num("ntLen").clamp(0.03, 0.8);
     let mut notches: [Vec<(f64, f64, f64)>; 4] = Default::default();
     let mut made = 0;
-    for _ in 0..want * 6 {
+    for _ in 0..want * 30 {
         if made >= want {
             break;
         }
         let e = r.int(0, 3) as usize;
         let len = lens[e];
         let d = short * r.range(0.04, 0.06 + 0.16 * depth);
+        if d > 0.7 * across[e] - deep[(e + 2) % 4] {
+            continue;
+        }
         let half = len * notch_len / 2.0 * r.range(0.7, 1.2);
         let mid = r.range(0.2, 0.8) * len;
         let (s0, s1) = (mid - half, mid + half);
         let ramp = if square { 0.0 } else { d };
         if s0 > head[e] + d && s1 < len - tail[e] - d && s1 - s0 > 2.0 * ramp + d * 0.5 && notches[e].iter().all(|n| s1 < n.0 - d * 2.0 || s0 > n.1 + d * 2.0) {
             notches[e].push((s0, s1, d));
+            deep[e] = deep[e].max(d);
             made += 1;
         }
     }
@@ -1504,34 +1588,31 @@ pub fn draw_panel(x: &mut Ctx, w: f64, h: f64, p: &Params) {
         x.fill();
     }
     // Ink tabs: blocks set into corners, each with a rounded window (clipped to the plate).
+    #[allow(unused_mut)]
+    let mut tab_log: Vec<(usize, (f64, f64), f64)> = vec![];
     if tabs > 0 {
         rounded_path(x, &pts, round);
         x.clip();
-        let tab_size = p.num("tabSize").clamp(0.1, 0.6);
         let window = p.bool("tabWindow");
-        let mut tried: Vec<usize> = tab_corner.into_iter().collect();
-        tried.extend(order.iter().copied().filter(|c| Some(*c) != tab_corner));
-        let mut made = 0;
-        for i in tried {
-            if made >= tabs {
-                break;
-            }
+        for i in tab_corners.iter().copied() {
             if !matches!(corners[i], Corner::Plain) {
                 continue;
             }
             // Square: on a strip, as tall as the strip.
-            let q = if pw > ph * 2.0 { ph } else { short * tab_size };
+            let q = tab_side;
             let c = box_corners[i];
             let tx = if c.0 > x0 + pw / 2.0 { c.0 - q } else { c.0 };
             let ty = if c.1 > y0 + ph / 2.0 { c.1 - q } else { c.1 };
             // Only where it fits whole: a step or notch near the corner would cut into it.
-            let e = round.max(1.0);
-            let fits = [(tx + e, ty + e), (tx + q - e, ty + e), (tx + q - e, ty + q - e), (tx + e, ty + q - e), (tx + q / 2.0, ty + e), (tx + e, ty + q / 2.0), (tx + q - e, ty + q / 2.0), (tx + q / 2.0, ty + q - e)]
-                .iter()
-                .all(|at| inside(&pts, *at));
+            let e = q * 0.01;
+            let fits = (0..=8).all(|i| {
+                let s = e + (q - 2.0 * e) * i as f64 / 8.0;
+                [(tx + s, ty + e), (tx + s, ty + q - e), (tx + e, ty + s), (tx + q - e, ty + s)].iter().all(|at| inside(&pts, *at))
+            });
             if !fits {
                 continue;
             }
+            tab_log.push((i, (tx, ty), q));
             x.set_fill(&ink);
             x.fill_rect(tx, ty, q, q);
             if window {
@@ -1540,10 +1621,41 @@ pub fn draw_panel(x: &mut Ctx, w: f64, h: f64, p: &Params) {
                 rounded_path(x, &chamfer(tx + m, ty + m, q - 2.0 * m, q - 2.0 * m, 0.0), q * 0.08);
                 x.fill();
             }
-            made += 1;
         }
     }
     x.restore();
+    #[cfg(test)]
+    trace::LOG.with(|l| {
+        l.borrow_mut().push(trace::Rec::Panel {
+            pts: pts.clone(),
+            shoulders: corners.iter().filter(|c| matches!(c, Corner::Shoulder { .. })).count(),
+            cuts: corners.iter().filter(|c| matches!(c, Corner::Cut(_))).count(),
+            notches: notches.iter().map(Vec::len).sum(),
+            tabs: tab_log,
+        })
+    });
+}
+
+/// What a design was made of, kept for the tests (the geometry before it is drawn).
+#[cfg(test)]
+pub(crate) mod trace {
+    #[derive(Clone, Debug)]
+    pub enum Rec {
+        /// One copy of an emblem's band: its path and half width.
+        Band { band: usize, copy: usize, pts: Vec<(f64, f64)>, hw: f64 },
+        /// What an emblem's bands keep clear of (a bracket, the ring, a dot): a segment and its half width.
+        Fixed { a: (f64, f64), b: (f64, f64), hw: f64 },
+        /// An emblem: its centre piece's radius, the bands asked for and placed, and each one's steps.
+        Emblem { centre: f64, asked: usize, kept: usize, steps: Vec<usize> },
+        /// A panel: its outline, what it was given, and its tabs (corner, top left, side).
+        Panel { pts: Vec<(f64, f64)>, shoulders: usize, cuts: usize, notches: usize, tabs: Vec<(usize, (f64, f64), f64)> },
+    }
+    thread_local! {
+        pub static LOG: std::cell::RefCell<Vec<Rec>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    pub fn take() -> Vec<Rec> {
+        LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
 }
 
 /// Whether a point is inside a polygon (even-odd).
@@ -1588,6 +1700,10 @@ fn rounded_path(x: &mut Ctx, pts: &[(f64, f64)], r: f64) {
     }
     x.close_path();
 }
+
+#[cfg(test)]
+#[path = "hud_tests.rs"]
+mod more_tests;
 
 #[cfg(test)]
 mod tests {

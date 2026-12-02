@@ -63,6 +63,9 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         // Glyphs: each kind's own settings show for that kind (none while the seed picks the kind), and within a
         // kind only the ones its other settings use.
         ("glyph", "wall") => s(p, "fill").contains("outline") || s(p, "fill") == "any",
+        // Slats, stripes and barcodes are solid bars (no line to weigh); a barcode's have no corners to round.
+        ("glyph", "weight") => !matches!(s(p, "kind"), "slats" | "stripes" | "barcode"),
+        ("glyph", "round") => s(p, "kind") != "barcode",
         ("glyph", k) if glyph_kind(k).is_some() => {
             let kind = glyph_kind(k).unwrap_or("");
             let arrange = s(p, "arrange");
@@ -95,7 +98,9 @@ pub fn visible(kind: &str, key: &str, p: &Value) -> bool {
         ("panel", "ntLen") => truthy(p, "notches"),
         ("panel", "depth" | "ramp") => truthy(p, "shoulders") || truthy(p, "notches"),
         ("panel", "tabs") => s(p, "fill") != "outline",
-        ("panel", "tabSize" | "tabCorner" | "tabWindow") => s(p, "fill") != "outline" && truthy(p, "tabs"),
+        ("panel", "tabCorner" | "tabWindow" | "ink") => s(p, "fill") != "outline" && truthy(p, "tabs"),
+        // (A strip's tab is as tall as the strip.)
+        ("panel", "tabSize") => s(p, "fill") != "outline" && truthy(p, "tabs") && !matches!(s(p, "layout"), "strip" | "wide"),
         ("panel", "line") => s(p, "fill") == "outline",
         // The native image modes.
         ("halftone", "ink") => s(p, "mode") == "ink",
@@ -172,5 +177,151 @@ mod tests {
         assert!(visible("track", "pinX", &json!({ "pinOn": true })));
         assert!(!visible("track", "pinX", &json!({ "pinOn": false })));
         assert!(visible("rgb", "rx", &json!({})), "params without a rule always show");
+    }
+}
+
+#[cfg(test)]
+mod generator_tests {
+    //! The Glyph and Panel generators' settings in the rack: every one shows somewhere, belongs to one kind, and
+    //! changes the picture where it shows (a slider that is shown must do something).
+
+    use super::{visible, with_defaults};
+    use engine::generators::{draw_generator, generator};
+    use engine::params::Kind;
+    use serde_json::{Value, json};
+
+    const SHARED: [&str; 12] = ["seed", "kind", "fill", "wall", "weight", "round", "size", "rot", "color", "alpha", "bg", "bgAlpha"];
+
+    fn with(base: &Value, more: &Value) -> Value {
+        let mut v = base.clone();
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    }
+
+    /// States to look for a setting in: plain, and with the things that reveal others switched on.
+    fn states(generator: &str) -> Vec<Value> {
+        if generator == "panel" {
+            return vec![json!({}), json!({ "fill": "outline" }), json!({ "tabs": 1, "shoulders": 2, "notches": 2, "cuts": 1 })];
+        }
+        vec![
+            json!({}),
+            json!({ "fill": "outline" }),
+            json!({ "arrange": "radial", "parallel": 2, "arcs": 2, "ring": true, "teeth": 6, "accDots": 3, "centre": "dots", "frSlash": true, "frMark": "chevrons", "frInside": "emblem", "orCore": "emblem" }),
+            json!({ "arrange": "grid" }),
+            json!({ "arrange": "row" }),
+            json!({ "arrange": "quad", "centre": "square" }),
+            json!({ "frMark": "ticks" }),
+            json!({ "arrange": "mirror", "parallel": 2, "centre": "dots" }),
+            json!({ "arrange": "radial", "centre": "square", "overlap": true }),
+        ]
+    }
+
+    fn shown(generator: &str, key: &str, p: &Value) -> bool {
+        let def = generator_def(generator);
+        visible(generator, key, &with_defaults(&def.params, p))
+    }
+
+    fn generator_def(name: &str) -> &'static engine::generators::GeneratorDef {
+        generator(name).unwrap()
+    }
+
+    /// Other values to try for a setting.
+    fn others(kind: &Kind) -> Vec<Value> {
+        match kind {
+            Kind::Number { min, max, default, .. } => [*min, *max, (min + max) / 2.0, min + 0.37 * (max - min)].into_iter().filter(|v| (v - default).abs() > 1e-9).map(|v| json!(v)).collect(),
+            Kind::Enum { options, default } => options.iter().filter(|o| *o != default).map(|o| json!(o)).collect(),
+            Kind::Bool { default } => vec![json!(!default)],
+            Kind::Color { .. } => vec![json!("#12ab34")],
+            _ => vec![],
+        }
+    }
+
+    /// Whether changing `key` from `base` changes the picture, for some value and seed.
+    fn matters(generator: &str, base: &Value, key: &str, kind: &Kind) -> bool {
+        (1..=5).any(|seed| {
+            let b = with(base, &json!({ "seed": seed }));
+            // (Panels larger: an outline a pixel wide is as thin as it gets.)
+            let n = if generator == "panel" { 384 } else { 128 };
+            let plain = draw_generator(generator, b.as_object().unwrap(), n, n);
+            others(kind).iter().any(|v| draw_generator(generator, with(&b, &json!({ key: v })).as_object().unwrap(), n, n).data != plain.data)
+        })
+    }
+
+    #[test]
+    fn every_glyph_setting_shown_does_something() {
+        let def = generator_def("glyph");
+        let kinds: Vec<&str> = engine::hud::GLYPH_KINDS[1..].to_vec();
+        let (mut dead, mut seen) = (vec![], std::collections::BTreeSet::new());
+        for kind in &kinds {
+            // A background that shows, so its colour matters.
+            let base = json!({ "kind": kind, "bgAlpha": 0.5 });
+            for d in &def.params {
+                if matches!(d.key, "seed" | "kind") {
+                    continue;
+                }
+                // (In any state that shows it: where the seed chooses, say, the centre, a setting of one kind of centre
+                // only matters for the seeds that chose it.)
+                let shown_in: Vec<Value> = states("glyph").into_iter().map(|s| with(&base, &s)).filter(|p| shown("glyph", d.key, p)).collect();
+                if shown_in.is_empty() {
+                    continue;
+                }
+                seen.insert(d.key);
+                if !shown_in.iter().any(|state| matters("glyph", state, d.key, &d.kind)) {
+                    dead.push(format!("{kind}: {} ({})", d.label, d.key));
+                }
+            }
+        }
+        let never: Vec<&str> = def.params.iter().map(|d| d.key).filter(|k| !matches!(*k, "seed" | "kind") && !seen.contains(k)).collect();
+        assert!(never.is_empty(), "settings that never show: {never:?}");
+        assert!(dead.is_empty(), "settings that show but change nothing:\n{}", dead.join("\n"));
+    }
+
+    #[test]
+    fn every_panel_setting_shown_does_something() {
+        let def = generator_def("panel");
+        let (mut dead, mut seen) = (vec![], std::collections::BTreeSet::new());
+        for layout in &engine::hud::PANEL_LAYOUTS[1..] {
+            for d in &def.params {
+                if matches!(d.key, "seed" | "layout") {
+                    continue;
+                }
+                let base = json!({ "layout": layout });
+                let shown_in: Vec<Value> = states("panel").into_iter().map(|s| with(&base, &s)).filter(|p| shown("panel", d.key, p)).collect();
+                if shown_in.is_empty() {
+                    continue;
+                }
+                seen.insert(d.key);
+                if !shown_in.iter().any(|state| matters("panel", state, d.key, &d.kind)) {
+                    dead.push(format!("{layout}: {} ({})", d.label, d.key));
+                }
+            }
+        }
+        let never: Vec<&str> = def.params.iter().map(|d| d.key).filter(|k| !matches!(*k, "seed" | "layout") && !seen.contains(k)).collect();
+        assert!(never.is_empty(), "settings that never show: {never:?}");
+        assert!(dead.is_empty(), "settings that show but change nothing:\n{}", dead.join("\n"));
+    }
+
+    /// The seed picking the kind shows the shared settings only; every other setting belongs to exactly one kind.
+    #[test]
+    fn a_glyph_setting_belongs_to_one_kind() {
+        let def = generator_def("glyph");
+        for d in &def.params {
+            let any = states("glyph").into_iter().any(|s| shown("glyph", d.key, &with(&json!({ "kind": "any" }), &s)));
+            assert_eq!(any, SHARED.contains(&d.key), "{} with the kind left to the seed", d.key);
+            let kinds: Vec<&str> = engine::hud::GLYPH_KINDS[1..].iter().copied().filter(|k| states("glyph").into_iter().any(|s| shown("glyph", d.key, &with(&json!({ "kind": k }), &s)))).collect();
+            if SHARED.contains(&d.key) {
+                // (Bar the kinds made of solid bars, which have no line weight, and barcodes, with nothing to round.)
+                let without = match d.key {
+                    "weight" => 3,
+                    "round" => 1,
+                    _ => 0,
+                };
+                assert_eq!(kinds.len(), engine::hud::GLYPH_KINDS.len() - 1 - without, "{} is shared: it shows for every kind that uses it", d.key);
+            } else {
+                assert_eq!(kinds.len(), 1, "{} shows for {kinds:?}", d.key);
+            }
+        }
     }
 }

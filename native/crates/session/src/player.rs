@@ -139,6 +139,9 @@ impl Player {
                             let want = if want >= end && looping { wrap } else { want };
                             match shared.next.compare_exchange(start, want + run, Ordering::SeqCst, Ordering::SeqCst) {
                                 Ok(_) => {
+                                    if want > start {
+                                        stages.skip(start, want);
+                                    }
                                     start = want;
                                     break;
                                 }

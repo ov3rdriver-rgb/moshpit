@@ -89,6 +89,9 @@ pub struct SharedStages {
     /// A stage being made is waited for, not made again beside it (`once`): on for a timeline with an effect
     /// that reads earlier frames, where every thread wants the same few dozen frames at the same moment.
     pub wait: bool,
+    /// The frames playback left out (`skip`): an effect that reads one as an earlier frame takes the nearest
+    /// frame that was not left out (`Render::earlier`).
+    skipped: std::sync::Mutex<std::collections::BTreeSet<i64>>,
     done: std::sync::Condvar,
 }
 
@@ -105,7 +108,18 @@ impl SharedStages {
         SharedStages::waiting(max_bytes, false)
     }
     pub fn waiting(max_bytes: usize, wait: bool) -> std::sync::Arc<SharedStages> {
-        std::sync::Arc::new(SharedStages { inner: Default::default(), max_bytes, wait, done: std::sync::Condvar::new() })
+        std::sync::Arc::new(SharedStages { inner: Default::default(), max_bytes, wait, skipped: Default::default(), done: std::sync::Condvar::new() })
+    }
+    /// Playback left the main comp's frames `from..to` out.
+    pub fn skip(&self, from: usize, to: usize) {
+        let mut g = self.skipped.lock().unwrap_or_else(|e| e.into_inner());
+        g.extend(from as i64..to as i64);
+        while g.len() > 4096 {
+            g.pop_first();
+        }
+    }
+    fn skipped(&self, frame: f64) -> bool {
+        self.skipped.lock().unwrap_or_else(|e| e.into_inner()).contains(&(frame as i64))
     }
     /// Whether `key` is being made by a thread now (and so would be waited for), and whether it is neither made
     /// nor being made.
@@ -240,6 +254,27 @@ impl StageStore for StageCache {
             self.used.set(self.used.get() - e.0.data.len());
         }
     }
+}
+
+/// Counts of frames made once among threads (`MOSHPIT_STAGE_STATS`): per kind, made / found or waited for, and
+/// the milliseconds each took.
+static STAGE_STATS: std::sync::Mutex<BTreeMap<String, [f64; 4]>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn stage_note(what: &str, made: bool, ms: f64) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("MOSHPIT_STAGE_STATS").is_some()) {
+        let mut g = STAGE_STATS.lock().unwrap_or_else(|e| e.into_inner());
+        let e = g.entry(what.to_string()).or_insert([0.0; 4]);
+        let i = if made { 0 } else { 2 };
+        e[i] += 1.0;
+        e[i + 1] += ms;
+    }
+}
+
+/// The counts `MOSHPIT_STAGE_STATS` keeps, as a line.
+pub fn stage_stats() -> String {
+    let g = STAGE_STATS.lock().unwrap_or_else(|e| e.into_inner());
+    g.iter().map(|(k, e)| format!("{k}: {} made ({:.0} ms each), {} found or waited for ({:.0} ms each)", e[0], e[1] / e[0].max(1.0), e[2], e[3] / e[2].max(1.0))).collect::<Vec<_>>().join("; ")
 }
 
 // ---------- clip timing ----------
@@ -733,7 +768,7 @@ impl<'s, 'a> Render<'s, 'a> {
                 let g = f - n as f64;
                 self.memo(format!("{}:{clip_id}:{}:{i}", self.depth, key_of(g)), || self.once("chist", json!([clip_id, g, i]), || self.clip_image(clip_id, g, Some(i), below, 0, false, false)))
             };
-            self.earlier(n, |n| self.once_key("chist", json!([clip_id, f - n as f64, i])), get)
+            self.earlier(f, n, |n| self.once_key("chist", json!([clip_id, f - n as f64, i])), get)
         };
         let previous = |i: usize, n: usize| {
             let g = f - n as f64;
@@ -831,12 +866,21 @@ impl<'s, 'a> Render<'s, 'a> {
         if !chain.iter().any(|fx| fx.on) {
             return Some(img);
         }
+        // Among threads that share their frames, this frame's input to each effect that reads earlier frames
+        // is kept as the earlier frame it will be for the frames after it.
+        if cut.is_none() && self.waiting().is_some() {
+            for (i, fx) in chain.iter().enumerate() {
+                if fx.on && engine::effects::effect(&fx.kind).is_some_and(|d| d.temporal && !d.carries) {
+                    self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(f)), || self.once("thist", json!([track_id, f, i]), || self.track_image(track_id, f, Some(i), below)));
+                }
+            }
+        }
         let history = |i: usize, n: usize| {
             let get = |n: usize| {
                 let g = f - n as f64;
                 self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(g)), || self.once("thist", json!([track_id, g, i]), || self.track_image(track_id, g, Some(i), below)))
             };
-            self.earlier(n, |n| self.once_key("thist", json!([track_id, f - n as f64, i])), get)
+            self.earlier(f, n, |n| self.once_key("thist", json!([track_id, f - n as f64, i])), get)
         };
         let sources = fit_sources(std::slice::from_ref(&img), w, h, &cover());
         // The insert's stages are kept by frame in the session's cache (the track's picture has no key of its
@@ -910,7 +954,16 @@ impl<'s, 'a> Render<'s, 'a> {
     /// comp and size. Not with a live camera in the project: its picture at a frame changes.
     fn once(&self, what: &str, id: Value, make: impl FnOnce() -> Option<Frame>) -> Option<Frame> {
         match self.waiting() {
-            Some(s) => s.once(&self.once_key(what, id), make),
+            Some(s) => {
+                let t0 = std::time::Instant::now();
+                let made = std::cell::Cell::new(false);
+                let out = s.once(&self.once_key(what, id), || {
+                    made.set(true);
+                    make()
+                });
+                stage_note(what, made.get(), t0.elapsed().as_secs_f64() * 1000.0);
+                out
+            }
             None => make(),
         }
     }
@@ -924,8 +977,20 @@ impl<'s, 'a> Render<'s, 'a> {
     /// first makes the later ones nobody has started (an effect asks for its earlier frames oldest first, and
     /// every thread starting a run wants the same ones): waiting in a queue for one frame at a time left eleven
     /// of twelve threads idle.
-    fn earlier(&self, n: usize, key: impl Fn(usize) -> String, get: impl Fn(usize) -> Option<Frame>) -> Option<Frame> {
+    fn earlier(&self, f: f64, n: usize, key: impl Fn(usize) -> String, get: impl Fn(usize) -> Option<Frame>) -> Option<Frame> {
         if let Some(s) = self.waiting() {
+            // Playback that left frames out has not made their inputs, and making each of them for this effect
+            // costs what showing them would have: playback of a slit-scan could never catch up. The nearest one
+            // that playback did show stands in (in playback only; an export makes every frame).
+            if self.depth == 0 && s.skipped(f - n as f64) && s.busy(&key(n)).1 {
+                for d in 1..=32usize {
+                    for m in [n + d, n.saturating_sub(d)] {
+                        if m >= 1 && m != n && f - m as f64 >= 0.0 && !s.skipped(f - m as f64) {
+                            return get(m);
+                        }
+                    }
+                }
+            }
             let mut m = n;
             while m > 1 && s.busy(&key(n)).0 {
                 m -= 1;

@@ -75,6 +75,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
         if std::env::var_os("MOSHPIT_AHEAD_STATS").is_some() {
             eprintln!("{}", media::ahead_stats());
         }
+        if std::env::var_os("MOSHPIT_STAGE_STATS").is_some() {
+            eprintln!("stages: {}", timeline::stage_stats());
+        }
         let mean_late = if lat.is_empty() { 0.0 } else { lat.iter().sum::<f64>() / lat.len() as f64 / c.fps * 1000.0 };
         println!(
             "{}: {:.1} s at {} px on {threads} threads, {video_on}, {clock}{}: shown {} ({:.1} fps of {}), dropped {}, rendered {}, shown {:.0} ms after their time on average",

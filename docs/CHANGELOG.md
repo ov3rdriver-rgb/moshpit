@@ -1074,3 +1074,9 @@ A two-track project of four-video clips at twice the speed with ping-pong played
 - **A render thread that is behind aims ahead** (`player::lead_frames`): at the frame due when its render will be done, by its average render time, not the frame due now.
 - **A cold start played backwards:** render threads start in no order, so the first backward stretch began at whichever frame was asked for first, and the frames above it were each decoded by their render thread from the key frame (110 of them starting the project above, the first second or two lost). The reader now decodes up to the highest frame asked for.
 - Measured with `cli play --headless` on this laptop: double speed from inside the backwards half 3 to 6 fps before, 22 to 24 after; through the turn-round 4 to 6.5 before, 24 after; reversed 22 to 24; normal, half speed, cuts, nested comps and motion over mosh 24. `MOSHPIT_AHEAD_STATS=1 cli play …` prints the read-ahead's counts (frames by readers and by render threads, lanes started over, reader moves, backward stretches, dropped for memory).
+
+## Native: the tester build (N6) (2026-12-10)
+
+- **TESTERS.md** rewritten for the native app: install, first launch, what to try, reporting a bug (and the crash log), known limits.
+- **Packages carry the vision models:** the installer had none (face mesh and the AI cut-out were off after installing) and the zip two of four. `vision::models_dir` also looks in a macOS bundle's Resources and a Linux package's `lib/app`.
+- **CI for three platforms** (`.github/workflows/native.yml`, by hand or on a `native-v*` tag): `cargo test`, a release build and cargo-packager's NSIS installer, `.dmg` (Apple silicon and Intel), `.deb` and AppImage, uploaded as artifacts. `node tools/models/fetch.mjs --models-only` fetches the models without the Node workspace. Not yet run: the repository has no remote.

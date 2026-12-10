@@ -35,6 +35,11 @@ for (const [name, url] of Object.entries(MODELS)) {
 }
 await writeFile(pinsFile, JSON.stringify(pins, null, 2) + '\n');
 
+// The native app needs only the models (`--models-only`: no Node workspace installed, as in its CI build).
+if (process.argv.includes('--models-only')) {
+  console.log(`Models ready in ${out}`);
+  process.exit(0);
+}
 // The WASM runtime from the installed @mediapipe/tasks-vision (module-worker build).
 const wasm = join(root, 'packages/engine/node_modules/@mediapipe/tasks-vision/wasm');
 await mkdir(join(out, 'wasm'), { recursive: true });

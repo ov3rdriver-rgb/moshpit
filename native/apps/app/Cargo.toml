@@ -46,6 +46,14 @@ identifier = "dev.moshpit.native.app"
 before-packaging-command = "cargo build --release -p app -p cli"
 binaries = [{ path = "app", main = true }, { path = "cli" }]
 out-dir = "../../target/package"
+# The vision models (MediaPipe, Apache-2.0; `pnpm models` fetches them, checksum-pinned), found by
+# `vision::models_dir` in each kind of package.
+resources = [
+    { src = "../../../apps/desktop/resources/models/face_landmarker.task", target = "models/face_landmarker.task" },
+    { src = "../../../apps/desktop/resources/models/selfie_multiclass_256x256.tflite", target = "models/selfie_multiclass_256x256.tflite" },
+    { src = "../../../apps/desktop/resources/models/efficientdet_lite0.tflite", target = "models/efficientdet_lite0.tflite" },
+    { src = "../../../apps/desktop/resources/models/pose_landmarker_lite.task", target = "models/pose_landmarker_lite.task" },
+]
 
 # Double-clicking a .mosh opens it (a running app takes it: one window).
 [[package.metadata.packager.file-associations]]

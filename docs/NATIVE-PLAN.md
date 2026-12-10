@@ -244,7 +244,7 @@ Each ends with tests passing, its checklist ticked here and a CHANGELOG entry. S
 
 ### N6: Switch-over, medium
 - [x] Feature checklist against the Electron app, every item ticked or consciously dropped (2026-11-09): [N6-CHECKLIST.md](N6-CHECKLIST.md) (226 rows: 221 yes and 5 consciously out of scope: image sequences, Syphon until the macOS build, the workers selector, and 2 n/a from the audit).
-- [ ] Tester build, TESTERS.md rewritten, installers for Windows, macOS and Linux (Mac and Linux from CI).
+- [ ] Tester build, TESTERS.md rewritten, installers for Windows, macOS and Linux (Mac and Linux from CI). Done 2026-12-10: TESTERS.md describes the native app; the Windows installer and portable zip are built and carry the four vision models (`native/scripts/package.ps1`); `.github/workflows/native.yml` tests, builds and packages on Windows, macOS (arm64, x64) and Linux. **Open:** the workflow has never run (the repository has no remote yet), so the macOS and Linux builds are unproven.
 - [ ] The name and the look are decided and applied.
 - [ ] The Electron app and `packages/*` move to `legacy/`; CLAUDE.md describes the native stack.
 

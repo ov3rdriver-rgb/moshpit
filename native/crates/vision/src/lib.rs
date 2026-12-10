@@ -34,8 +34,9 @@ pub struct Models {
     landmarks: Option<detect::Landmarks>,
 }
 
-/// Where the models are: MOSHPIT_MODELS, else `models` next to the executable (a packaged app), else the Electron
-/// app's resources in the repository (development).
+/// Where the models are: MOSHPIT_MODELS, else `models` next to the executable (a packaged app; in a macOS bundle
+/// its Resources, in a Linux package `lib/app`), else the Electron app's resources in the repository
+/// (development).
 pub fn models_dir() -> Option<PathBuf> {
     let has = |d: &Path| d.join("face_landmarker.task").is_file();
     if let Some(d) = std::env::var_os("MOSHPIT_MODELS").map(PathBuf::from) {
@@ -43,7 +44,7 @@ pub fn models_dir() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     for up in exe.ancestors().skip(1).take(6) {
-        for d in [up.join("models"), up.join("apps/desktop/resources/models")] {
+        for d in [up.join("models"), up.join("Resources/models"), up.join("lib/app/models"), up.join("apps/desktop/resources/models")] {
             if has(&d) {
                 return Some(d);
             }

@@ -1,0 +1,57 @@
+# Builds, tests and packages the native app (native/) on Windows, macOS (arm64 + x64) and Linux.
+# macOS and Linux packages cannot be made on the Windows development machine, so CI is where they are made.
+# Working names only: there is no product name yet.
+name: native
+on:
+  workflow_dispatch:
+  push:
+    tags: ['native-v*']
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, formats: nsis }
+          - { os: macos-14, formats: 'app,dmg' } # Apple silicon
+          - { os: macos-13, formats: 'app,dmg' } # Intel
+          - { os: ubuntu-22.04, formats: 'deb,appimage' }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: native }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libxkbcommon-dev libwayland-dev
+      # The vision models (Apache-2.0, checksum-pinned in tools/models/pins.json): the packages carry them.
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node tools/models/fetch.mjs --models-only
+      # No GPU and no sound device on the runners: GPU tests skip themselves without an adapter.
+      - name: Test
+        working-directory: native
+        run: cargo test --release
+      - name: Build
+        working-directory: native
+        run: cargo build --release -p app -p cli
+      - name: Package
+        working-directory: native
+        run: |
+          cargo install cargo-packager --locked
+          cargo packager --release -p app --formats ${{ matrix.formats }} --out-dir target/package
+      - name: Smoke-test the command line
+        working-directory: native
+        run: ./target/release/cli effects
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}
+          path: |
+            native/target/package/*.exe
+            native/target/package/*.dmg
+            native/target/package/*.deb
+            native/target/package/*.AppImage
+          if-no-files-found: error

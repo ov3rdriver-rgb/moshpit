@@ -14,7 +14,7 @@ use engine::canvas::Canvas;
 use engine::generators::draw_generator;
 use engine::params::{Params, resolve};
 use engine::gpu::Gpu;
-use engine::pipeline::{ChainCache, StageStore, fit_sources, frame_size, render_fitted, render_mixed, run_chain_with, stage_key, still_key};
+use engine::pipeline::{ChainCache, StageStore, chain_keys, fit_sources, frame_size, render_fitted, render_mixed, run_chain_with, stage_key, still_key};
 use engine::Source;
 use engine::rng::hash_str;
 use engine::still::{Still, StillClip};
@@ -491,6 +491,9 @@ impl<'s, 'a> Render<'s, 'a> {
     fn clip_image(&self, clip_id: &str, f: f64, cut: Option<usize>, below: Option<&Frame>, rdepth: usize, cached_only: bool, beyond: bool) -> Option<Frame> {
         let c = if f == self.frame { self.comp.clone() } else { self.at(f) };
         let clip = c.clip(clip_id)?;
+        // At another frame (an effect's history, a time range): the tracks below as they were then.
+        let under = self.under_clip(&c, clip, f, below);
+        let below = if f == self.frame { below } else { under.as_ref() };
         if f < clip.start || (!beyond && f >= clip.start + clip.length) {
             return None;
         }
@@ -515,8 +518,18 @@ impl<'s, 'a> Render<'s, 'a> {
         // When every source is a video the provider can place and mix itself (on the GPU) and no effect reads the
         // sources, the mix comes back whole: the sources are only keyed here.
         let premixed = if cached_only { None } else { self.premix(clip, &c, local, &time, &fit) };
+        // The tracks below as a source have a key of their own in this session (the frame, as `under_clip` keeps
+        // them), so the clip's stages are cached like any clip's and effects with a memory find their earlier
+        // frames when playing in order. Not with a live camera in the project: its picture at a frame changes.
+        let live = self.s.tl.media.iter().any(|m| m.origin == "live");
+        let under_key = (!live).then(|| c.tracks.iter().find(|t| t.clips.iter().any(|k| k.id == clip.id)).map(|t| format!("under:{}:{}:{}", self.sig, t.id, key_of(f)))).flatten();
         for s in &clip.sources {
-            match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only && premixed.is_none(), Some(&fit)) {
+            let fetched = match self.fetch_source(&NodeSource::of(s), &c, local, f, below, Some(&time), !cached_only && premixed.is_none(), Some(&fit)) {
+                Fetched::Got(img, None) if s.below == Some(true) => Fetched::Got(img, under_key.clone()),
+                Fetched::Key(None) if s.below == Some(true) => Fetched::Key(under_key.clone()),
+                other => other,
+            };
+            match fetched {
                 Fetched::Gone => continue,
                 Fetched::Fitted(img, key) => {
                     frames.push(img);
@@ -692,7 +705,62 @@ impl<'s, 'a> Render<'s, 'a> {
             self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(g)), || self.track_image(track_id, g, Some(i), below))
         };
         let sources = fit_sources(std::slice::from_ref(&img), w, h, &cover());
-        Some(run_chain_with(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history), None, None, self.s.gpu))
+        // The insert's stages are kept by frame in the session's cache (the track's picture has no key of its
+        // own; not with a live camera, whose picture at a frame changes), so an effect that carries its output
+        // on (Feedback, Datamosh bleed) continues from the frame before as it does on a clip, where it used to
+        // start again from its whole memory on every frame of a track.
+        let live = self.s.tl.media.iter().any(|m| m.origin == "live");
+        let stage = |g: f64| ChainCache { store: self.cache().unwrap(), key: stage_key("insert", &json!(["", self.sig, track_id, g, w, h])), temporal_sig: self.sig.clone() };
+        let cache = (!live && self.cache().is_some()).then(|| stage(f));
+        let previous = |i: usize, n: usize| {
+            let g = f - n as f64;
+            let at = self.at(g);
+            let then = at.track(track_id)?.insert();
+            chain_keys(&stage(g), then, g).get(i).and_then(|k| self.cache()?.get(k))
+        };
+        let previous: Option<&dyn Fn(usize, usize) -> Option<Frame>> = if cache.is_some() { Some(&previous) } else { None };
+        Some(run_chain_with(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history), previous, cache.as_ref(), self.s.gpu))
+    }
+
+    /// What a clip that takes the tracks below as a source sees at frame `g`, when that isn't the frame being
+    /// rendered: those tracks composited at `g`. An effect's history used to be given this frame's picture for
+    /// every earlier frame, so nothing in it moved: Datamosh bleed, Feedback, Slit-scan and Stutter did nothing
+    /// first in the chain of a mosh clip over the tracks below. None for a clip with no such source.
+    /// Kept in the session's cache by frame (as a transition's memory is), so playing in order composites each
+    /// frame's lower tracks once: `now`, this frame's, is kept for the frames after it.
+    fn under_clip(&self, c: &Comp, clip: &Clip, g: f64, now: Option<&Frame>) -> Option<Frame> {
+        if g < 0.0 || !clip.all_sources().iter().any(|s| s.below == Some(true)) {
+            return None;
+        }
+        let track = c.tracks.iter().find(|t| t.clips.iter().any(|k| k.id == clip.id))?;
+        let key = stage_key("under", &json!(["", self.sig, track.id, g, self.w, self.h]));
+        if g == self.frame {
+            if let (Some(cache), Some(now)) = (self.cache(), now) {
+                if !self.memo.borrow().contains_key(&key) {
+                    cache.set(key.clone(), now);
+                    self.memo.borrow_mut().insert(key, None);
+                }
+            }
+            return None;
+        }
+        if let Some(hit) = self.cache().and_then(|cache| cache.get(&key)) {
+            return Some(hit);
+        }
+        self.memo(format!("{}:under:{}:{}", self.depth, track.id, key_of(g)), || {
+            let mut acc: Option<Frame> = None;
+            for t in c.live_tracks().into_iter().rev() {
+                if t.id == track.id {
+                    break;
+                }
+                if let Some(img) = self.track_pic(&t.id, g, acc.as_ref()) {
+                    acc = Some(composite_over(acc.as_ref(), &img, &t.blend, t.opacity, self.w, self.h, self.s.gpu));
+                }
+            }
+            if let (Some(cache), Some(a)) = (self.cache(), &acc) {
+                cache.set(key.clone(), a);
+            }
+            acc
+        })
     }
 
     /// A track's picture with its whole insert, once per frame.
@@ -809,7 +877,9 @@ impl GraphEnv for ClipGraph<'_, '_, '_> {
             return None;
         }
         let c = if g == self.r.frame { self.r.comp.clone() } else { self.r.at(g) };
-        match self.r.fetch_source(s, &c, g - self.start, g, self.below, Some(&self.time), true, None) {
+        let under = c.clip(self.clip_id).and_then(|k| self.r.under_clip(&c, k, g, self.below));
+        let below = if g == self.r.frame { self.below } else { under.as_ref() };
+        match self.r.fetch_source(s, &c, g - self.start, g, below, Some(&self.time), true, None) {
             Fetched::Got(f, _) => Some(f),
             _ => None,
         }
@@ -823,8 +893,10 @@ impl GraphEnv for ClipGraph<'_, '_, '_> {
         let time = ClipTime::of(k);
         let list: Vec<_> = if k.kind == "media" { k.sources.iter().take(1).collect() } else { k.sources.iter().collect() };
         let mut sources = Vec::new();
+        let under = self.r.under_clip(&c, k, g, self.below);
+        let below = if g == self.r.frame { self.below } else { under.as_ref() };
         for s in list {
-            match self.r.fetch_source(&NodeSource::of(s), &c, g - k.start, g, self.below, Some(&time), true, None) {
+            match self.r.fetch_source(&NodeSource::of(s), &c, g - k.start, g, below, Some(&time), true, None) {
                 Fetched::Got(f, _) => sources.push(f),
                 Fetched::Gone | Fetched::Fitted(..) => {}
                 Fetched::Key(_) => return None,

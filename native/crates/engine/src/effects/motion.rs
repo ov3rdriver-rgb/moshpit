@@ -164,8 +164,13 @@ fn bleed(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let (w, h) = (img.width, img.height);
     let back = js_round(p.num("frames")).max(2.0) as usize;
     let carry = carry_from(back, c);
-    let win = carry.as_ref().map(|(_, m)| inputs(&img, *m, c));
-    let carried = matches!((&carry, &win), (Some((_, m)), Some(wn)) if wn.len() == m + 1);
+    // Carrying on from the frame before: one step. From further back (playback left frames out): one step across
+    // the gap, from the input at the frame carried from, which the host has (it rendered it). Stepping through
+    // every frame left out made the host render each of them for this effect alone, and playback that had
+    // begun to drop frames could never catch up.
+    let bridge = |m: usize| c.history(m).map(|then| vec![then, img.clone()]);
+    let win = carry.as_ref().map(|(_, m)| if *m > 1 { bridge(*m).unwrap_or_else(|| inputs(&img, *m, c)) } else { inputs(&img, *m, c) });
+    let carried = matches!((&carry, &win), (Some((_, m)), Some(wn)) if wn.len() == m + 1 || (*m > 1 && wn.len() == 2));
     let steps = if carried { win.unwrap() } else { inputs(&img, back, c) };
     let bsz = js_round(p.num("block") * c.k).max(2.0) as usize;
     let r = js_round(p.num("search") * c.k).max(1.0) as usize;

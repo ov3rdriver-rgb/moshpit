@@ -44,7 +44,9 @@ fn slitscan(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     for n in 1..d {
         past.push(c.history(n));
     }
-    let mut out = img.to_u32();
+    // Straight on the bytes: each line used to convert its whole earlier frame first, half a second a frame at
+    // 960 px.
+    let mut out = img;
     let dir = p.str("dir");
     let across = dir == "left → right" || dir == "right → left";
     let rev = dir == "bottom → top" || dir == "right → left";
@@ -53,16 +55,19 @@ fn slitscan(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
         let t = if rev { n_lines - 1 - i } else { i };
         let n = (d - 1).min(((t as f64 / n_lines as f64) * d as f64).floor() as usize);
         let Some(src) = (if n == 0 { None } else { past[n].as_ref() }) else { continue };
-        let s = src.to_u32();
+        if src.width != w || src.height != h {
+            continue;
+        }
         if across {
             for y in 0..h {
-                out[y * w + i] = s[y * w + i];
+                let at = (y * w + i) * 4;
+                out.data[at..at + 4].copy_from_slice(&src.data[at..at + 4]);
             }
         } else {
-            out[i * w..i * w + w].copy_from_slice(&s[i * w..i * w + w]);
+            out.data[i * w * 4..(i + 1) * w * 4].copy_from_slice(&src.data[i * w * 4..(i + 1) * w * 4]);
         }
     }
-    Frame::from_u32(w, h, &out)
+    out
 }
 
 fn flowsort(img: Frame, p: &Params, c: &mut Ctx) -> Frame {

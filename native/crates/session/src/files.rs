@@ -76,7 +76,9 @@ impl Files {
             return None;
         }
         self.step.get().map(media::playing);
+        let t0 = std::time::Instant::now();
         let raw = self.lib.video_raw_ahead(path, index as f64 / fps).map_err(|e| self.note(e)).ok()?;
+        gpu::video::note("video picture", t0);
         let (fw, fh, wf, hf) = (raw.width as f64, raw.height as f64, w as f64, h as f64);
         let at = if engine::basemix::fit_is_cover(fit) {
             let sc = (wf / fw).max(hf / fh);

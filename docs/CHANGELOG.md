@@ -1105,3 +1105,9 @@ A two-track project of four-video clips at twice the speed with ping-pong played
 - A frame's input to an effect that reads earlier frames (Slit-scan, Stutter on a track's insert) is kept, as the frame is rendered, as the earlier frame it will be for the frames after it.
 - **Frames playback left out are not made for such an effect:** the nearest frame playback did render stands in (`SharedStages::skip`, `Render::earlier`; playback only, the main comp only; a paused frame and an export use every frame). Making each of them cost what showing them would have, so playback behind could not catch up.
 - The owner's 27-frame Slit-scan over four video tracks: 4 to 5 fps before, 5 to 6 now, of 24. What is left is the tracks underneath (about 150 ms a track picture on one thread; without the effect the comp plays at 23 to 24 with nothing to spare), not the effect. `MOSHPIT_STAGE_STATS=1` with `cli play` prints the frames made, found and waited for. No test was added; clip chains (as against track inserts) do not keep their input this way yet.
+
+## Native: Slit-scan at full rate (2026-12-11)
+
+- **Slit-scan converted a whole earlier frame for every line it copied** (540 or 960 conversions of a 960 px frame: about half a second a frame). It copies the bytes of the line now; the pixels are the same. The note above blamed the tracks underneath: wrong, they were waiting on this.
+- The owner's 27-frame Slit-scan over four video tracks at 960 px: 5 to 6 fps before, 22 to 24 of 24 now (alone, after pixel sort, and in the whole chain).
+- `MOSHPIT_STAGE_STATS=1` with `cli play` also prints each frame's time, each track insert's, and the video GPU's work (placing, blending, the wait for the copy back) and the wait for a decoded picture. No test was added for the speed.

@@ -897,7 +897,10 @@ impl<'s, 'a> Render<'s, 'a> {
             chain_keys(&stage(g), then, g).get(i).and_then(|k| self.cache()?.get(k))
         };
         let previous: Option<&dyn Fn(usize, usize) -> Option<Frame>> = if cache.is_some() { Some(&previous) } else { None };
-        Some(run_chain_with(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history), previous, cache.as_ref(), self.s.gpu))
+        let t0 = std::time::Instant::now();
+        let out = run_chain_with(img, chain, c.seed, f, &sources, &mut BTreeMap::new(), Some(&history), previous, cache.as_ref(), self.s.gpu);
+        stage_note("insert chain", true, t0.elapsed().as_secs_f64() * 1000.0);
+        Some(out)
     }
 
     /// What a clip that takes the tracks below as a source sees at frame `g`, when that isn't the frame being
@@ -1031,6 +1034,15 @@ impl<'s, 'a> Render<'s, 'a> {
     }
 
     fn run(&self, opts: &RenderOpts) -> Frame {
+        let t0 = std::time::Instant::now();
+        let out = self.run_tracks(opts);
+        if self.depth == 0 {
+            stage_note("frame", true, t0.elapsed().as_secs_f64() * 1000.0);
+        }
+        out
+    }
+
+    fn run_tracks(&self, opts: &RenderOpts) -> Frame {
         let (w, h) = (self.w, self.h);
         let comp = self.comp.clone();
         let mut acc: Option<Frame> = None;

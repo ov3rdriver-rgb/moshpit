@@ -6,6 +6,31 @@
 use engine::Frame;
 use std::sync::Arc;
 
+/// Counts and milliseconds of the video GPU's work (`MOSHPIT_STAGE_STATS`), by name.
+static STATS: std::sync::Mutex<std::collections::BTreeMap<&'static str, [f64; 2]>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Whether `MOSHPIT_STAGE_STATS` asks for counts.
+pub fn stats_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("MOSHPIT_STAGE_STATS").is_some())
+}
+
+/// Count one piece of work and the milliseconds since `t0`.
+pub fn note(what: &'static str, t0: std::time::Instant) {
+    if stats_on() {
+        let mut g = STATS.lock().unwrap_or_else(|e| e.into_inner());
+        let e = g.entry(what).or_insert([0.0; 2]);
+        e[0] += 1.0;
+        e[1] += t0.elapsed().as_secs_f64() * 1000.0;
+    }
+}
+
+/// The counts `MOSHPIT_STAGE_STATS` keeps, as a line.
+pub fn stats() -> String {
+    let g = STATS.lock().unwrap_or_else(|e| e.into_inner());
+    g.iter().map(|(k, e)| format!("{k}: {} ({:.1} ms each)", e[0], e[1] / e[0].max(1.0))).collect::<Vec<_>>().join("; ")
+}
+
 /// A decoded picture.
 pub enum Picture<'a> {
     /// Straight-alpha RGBA8.
@@ -256,10 +281,14 @@ impl VideoGpu {
 
     /// The picture converted, scaled and placed into a `w`×`h` frame (transparent where it doesn't reach).
     pub fn place(&self, pic: &Picture, w: usize, h: usize, at: &Place) -> Frame {
+        let t0 = std::time::Instant::now();
         let out = texture(&self.device, w, h, wgpu::TextureFormat::Rgba8Unorm, true);
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.place_pass(&mut enc, pic, w, h, at, &out.create_view(&Default::default()));
-        self.finish(enc, &out, w, h)
+        note("place: record", t0);
+        let f = self.finish(enc, &out, w, h);
+        note("place", t0);
+        f
     }
 
     /// Several pictures placed and combined by a clip's mix plan in one go, on the card: each placed into a layer
@@ -413,6 +442,7 @@ impl VideoGpu {
             return None;
         }
         let (w, h) = (layer.width, layer.height);
+        let t0 = std::time::Instant::now();
         let (tl, tb) = (self.upload(&layer.data, w, h, wgpu::TextureFormat::Rgba8Unorm, 4), self.upload(&below.data, w, h, wgpu::TextureFormat::Rgba8Unorm, 4));
         let mut u = [0f32; 16];
         u[0] = m as f32;
@@ -438,7 +468,10 @@ impl VideoGpu {
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
         }
-        Some(self.finish(enc, &out, w, h))
+        note("blend: record", t0);
+        let f = self.finish(enc, &out, w, h);
+        note("blend", t0);
+        Some(f)
     }
 
     /// Copy `out` back after the passes in `enc`, and wait for it.
@@ -450,7 +483,10 @@ impl VideoGpu {
             wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h as u32) } },
             wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
         );
+        let t0 = std::time::Instant::now();
         self.queue.submit([enc.finish()]);
+        note("finish: submit", t0);
+        let t0 = std::time::Instant::now();
         let slice = buf.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
@@ -466,11 +502,14 @@ impl VideoGpu {
                 _ => return Frame::from_data(w, h, px),
             }
         }
+        note("finish: wait", t0);
+        let t0 = std::time::Instant::now();
         if let Ok(data) = slice.get_mapped_range() {
             for y in 0..h {
                 px[y * w * 4..(y + 1) * w * 4].copy_from_slice(&data[y * row..y * row + w * 4]);
             }
         }
+        note("finish: copy", t0);
         Frame::from_data(w, h, px)
     }
     fn upload(&self, data: &[u8], w: usize, h: usize, format: wgpu::TextureFormat, bpp: usize) -> wgpu::Texture {
@@ -533,6 +572,9 @@ impl engine::gpu::Gpu for Mixer {
             _ => engine::basemix::strips_pieces(srcs.len(), w, h, rng, b),
         };
         let frames: Vec<&Frame> = srcs.iter().map(|s| &s.frame).collect();
-        Some(self.0.collage(&frames, &pieces, w, h))
+        let t0 = std::time::Instant::now();
+        let f = self.0.collage(&frames, &pieces, w, h);
+        note("collage", t0);
+        Some(f)
     }
 }

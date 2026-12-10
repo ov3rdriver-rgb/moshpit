@@ -57,6 +57,11 @@ pub trait Provider {
     fn gpu(&self) -> Option<&dyn Gpu> {
         None
     }
+    /// The clip about to ask for video frames on this thread plays `step` frames of its source (counted at the
+    /// comp's `fps`) for each comp frame: negative backwards. A host that reads video ahead follows it.
+    fn playing(&self, step: f64, fps: f64) {
+        let _ = (step, fps);
+    }
 }
 
 // ---------- the stage cache ----------
@@ -449,6 +454,7 @@ impl<'s, 'a> Render<'s, 'a> {
             }
             let (vw, vh) = cover_size(m.width, m.height, w, h);
             let index = video_frame_index(&m, s.in_.unwrap_or(0.0), local, c.fps, time);
+            self.s.provider.playing(video_frame_index(&m, s.in_.unwrap_or(0.0), local + 1.0, c.fps, time) - index, c.fps);
             // A live camera has no stage key: it shows something new every time.
             // A motion comp's automation at this frame belongs in the key too.
             let drive = if m.motion_drive.is_empty() { String::new() } else { format!(":{}", m.motion_drive.iter().map(|d| format!("{}={:?}+{:.6}", d.key, d.set, d.add)).collect::<Vec<_>>().join(",")) };
@@ -620,6 +626,9 @@ impl<'s, 'a> Render<'s, 'a> {
                 return None;
             }
             let index = video_frame_index(m, s.in_.unwrap_or(0.0), local, c.fps, Some(time));
+            if videos.is_empty() {
+                self.s.provider.playing(video_frame_index(m, s.in_.unwrap_or(0.0), local + 1.0, c.fps, Some(time)) - index, c.fps);
+            }
             videos.push((m.clone(), index as i64));
         }
         let (w, h) = (self.w, self.h);

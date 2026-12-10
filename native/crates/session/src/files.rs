@@ -43,11 +43,13 @@ pub struct Files {
     pub gpu: Option<Arc<gpu::video::VideoGpu>>,
     /// The same GPU as the engine's (the collage base mix), for renders through this provider.
     pub mixer: Option<gpu::video::Mixer>,
+    /// How the clip being fetched plays its video: seconds of it for each comp frame (`Provider::playing`).
+    step: std::cell::Cell<Option<f64>>,
 }
 
 impl Files {
     pub fn new(lib: Arc<Library>) -> Files {
-        Files { lib, images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]), gpu: None, mixer: None }
+        Files { lib, images: RefCell::new(HashMap::new()), errors: RefCell::new(vec![]), gpu: None, mixer: None, step: std::cell::Cell::new(None) }
     }
     /// Video pictures placed on this GPU.
     pub fn with_gpu(mut self, gpu: Option<Arc<gpu::video::VideoGpu>>) -> Files {
@@ -73,6 +75,7 @@ impl Files {
         if motion::is_motion(path) {
             return None;
         }
+        self.step.get().map(media::playing);
         let raw = self.lib.video_raw_ahead(path, index as f64 / fps).map_err(|e| self.note(e)).ok()?;
         let (fw, fh, wf, hf) = (raw.width as f64, raw.height as f64, w as f64, h as f64);
         let at = if engine::basemix::fit_is_cover(fit) {
@@ -144,7 +147,11 @@ impl Provider for Files {
                 }
             };
         }
+        self.step.get().map(media::playing);
         self.lib.video_frame_ahead(path, index as f64 / fps, w, h).map_err(|e| self.note(e)).ok()
+    }
+    fn playing(&self, step: f64, fps: f64) {
+        self.step.set((fps > 0.0).then(|| step / fps));
     }
     fn gpu(&self) -> Option<&dyn engine::gpu::Gpu> {
         self.mixer.as_ref().map(|m| m as &dyn engine::gpu::Gpu)

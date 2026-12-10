@@ -53,7 +53,29 @@ struct Shared {
     next: AtomicUsize,
     stop: AtomicBool,
     rendered: AtomicUsize,
+    /// How long a frame takes to render lately (milliseconds, a running average over the threads).
+    render_ms: AtomicUsize,
     error: Mutex<Option<String>>,
+}
+
+/// How many frames past the one due a thread that is behind starts on: the frames a render takes (`ms` each
+/// lately), up to what the threads may run ahead of the clock.
+fn lead_frames(ms: f64, fps: f64, ahead: usize) -> usize {
+    ((ms / 1000.0 * fps).ceil().max(0.0) as usize).min(ahead)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lead_frames;
+
+    #[test]
+    fn a_thread_behind_aims_at_the_frame_due_when_it_is_done() {
+        assert_eq!(lead_frames(0.0, 24.0, 14), 0);
+        assert_eq!(lead_frames(30.0, 24.0, 14), 1);
+        assert_eq!(lead_frames(300.0, 24.0, 14), 8);
+        // Never past what the threads may run ahead.
+        assert_eq!(lead_frames(5000.0, 24.0, 14), 14);
+    }
 }
 
 pub struct Player {
@@ -80,7 +102,7 @@ impl Player {
         let (fps, end) = (comp.fps, opts.to.map_or(frames, |t| t.clamp(1, frames)));
         let from = opts.from.min(end - 1);
         let wrap = opts.loop_from.map_or(from, |w| w.min(from));
-        let shared = Arc::new(Shared { clock: std::sync::OnceLock::new(), ready: Mutex::new(BTreeMap::new()), next: AtomicUsize::new(from), stop: AtomicBool::new(false), rendered: AtomicUsize::new(0), error: Mutex::new(None) });
+        let shared = Arc::new(Shared { clock: std::sync::OnceLock::new(), ready: Mutex::new(BTreeMap::new()), next: AtomicUsize::new(from), stop: AtomicBool::new(false), rendered: AtomicUsize::new(0), render_ms: AtomicUsize::new(0), error: Mutex::new(None) });
         let carries = carries_state(&tl);
         let threads = if carries { 1 } else { opts.threads.max(1) };
         let run = if carries { 1 } else if reads_history(&tl) { RUN.min(4) } else { 1 };
@@ -102,10 +124,15 @@ impl Player {
                     while !shared.stop.load(Ordering::Relaxed) {
                         let due = shared.clock.get().map_or(from, |c| (c.now() * fps).floor() as usize);
                         let due = if looping && due >= end { wrap + (due - wrap) % (end - wrap).max(1) } else { due };
-                        // Take the next run; frames whose time has passed are skipped.
+                        // Take the next run; frames whose time has passed are skipped. Behind the clock, the run taken
+                        // is the one that will be due when it is rendered, not the one due now: a frame that takes
+                        // 300 ms started at its own time is seven frames late when it is done, every time (a heavy
+                        // chain over a clip played backwards at twice the speed showed 4 fps of the 24 it rendered,
+                        // each frame a third of a second after its time).
+                        let lead = lead_frames(shared.render_ms.load(Ordering::Relaxed) as f64, fps, ahead);
                         let mut start = shared.next.load(Ordering::SeqCst);
                         loop {
-                            let want = if start < due { due } else { start };
+                            let want = if start < due { (due + lead).min(end.saturating_sub(1)).max(due) } else { start };
                             let want = if want >= end && looping { wrap } else { want };
                             match shared.next.compare_exchange(start, want + run, Ordering::SeqCst, Ordering::SeqCst) {
                                 Ok(_) => {
@@ -128,8 +155,12 @@ impl Player {
                             }
                         }
                         for f in start..(start + run).min(end) {
+                            let t0 = std::time::Instant::now();
                             match session.render(&comp, f as f64, long) {
                                 Ok(img) => {
+                                    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                                    let was = shared.render_ms.load(Ordering::Relaxed) as f64;
+                                    shared.render_ms.store(if was == 0.0 { ms } else { was + (ms - was) / 8.0 }.round() as usize, Ordering::Relaxed);
                                     shared.ready.lock().unwrap().insert(f, img);
                                     shared.rendered.fetch_add(1, Ordering::Relaxed);
                                 }

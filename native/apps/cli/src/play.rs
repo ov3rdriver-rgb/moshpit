@@ -72,6 +72,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let s = player.stats();
         let following = player.clock.following_audio();
         player.stop();
+        if std::env::var_os("MOSHPIT_AHEAD_STATS").is_some() {
+            eprintln!("{}", media::ahead_stats());
+        }
         let mean_late = if lat.is_empty() { 0.0 } else { lat.iter().sum::<f64>() / lat.len() as f64 / c.fps * 1000.0 };
         println!(
             "{}: {:.1} s at {} px on {threads} threads, {video_on}, {clock}{}: shown {} ({:.1} fps of {}), dropped {}, rendered {}, shown {:.0} ms after their time on average",

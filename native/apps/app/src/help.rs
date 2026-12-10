@@ -56,6 +56,7 @@ pub const TOUR: &[(&str, &str)] = &[
 
 const KEYS: &[(&str, &[(&str, &str)])] = &[
     ("Project", &[("F1", "Quick guide"), ("?", "info view"), ("Ctrl+N", "new project"), ("Ctrl+O", "open"), ("Ctrl+S / Ctrl+Shift+S", "save / save as"), ("Ctrl+E", "export"), ("Ctrl+Z / Ctrl+Shift+Z", "undo / redo")]),
+    ("Monitor", &[("\\", "before: every effect off (again: the look)"), ("`", "the monitor alone (again: everything)"), ("wheel / middle-drag", "zoom / pan (double-click fits)"), ("right-click", "guides, copy the picture")]),
     ("Playback", &[("Space", "play / pause"), ("J / K / L", "backwards / stop / forwards (again: faster)"), ("Left / Right", "a frame (Shift: 10)"), ("Up / Down", "previous / next edit point"), ("Home / End", "start / end"), ("I / O", "loop in / out"), ("M", "marker at the playhead")]),
     (
         "Editing",

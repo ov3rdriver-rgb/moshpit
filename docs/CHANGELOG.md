@@ -1025,3 +1025,16 @@ The second batch from the read through the app.
 - **Settings:** the interface size (70% to 200% in steps; Ctrl + and Ctrl - too), the sound output playback uses (`audio::clock::set_output`; the system's default when it is gone), and the time between autosaves (`MOSHPIT_AUTOSAVE_SECONDS` still wins). The window opens at the size it had last time, maximised if it was; its place is left to the system, so a window last on a screen that has gone still opens where it can be seen.
 - **Not done:** a sound-only (WAV) export (there is no WAV writer yet), a frame-rate override, bin folders and multi-select, and changing shortcuts.
 - **Tests:** the bin's find and order (`bin::listed`), the settings file (round trip, bad values fall back) and the scale steps, in the app's unit tests.
+
+## Native: finding effects, a preset library, and the monitor's view (2026-12-10)
+
+The third batch from the read through the app: the less obvious gaps.
+
+- **Add effect:** the menu has a find box (typing goes to it as soon as the menu opens): every word must be in the effect's name, kind or folder, names that start with the search come first, and Enter adds the first one. Each effect has a **pin**; pinned effects sit at the top of the menu, and are kept in the settings (`favourites`).
+- **Preset library:** the rack's **Presets** button opens a row where the clip's look is kept by name (**Keep**; the same name replaces it) and every kept preset is a button that loads it into the clip; a right-click shows its file or deletes it. They are v1 preset files in `%LOCALAPPDATA%\moshpit-native\presets` (`MOSHPIT_PRESETS_DIR`; off in test runs unless it is set), so the CLI and the file buttons (Save file…, Load file…) read them too. `app.preset {keep: name | use: name | library: true}`.
+- **Before / after:** `\` (or the monitor's **View** menu, or a right-click on the monitor) shows the frame with every effect off: each clip's chain, track inserts, the final chain and chains inside graphs (`monitor::without_effects`); sources, base mixes and blends stay. It is a view: the project is not changed, and playback and exports always show the look.
+- **Guides:** thirds, a centre cross, safe areas (90% and 80%), and crops for 1:1, 4:5, 9:16 and 16:9 (what falls outside is dimmed), from the same menu; the choice is kept in the settings.
+- **Monitor alone:** `` ` `` hides the rack, the bin and the timeline so the monitor fills the window; the transport and playback keys stay.
+- **Copy picture:** Edit > Copy picture (and the monitor's menu) renders this frame at the comp's full size and puts it on the clipboard as an image.
+- `app.view {before?, guides?, alone?, copy?}`; `app.input` answers the monitor's `before` and `guides`, and `alone`.
+- **Tests:** the search (`rack::found`), the library's names and files, `without_effects` and the crop shapes in the app's unit tests; `apps/desktop/e2e/monitor-native.mjs` in the real window (before changes the picture and comes back, a crop guide, the monitor alone, a look kept and loaded from the library).

@@ -40,6 +40,13 @@ pub struct View {
     solo: std::collections::HashMap<String, (String, Vec<String>)>,
     /// The effects copied last (also on the system clipboard as text, so Ctrl+V pastes them onto the selected clip).
     fx_clip: Vec<Value>,
+    /// The Add effect menu that is open (its chain's target) and its find box.
+    find: (String, String),
+    /// The effects pinned to the top of the Add effect menu, by kind (kept in the settings).
+    pub favs: Vec<String>,
+    /// The preset library as last listed (None: list it again), and the name a preset is kept under.
+    library: Option<Vec<(String, std::path::PathBuf)>>,
+    preset_name: String,
     /// The motion section (a clip of a motion comp): its layers and properties.
     #[cfg(feature = "motion")]
     motion: crate::motion_rack::State,
@@ -47,7 +54,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { size_free: false, preset_menu: false, preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), fx_clip: vec![], #[cfg(feature = "motion")] motion: Default::default() }
+        View { size_free: false, preset_menu: false, preset: "sine".into(), cycle: Some(4.0), steps: 4, comp_tab: false, seen: None, solo: Default::default(), fx_clip: vec![], find: Default::default(), favs: vec![], library: None, preset_name: String::new(), #[cfg(feature = "motion")] motion: Default::default() }
     }
 }
 
@@ -76,8 +83,81 @@ fn folders() -> Vec<(&'static str, Vec<&'static str>)> {
     out
 }
 
+/// The effects a search finds: every word of it is in the effect's label, kind or folder (case ignored). Those
+/// whose name starts with the search come first, then those with it in the name, then the rest, each in the
+/// folders' order. An empty search finds none.
+fn found(query: &str) -> Vec<&'static str> {
+    let q = query.to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    if words.is_empty() {
+        return vec![];
+    }
+    let mut out = vec![];
+    for (folder, kinds) in folders() {
+        for kind in kinds {
+            let label = engine::effects::effect(kind).map_or(String::new(), |e| e.label.to_lowercase());
+            let hay = format!("{label} {kind} {folder}").to_lowercase();
+            if words.iter().all(|w| hay.contains(w)) {
+                let rank = if label.starts_with(q.trim()) || kind.starts_with(q.trim()) { 0 } else if words.iter().all(|w| label.contains(w) || kind.contains(w)) { 1 } else { 2 };
+                out.push((rank, kind));
+            }
+        }
+    }
+    out.sort_by_key(|(rank, _)| *rank);
+    out.into_iter().map(|(_, k)| k).collect()
+}
+
+/// One effect in the Add effect menu: its name (a click adds it and answers true) and its pin.
+fn effect_row(ui: &mut egui::Ui, kind: &str, favs: &mut Vec<String>, target: &str, actions: &mut Vec<Action>) -> bool {
+    let Some(e) = engine::effects::effect(kind) else { return false };
+    let mut added = false;
+    ui.horizontal(|ui| {
+        let pinned = favs.iter().any(|f| f == kind);
+        if ui.add(egui::Button::selectable(pinned, RichText::new("pin").small())).on_hover_text(if pinned { "Take it out of Pinned" } else { "Keep it in Pinned, at the top of this menu" }).clicked() {
+            if pinned {
+                favs.retain(|f| f != kind);
+            } else {
+                favs.push(kind.to_string());
+            }
+        }
+        let mut b = ui.button(e.label);
+        if let Some(h) = crate::help::effect(kind) {
+            b = b.on_hover_text(h);
+        }
+        if b.clicked() {
+            actions.push(Action::Run("effect.add".into(), json!({ "target": target, "type": kind })));
+            added = true;
+        }
+    });
+    added
+}
+
 #[cfg(test)]
 mod folder_tests {
+    #[test]
+    fn a_search_finds_effects_by_name_kind_or_folder() {
+        assert!(super::found("").is_empty());
+        assert!(super::found("   ").is_empty());
+        let all: Vec<&str> = engine::effects::effects().iter().map(|e| e.kind).collect();
+        // Every effect is found by its own label and by its kind.
+        for e in engine::effects::effects() {
+            assert!(super::found(e.label).contains(&e.kind), "{} by label", e.kind);
+            assert!(super::found(&e.kind.to_uppercase()).contains(&e.kind), "{} by kind", e.kind);
+        }
+        // A folder's name finds everything in it; words narrow; nonsense finds nothing.
+        let (folder, kinds) = &super::folders()[0];
+        let got = super::found(folder);
+        assert!(kinds.iter().all(|k| got.contains(k)));
+        assert!(super::found(&format!("{folder} zzzz")).is_empty());
+        assert!(super::found("zzzz").is_empty());
+        // A name that starts with the search comes before one found by its folder.
+        assert_eq!(super::found("sol").first(), Some(&"solarize"));
+        assert_eq!(super::found("so").first(), Some(&"solarize"));
+        assert!(super::found("so").contains(&"pixelsort"));
+        assert!(got.iter().all(|k| all.contains(k)));
+    }
+
+
     #[test]
     fn every_effect_is_in_one_folder() {
         for e in engine::effects::effects() {
@@ -1118,25 +1198,14 @@ impl View {
                 }
             });
         });
-        if self.preset_menu {
-            ui.horizontal(|ui| {
-                if ui.small_button("Save preset…").clicked() {
-                    actions.push(crate::presets::save(s));
-                    self.preset_menu = false;
-                }
-                if ui.small_button("Load preset…").clicked() {
-                    actions.extend(crate::presets::load(s));
-                    self.preset_menu = false;
-                }
-            });
-        }
         // Resample: the comp's render fed back into this clip (S: this frame; Ctrl+J: consolidate its span).
         ui.horizontal(|ui| {
             if ui.button("Resample").on_hover_text("Render this frame into the clip's sources (S)").clicked() {
                 actions.push(Action::Resample(None, None));
             }
-            if ui.button("Preset…").on_hover_text("Save this clip's look as a preset file, or load one (also in the File menu)").clicked() {
+            if ui.add(egui::Button::selectable(self.preset_menu, "Presets")).on_hover_text("The preset library: keep this clip's look by name, load a kept one, or save and load preset files").clicked() {
                 self.preset_menu = !self.preset_menu;
+                self.library = None;
             }
             if ui.button("Consolidate").on_hover_text("Render the clip's span (or the loop) into a video that becomes its only source, so the look is baked and the chain can start again (Ctrl+J)").clicked() {
                 actions.push(Action::Consolidate(None));
@@ -1149,6 +1218,50 @@ impl View {
                 }
             }
         });
+        if self.preset_menu {
+            // The library: presets kept by name, a click away; and preset files anywhere.
+            let lib = self.library.get_or_insert_with(crate::presets::library).clone();
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.preset_name).hint_text("name").desired_width(110.0));
+                let ok = crate::presets::file_name(&self.preset_name).is_some();
+                if ui.add_enabled(ok, egui::Button::new("Keep").small()).on_hover_text("Keep this clip's look in the preset library under this name (the same name replaces it)").clicked() {
+                    actions.push(crate::presets::keep(s, &self.preset_name));
+                    self.preset_name.clear();
+                    self.library = None;
+                }
+                if ui.small_button("Save file…").on_hover_text("Save the preset as a file anywhere").clicked() {
+                    actions.push(crate::presets::save(s));
+                }
+                if ui.small_button("Load file…").clicked() {
+                    actions.extend(crate::presets::load(s));
+                }
+            });
+            if lib.is_empty() {
+                ui.label(RichText::new("No presets kept yet: name this look and press Keep.").small().color(T.dim));
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (name, path) in &lib {
+                    let b = ui.small_button(name).on_hover_text("Load this preset into the clip (right-click: show its file, or delete it)");
+                    if b.clicked() {
+                        actions.extend(crate::presets::load_file(&kid, path));
+                    }
+                    b.context_menu(|ui| {
+                        if ui.button("Show in Explorer").clicked() {
+                            crate::exports::reveal(path);
+                            ui.close();
+                        }
+                        if ui.button("Delete from the library").on_hover_text("Deletes the preset's file; clips that used it keep their look").clicked() {
+                            actions.push(Action::Status(match std::fs::remove_file(path) {
+                                Ok(()) => format!("Deleted preset {name}."),
+                                Err(e) => format!("Deleting {name} failed: {e}"),
+                            }));
+                            self.library = None;
+                            ui.close();
+                        }
+                    });
+                }
+            });
+        }
         // The clip's seed: the comp's, or its own (a take), which only this clip's effects follow.
         ui.horizontal(|ui| {
             let comp_seed = s.comp["seed"].as_i64().unwrap_or(0);
@@ -1638,23 +1751,61 @@ impl View {
         if ui.add_enabled(!self.fx_clip.is_empty(), egui::Button::new(format!("Paste ({})", self.fx_clip.len())).small()).on_hover_text("The copied effects at the end of this chain").clicked() {
             actions.push(Action::Run("effect.paste".into(), json!({ "target": target, "effects": self.fx_clip })));
         }
-        ui.menu_button("Add effect", |ui| {
+        // The menu stays open on a click inside (the find box, a pin); adding an effect closes it.
+        let cfg = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        // (A rack shows several chains, each with this menu: the find box belongs to the one that is open.)
+        let mine = self.find.0 == target;
+        let mut find = if mine { std::mem::take(&mut self.find.1) } else { String::new() };
+        let mut favs = std::mem::take(&mut self.favs);
+        let (_, open) = egui::containers::menu::MenuButton::new("Add effect").config(cfg).ui(ui, |ui| {
+            let r = ui.add(egui::TextEdit::singleline(&mut find).hint_text("find an effect…").desired_width(170.0));
+            let hits = found(&find);
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if let Some(kind) = hits.first() {
+                    actions.push(Action::Run("effect.add".into(), json!({ "target": target, "type": kind })));
+                    ui.close();
+                }
+            } else if !r.has_focus() {
+                // Typing goes to the find box for as long as the menu is open (never to the timeline's keys).
+                r.request_focus();
+            }
+            if !find.trim().is_empty() {
+                if hits.is_empty() {
+                    ui.label(RichText::new("No effect by that name.").small().color(T.dim));
+                }
+                for kind in hits {
+                    if effect_row(ui, kind, &mut favs, target, actions) {
+                        ui.close();
+                    }
+                }
+                return;
+            }
+            if !favs.is_empty() {
+                ui.label(RichText::new("Pinned").small().color(T.dim));
+                for kind in favs.clone() {
+                    if effect_row(ui, &kind, &mut favs, target, actions) {
+                        ui.close();
+                    }
+                }
+                ui.separator();
+            }
             for (folder, kinds) in folders() {
                 ui.menu_button(folder, |ui| {
                     for kind in kinds {
-                        let Some(e) = engine::effects::effect(kind) else { continue };
-                        let mut b = ui.button(e.label);
-                        if let Some(h) = crate::help::effect(kind) {
-                            b = b.on_hover_text(h);
-                        }
-                        if b.clicked() {
-                            actions.push(Action::Run("effect.add".into(), json!({ "target": target, "type": kind })));
+                        if effect_row(ui, kind, &mut favs, target, actions) {
                             ui.close();
                         }
                     }
                 });
             }
         });
+        // Closed: the next opening starts with an empty find box.
+        if open.is_some() {
+            self.find = (target.to_string(), find);
+        } else if mine {
+            self.find = Default::default();
+        }
+        self.favs = favs;
         });
         self.solo = solo;
     }

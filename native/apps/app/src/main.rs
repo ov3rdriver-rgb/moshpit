@@ -155,6 +155,13 @@ pub enum Action {
     CloseGap,
     /// Show the Fit handles on the monitor.
     Handles(bool),
+    /// The monitor alone (the rack, bin and timeline hidden): on, off, or (None) the other.
+    MonitorOnly(Option<bool>),
+    /// This frame at the comp's full size, onto the clipboard as a picture.
+    CopyFrame,
+    /// The monitor's before view (effects off) and its guide.
+    Before(bool),
+    Guides(String),
     /// Write a bug report into a folder (the control API's app.report).
     Report(PathBuf),
     /// Another launch: come to the front, and open its project (asking about unsaved changes first).
@@ -326,6 +333,10 @@ pub struct App {
     /// The help window open, and a still on its way (its file, and the outcome).
     help: help::Open,
     still: Option<(String, std::sync::mpsc::Receiver<Result<(usize, usize), String>>)>,
+    /// A frame on its way to the clipboard.
+    copying: Option<std::sync::mpsc::Receiver<Result<(usize, usize), String>>>,
+    /// The monitor alone: the rack, bin and timeline are hidden.
+    monitor_only: bool,
     /// Recent projects, and the window title last set.
     recent: recent::Recent,
     title: String,
@@ -840,6 +851,41 @@ impl App {
                 Action::Handles(h) => {
                     self.monitor.gizmo = h;
                     Ok(())
+                }
+                Action::Before(b) => {
+                    self.monitor.before = b;
+                    Ok(())
+                }
+                Action::Guides(g) => {
+                    self.monitor.guides = if monitor::GUIDES.iter().any(|(k, _)| *k == g) { g } else { String::new() };
+                    Ok(())
+                }
+                Action::MonitorOnly(on) => {
+                    self.monitor_only = on.unwrap_or(!self.monitor_only);
+                    self.status = if self.monitor_only { "The monitor alone: ` brings the rack, bin and timeline back.".into() } else { String::new() };
+                    Ok(())
+                }
+                Action::CopyFrame => {
+                    let project = project_of(&d.project);
+                    let (comp, frame) = (d.comp().get("id").and_then(Value::as_str).unwrap_or("").to_string(), d.frame());
+                    let long = d.comp().get("longSide").and_then(Value::as_f64).unwrap_or(1024.0).clamp(16.0, control::MAX_EXPORT);
+                    drop(d);
+                    project.map(|project| {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let (ctl, ctx) = (self.ctl.clone(), self.ctx.clone());
+                        std::thread::spawn(move || {
+                            let r = ctl.render(&project, &comp, frame, long).and_then(|img| {
+                                let (w, h) = (img.width, img.height);
+                                let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+                                cb.set_image(arboard::ImageData { width: w, height: h, bytes: img.data.into() }).map_err(|e| e.to_string())?;
+                                Ok((w, h))
+                            });
+                            let _ = tx.send(r);
+                            wake(&ctx);
+                        });
+                        self.status = "Copying this frame…".into();
+                        self.copying = Some(rx);
+                    })
                 }
                 Action::Relink(media, path) => {
                     drop(d);
@@ -1506,6 +1552,13 @@ impl App {
             if i.key_pressed(Key::Space) {
                 actions.push(Action::TogglePlay);
             }
+            // Before / after on the monitor, and the monitor alone.
+            if i.key_pressed(Key::Backslash) && !i.modifiers.command {
+                self.monitor.before = !self.monitor.before;
+            }
+            if i.key_pressed(Key::Backtick) && !i.modifiers.command {
+                actions.push(Action::MonitorOnly(None));
+            }
             let step = if i.modifiers.shift { 10.0 } else { 1.0 };
             if i.key_pressed(Key::ArrowLeft) {
                 actions.push(Action::Seek((s.frame - step).max(0.0)));
@@ -1725,6 +1778,10 @@ impl App {
                 }
                 if cmd(ui, has, "Copy  Ctrl+C") {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCopy);
+                    ui.close();
+                }
+                if ui.button("Copy picture").on_hover_text("This frame at the comp's full size, on the clipboard").clicked() {
+                    actions.push(Action::CopyFrame);
                     ui.close();
                 }
                 if ui.button("Paste  Ctrl+V").on_hover_text("Copied clips at the playhead, copied effects onto the selected clip, or a picture from the clipboard").clicked() {
@@ -2030,6 +2087,12 @@ impl eframe::App for App {
                 });
             });
         });
+        // The monitor alone hides the other panels (and the node editor).
+        let alone = self.monitor_only;
+        if alone {
+            self.stage_nodes = false;
+        }
+        if !alone {
         egui::Panel::bottom("timeline").resizable(true).default_size(260.0).min_size(120.0).show(ui, |ui| self.timeline.show(ui, &s, &mut self.thumbs, &mut actions));
         let rack = egui::Panel::left("rack").resizable(true).default_size(320.0).min_size(220.0).show(ui, |ui| self.rack.show(ui, &s, &mut actions));
         // A bin item dropped on the rack: a source of the selected clip.
@@ -2043,8 +2106,12 @@ impl eframe::App for App {
             ui.separator();
             self.exports.show(ui);
         });
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
+                if alone && ui.button("Show everything").on_hover_text("Bring the rack, the bin and the timeline back (`)").clicked() {
+                    actions.push(Action::MonitorOnly(Some(false)));
+                }
                 if ui.selectable_label(!self.stage_nodes, "Monitor").clicked() {
                     self.stage_nodes = false;
                 }
@@ -2206,6 +2273,8 @@ impl eframe::App for App {
             row_h: self.timeline.row_h,
             preview: self.monitor.cap,
             handles: self.monitor.gizmo,
+            guides: self.monitor.guides.clone(),
+            favourites: self.rack.favs.clone(),
             ..self.settings.clone()
         };
         if now != self.saved_settings {
@@ -2238,6 +2307,15 @@ impl eframe::App for App {
                 self.still = None;
             }
         }
+        if let Some(rx) = &self.copying {
+            if let Ok(r) = rx.try_recv() {
+                self.status = match r {
+                    Ok((w, h)) => format!("Copied this frame, {w}×{h}: paste it anywhere."),
+                    Err(e) => format!("Copying the frame failed: {e}"),
+                };
+                self.copying = None;
+            }
+        }
         // The offer to recover unsaved work left by a session that crashed or was killed.
         if let Some(r) = self.recover.first() {
             let mut answer = None;
@@ -2264,7 +2342,7 @@ impl eframe::App for App {
         self.grow_comp();
         // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
         for reply in self.injected.drain(..) {
-            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "bin": self.bin_geometry })));
+            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "alone": self.monitor_only, "bin": self.bin_geometry })));
         }
         if !self.inject.is_empty() {
             wake(&ctx);
@@ -2415,6 +2493,7 @@ fn main() -> eframe::Result {
                     let mut m = monitor::Monitor::new(ctl.clone(), &cc.egui_ctx);
                     m.cap = prefs.preview;
                     m.gizmo = prefs.handles;
+                    m.guides = prefs.guides.clone();
                     m
                 },
                 playing: None,
@@ -2427,7 +2506,11 @@ fn main() -> eframe::Result {
                     v.row_h = prefs.row_h;
                     v
                 },
-                rack: rack::View::default(),
+                rack: {
+                    let mut r = rack::View::default();
+                    r.favs = prefs.favourites.clone();
+                    r
+                },
                 exports: exports::Queue::default(),
                 export_dialog: None,
                 status,
@@ -2445,6 +2528,8 @@ fn main() -> eframe::Result {
                 recent: recent::Recent::load(),
                 help: help::Open::None,
                 still: None,
+                copying: None,
+                monitor_only: false,
                 title: String::new(),
                 detect: None,
                 autosave: autosave::Autosave::default(),

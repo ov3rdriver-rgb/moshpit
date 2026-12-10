@@ -63,6 +63,92 @@ pub struct Monitor {
     /// A clip being trimmed: this frame of this project (the edit applied) is shown instead of the playhead's, so
     /// the edge being dragged can be seen (as an editor's trim view does). Keyed by the edit.
     pub preview: Option<(Value, f64, String)>,
+    /// Before: the frame with every effect off (while paused), to compare with the look.
+    pub before: bool,
+    /// The guide drawn over the picture (one of `GUIDES`' keys; empty: none).
+    pub guides: String,
+}
+
+/// The guides: (key, name). Thirds, a centre cross, safe areas, and crops for covers and social formats.
+pub const GUIDES: [(&str, &str); 8] = [("", "None"), ("thirds", "Thirds"), ("centre", "Centre"), ("safe", "Safe areas"), ("1:1", "Square 1:1"), ("4:5", "Portrait 4:5"), ("9:16", "Vertical 9:16"), ("16:9", "Wide 16:9")];
+
+/// The largest rectangle of a shape (width over height) centred in another.
+pub fn crop_rect(pic: Rect, ratio: f32) -> Rect {
+    let (w, h) = (pic.width(), pic.height());
+    let size = if w / h.max(1e-6) > ratio { vec2(h * ratio, h) } else { vec2(w, w / ratio.max(1e-6)) };
+    Rect::from_center_size(pic.center(), size)
+}
+
+/// A project with every effect switched off: each clip's chain, each track's insert, the final chain and the
+/// chains inside graphs. Sources, base mixes, fits and blends stay.
+pub fn without_effects(project: &Value) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                for (k, x) in o.iter_mut() {
+                    if (k == "chain" || k == "finalChain") && x.is_array() {
+                        for fx in x.as_array_mut().into_iter().flatten() {
+                            if fx.is_object() {
+                                fx["on"] = json!(false);
+                            }
+                        }
+                    } else {
+                        walk(x);
+                    }
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let mut p = project.clone();
+    walk(&mut p);
+    p
+}
+
+fn draw_guides(p: &egui::Painter, pic: Rect, guide: &str) {
+    let line = egui::Stroke::new(1.0, Color32::from_white_alpha(150));
+    let shade = egui::Stroke::new(1.0, Color32::from_black_alpha(150));
+    let both = |a: egui::Pos2, b: egui::Pos2| {
+        p.line_segment([a + vec2(1.0, 1.0), b + vec2(1.0, 1.0)], shade);
+        p.line_segment([a, b], line);
+    };
+    let frame = |r: Rect| {
+        p.rect_stroke(r.translate(vec2(1.0, 1.0)), 0.0, shade, egui::StrokeKind::Inside);
+        p.rect_stroke(r, 0.0, line, egui::StrokeKind::Inside);
+    };
+    match guide {
+        "thirds" => {
+            for i in 1..3 {
+                let (x, y) = (pic.left() + pic.width() * i as f32 / 3.0, pic.top() + pic.height() * i as f32 / 3.0);
+                both(pos2(x, pic.top()), pos2(x, pic.bottom()));
+                both(pos2(pic.left(), y), pos2(pic.right(), y));
+            }
+        }
+        "centre" => {
+            let c = pic.center();
+            both(pos2(c.x, pic.top()), pos2(c.x, pic.bottom()));
+            both(pos2(pic.left(), c.y), pos2(pic.right(), c.y));
+        }
+        "safe" => {
+            frame(Rect::from_center_size(pic.center(), pic.size() * 0.9));
+            frame(Rect::from_center_size(pic.center(), pic.size() * 0.8));
+        }
+        g => {
+            let Some((a, b)) = g.split_once(':').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?))) else { return };
+            if a <= 0.0 || b <= 0.0 {
+                return;
+            }
+            // A crop: what falls outside it is dimmed.
+            let r = crop_rect(pic, a / b);
+            let dim = Color32::from_black_alpha(140);
+            p.rect_filled(Rect::from_min_max(pic.min, pos2(pic.right(), r.top())), 0.0, dim);
+            p.rect_filled(Rect::from_min_max(pos2(pic.left(), r.bottom()), pic.max), 0.0, dim);
+            p.rect_filled(Rect::from_min_max(pos2(pic.left(), r.top()), pos2(r.left(), r.bottom())), 0.0, dim);
+            p.rect_filled(Rect::from_min_max(pos2(r.right(), r.top()), pos2(pic.right(), r.bottom())), 0.0, dim);
+            frame(r);
+        }
+    }
 }
 
 /// A setting waiting for a click on the monitor: a colour (from the picture shown) or a point (0-1 across and down).
@@ -94,7 +180,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None, preview: None }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None, preview: None, before: false, guides: String::new() }
     }
 
     /// The picture shown last (for bug reports).
@@ -154,12 +240,16 @@ impl Monitor {
         let comp = s.comp["id"].as_str().unwrap_or("").to_string();
         let (frame, peek) = match &self.preview {
             Some((_, f, edit)) => (*f, edit.clone()),
-            None => (s.frame, String::new()),
+            None => (s.frame, if self.before { "before".to_string() } else { String::new() }),
         };
         let key = Key { rev: s.rev, comp, frame, long: self.long, tick: self.tick, peek };
         if self.shown.as_ref() != Some(&key) && self.pending.as_ref() != Some(&key) {
             self.pending = Some(key.clone());
-            let project = self.preview.as_ref().map_or_else(|| s.project.clone(), |p| p.0.clone());
+            let project = match &self.preview {
+                Some(p) => p.0.clone(),
+                None if self.before => without_effects(&s.project),
+                None => s.project.clone(),
+            };
             let _ = self.tx.send(Req { key, project });
         }
     }
@@ -219,7 +309,8 @@ impl Monitor {
     pub fn view(&self) -> serde_json::Value {
         json!({ "rect": [self.area.left(), self.area.top(), self.area.right(), self.area.bottom()], "picture": [self.pic.left(), self.pic.top(), self.pic.right(), self.pic.bottom()], "zoom": self.zoom, "pan": [self.pan.x, self.pan.y], "handles": self.gizmo, "preview": self.cap,
             // The frame on screen, and whether it is a trim's edge (not the playhead's).
-            "shown": self.shown.as_ref().map(|k| k.frame), "trimming": self.shown.as_ref().is_some_and(|k| !k.peek.is_empty()) })
+            "shown": self.shown.as_ref().map(|k| k.frame), "trimming": self.shown.as_ref().is_some_and(|k| !k.peek.is_empty() && k.peek != "before"),
+            "before": self.before, "guides": self.guides })
     }
 
     /// The newest picture since the last call (only while keep is set).
@@ -230,6 +321,36 @@ impl Monitor {
     /// The picture shown (for the output window).
     pub fn texture(&self) -> Option<TextureHandle> {
         self.tex.clone()
+    }
+
+    /// The monitor's menu (its View button and a right-click).
+    fn menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        if ui.selectable_label(self.before, "Before: effects off  \\").on_hover_text("Show this frame with every effect off, to compare with the look (while paused; playback always shows the look)").clicked() {
+            self.before = !self.before;
+            ui.close();
+        }
+        ui.menu_button("Guides", |ui| {
+            for (key, name) in GUIDES {
+                if ui.selectable_label(self.guides == key, name).clicked() {
+                    self.guides = key.to_string();
+                    ui.close();
+                }
+            }
+        });
+        if ui.button("Monitor alone  `").on_hover_text("Hide the rack, the bin and the timeline so the monitor fills the window (` again brings them back)").clicked() {
+            actions.push(Action::MonitorOnly(None));
+            ui.close();
+        }
+        if ui.button("Fit the picture").on_hover_text("Back to the whole picture (also a double-click)").clicked() {
+            self.zoom = 1.0;
+            self.pan = egui::Vec2::ZERO;
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Copy picture").on_hover_text("This frame at the comp's full size, on the clipboard: paste it into a chat, a design tool or a document").clicked() {
+            actions.push(Action::CopyFrame);
+            ui.close();
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snap, pick: Option<&Pick>, actions: &mut Vec<Action>) {
@@ -277,12 +398,21 @@ impl Monitor {
             _ => checker(&painter, rect),
         }
         painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        draw_guides(&painter, rect, &self.guides);
+        if self.before && !s.playing && self.preview.is_none() {
+            painter.text(area.left_top() + vec2(8.0, 8.0), egui::Align2::LEFT_TOP, "BEFORE: effects off  (\\ goes back)", egui::FontId::proportional(12.0), T.warn);
+        }
+        view.context_menu(|ui| self.menu(ui, actions));
         if let Some(p) = pick {
             self.picking(ui, rect, p, actions);
         } else if self.gizmo && !s.playing {
             crate::gizmo::show(ui, rect, s, &mut self.gdrag, actions);
         }
         // The preview size, top right (what previews and playback render at).
+        let vb = Rect::from_min_size(pos2(area.right() - 268.0, area.top() + 6.0), vec2(48.0, 20.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(vb), |ui| {
+            ui.menu_button("View", |ui| self.menu(ui, actions)).response.on_hover_text("Before / after, guides, the monitor alone, and copying the picture (also on a right-click of the monitor)");
+        });
         let cb = Rect::from_min_size(pos2(area.right() - 214.0, area.top() + 6.0), vec2(134.0, 20.0));
         let mut cap = self.cap;
         let name = |c: Option<f64>| match c {
@@ -344,5 +474,42 @@ fn checker(p: &egui::Painter, r: Rect) {
                 p.rect_filled(Rect::from_min_max(a, (a + vec2(c, c)).min(r.max)), 0.0, Color32::from_gray(70));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn before_switches_every_chain_off_and_nothing_else() {
+        let p = json!({ "comps": [{ "finalChain": [{ "id": "a", "type": "rgb", "on": true, "params": {} }], "finalGraph": { "nodes": [{ "kind": "stack", "chain": [{ "id": "g", "type": "rgb" }] }] },
+            "tracks": [{ "chain": [{ "id": "b", "type": "rgb", "on": true }], "mute": false, "clips": [{ "id": "k", "on": true, "base": { "mode": "blocks" }, "chain": [{ "id": "c", "type": "sort", "on": true, "params": { "on": true } }, { "id": "d", "type": "rgb", "on": false }] }] }] }] });
+        let q = without_effects(&p);
+        let c = &q["comps"][0];
+        assert_eq!(c["finalChain"][0]["on"], false);
+        assert_eq!(c["finalGraph"]["nodes"][0]["chain"][0]["on"], false);
+        assert_eq!(c["tracks"][0]["chain"][0]["on"], false);
+        let k = &c["tracks"][0]["clips"][0];
+        assert_eq!((&k["chain"][0]["on"], &k["chain"][1]["on"]), (&json!(false), &json!(false)));
+        // Settings named "on", the clip and its base mix are untouched.
+        assert_eq!(k["chain"][0]["params"]["on"], true);
+        assert_eq!((&k["on"], &k["base"]["mode"]), (&json!(true), &json!("blocks")));
+        // The project given is not changed.
+        assert_eq!(p["comps"][0]["finalChain"][0]["on"], true);
+    }
+
+    #[test]
+    fn crops_are_the_largest_centred_shape() {
+        let pic = Rect::from_min_size(pos2(10.0, 20.0), vec2(1600.0, 900.0));
+        let sq = crop_rect(pic, 1.0);
+        assert_eq!((sq.width(), sq.height(), sq.center()), (900.0, 900.0, pic.center()));
+        let tall = crop_rect(pic, 9.0 / 16.0);
+        assert!((tall.width() - 506.25).abs() < 0.01 && tall.height() == 900.0);
+        // The picture's own shape fills it; a wider one is limited by the width.
+        let same = crop_rect(pic, 16.0 / 9.0);
+        assert!((same.width() - 1600.0).abs() < 0.01 && (same.height() - 900.0).abs() < 0.01);
+        let wide = crop_rect(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 800.0)), 16.0 / 9.0);
+        assert_eq!((wide.width(), wide.height()), (800.0, 450.0));
     }
 }

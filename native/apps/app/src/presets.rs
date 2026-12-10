@@ -54,3 +54,97 @@ pub fn load_file(clip: &str, path: &std::path::Path) -> Vec<Action> {
         Err(_) => vec![Action::Status("That file is not a Moshpit preset.".into())],
     }
 }
+
+/// The preset library: a folder of v1 preset files, listed in the rack (`MOSHPIT_PRESETS_DIR`; beside the settings
+/// file otherwise; off when `MOSHPIT_CONTROL_FILE` is set without it, so test runs never touch the real one).
+pub fn library_dir() -> Option<std::path::PathBuf> {
+    if let Ok(d) = std::env::var("MOSHPIT_PRESETS_DIR") {
+        return Some(d.into());
+    }
+    if std::env::var("MOSHPIT_CONTROL_FILE").is_ok() {
+        return None;
+    }
+    let base = std::env::var("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    Some(base.join("moshpit-native").join("presets"))
+}
+
+/// The library's presets in a folder: (name, file), by name without regard to case.
+pub fn library_in(dir: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
+    let mut out: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+        .filter_map(|p| Some((p.file_stem()?.to_string_lossy().into_owned(), p)))
+        .collect();
+    out.sort_by_key(|(n, _)| n.to_lowercase());
+    out
+}
+
+pub fn library() -> Vec<(String, std::path::PathBuf)> {
+    library_dir().map(|d| library_in(&d)).unwrap_or_default()
+}
+
+/// A preset's name as a file name: the characters Windows refuses become spaces, runs of spaces one, no dots or
+/// spaces at the ends, at most 80 characters. None when nothing is left.
+pub fn file_name(name: &str) -> Option<String> {
+    let clean: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean: String = clean.trim_matches(|c: char| c == '.' || c == ' ').chars().take(80).collect();
+    let clean = clean.trim_matches(|c: char| c == '.' || c == ' ').to_string();
+    (!clean.is_empty()).then_some(clean)
+}
+
+/// Keep a clip's preset in a library folder under a name (a preset already there by that name is replaced).
+pub fn keep_in(dir: &std::path::Path, name: &str, comp: &Value, clip: &Value) -> Result<std::path::PathBuf, String> {
+    let name = file_name(name).ok_or("Give the preset a name.")?;
+    let preset = of_clip(comp, clip)?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{name}.json"));
+    std::fs::write(&path, serde_json::to_string_pretty(&preset).unwrap_or_default()).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Keep the selected clip's preset in the library.
+pub fn keep(s: &Snap, name: &str) -> Action {
+    let Some((_, clip)) = s.selected_clip() else { return Action::Status("Select a clip to keep its preset.".into()) };
+    let Some(dir) = library_dir() else { return Action::Status("The preset library is off in this run.".into()) };
+    match keep_in(&dir, name, &s.comp, clip) {
+        Ok(p) => Action::Status(format!("Kept preset {} in the library.", p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
+        Err(e) => Action::Status(format!("Keeping the preset failed: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_become_safe_file_names() {
+        assert_eq!(file_name("  Acid / wash: v2?  ").as_deref(), Some("Acid wash v2"));
+        assert_eq!(file_name("..melt..").as_deref(), Some("melt"));
+        assert_eq!(file_name(" / . "), None);
+        assert_eq!(file_name(&"x".repeat(200)).map(|n| n.len()), Some(80));
+    }
+
+    #[test]
+    fn the_library_keeps_lists_and_replaces() {
+        let dir = std::env::temp_dir().join(format!("presets-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let comp = json!({ "seed": 7, "longSide": 1024, "aspect": "1:1", "background": "black" });
+        let clip = json!({ "id": "k", "base": { "mode": "blocks" }, "chain": [{ "id": "f1", "type": "rgb", "on": true, "params": { "amount": 5 } }] });
+        keep_in(&dir, "zebra", &comp, &clip).unwrap();
+        keep_in(&dir, "Acid: wash", &comp, &clip).unwrap();
+        keep_in(&dir, "zebra", &comp, &clip).unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        let names: Vec<String> = library_in(&dir).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["Acid wash", "zebra"]);
+        let read: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("zebra.json")).unwrap()).unwrap();
+        assert_eq!(read["v"], 1);
+        assert_eq!(read["stack"][0]["type"], "rgb");
+        assert!(keep_in(&dir, " / ", &comp, &clip).is_err());
+        assert!(keep_in(&dir, "g", &comp, &json!({ "graph": {} })).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

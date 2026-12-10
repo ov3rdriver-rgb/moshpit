@@ -126,8 +126,26 @@ impl Inbox {
                             }
                             None => Err("app.preset load needs a selected (or named) clip.".into()),
                         }
+                    } else if let Some(name) = r.params["keep"].as_str() {
+                        // The library: {keep: name} keeps the clip's preset, {use: name} loads one, {library: true} lists.
+                        match (&found, crate::presets::library_dir()) {
+                            (Some(k), Some(dir)) => crate::presets::keep_in(&dir, name, &comp, k).map(|p| json!({ "path": p })),
+                            (None, _) => Err("app.preset keep needs a selected (or named) clip.".into()),
+                            (_, None) => Err("The preset library is off (set MOSHPIT_PRESETS_DIR).".into()),
+                        }
+                    } else if let Some(name) = r.params["use"].as_str() {
+                        match (clip, crate::presets::library().into_iter().find(|(n, _)| n == name)) {
+                            (Some(c), Some((_, path))) => {
+                                actions.extend(crate::presets::load_file(&c, &path));
+                                Ok(Value::Null)
+                            }
+                            (None, _) => Err("app.preset use needs a selected (or named) clip.".into()),
+                            (_, None) => Err(format!("No preset named {name} in the library.")),
+                        }
+                    } else if r.params["library"] == true {
+                        Ok(json!(crate::presets::library().into_iter().map(|(n, _)| n).collect::<Vec<_>>()))
                     } else {
-                        Err("app.preset takes save or load (a path).".into())
+                        Err("app.preset takes save or load (a path), keep or use (a library name), or library.".into())
                     };
                     let _ = r.reply.send(out);
                 }
@@ -440,6 +458,19 @@ impl Inbox {
                     }
                     if let Some(h) = r.params.get("handles").and_then(Value::as_bool) {
                         actions.push(Action::Handles(h));
+                    }
+                    // The monitor: before (effects off), a guide by key, and the monitor alone.
+                    if let Some(b) = r.params.get("before").and_then(Value::as_bool) {
+                        actions.push(Action::Before(b));
+                    }
+                    if let Some(g) = r.params.get("guides").and_then(Value::as_str) {
+                        actions.push(Action::Guides(g.to_string()));
+                    }
+                    if let Some(a) = r.params.get("alone").and_then(Value::as_bool) {
+                        actions.push(Action::MonitorOnly(Some(a)));
+                    }
+                    if r.params.get("copy") == Some(&Value::Bool(true)) {
+                        actions.push(Action::CopyFrame);
                     }
                     let _ = r.reply.send(Ok(Value::Null));
                 }

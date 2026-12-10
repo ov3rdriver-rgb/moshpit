@@ -61,7 +61,7 @@ pub fn effects() -> &'static [EffectDef] {
 /// Effects changed on purpose since the native app took over (DECISIONS.md): the TypeScript references that use
 /// them no longer apply (the Tracking overlay lost its blob mode to the Blob tracker; ASCII became Glyphs; Pixel
 /// sort was rebuilt).
-pub const CHANGED: [&str; 3] = ["tracker", "ascii", "pixelsort"];
+pub const CHANGED: [&str; 4] = ["tracker", "ascii", "pixelsort", "bleed"];
 
 /// Whether stored JSON (a preset, a still, a project) uses an effect changed on purpose.
 pub fn uses_changed(json: &str) -> bool {

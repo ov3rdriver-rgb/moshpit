@@ -6,6 +6,7 @@ use crate::frame::Frame;
 use crate::params::*;
 use crate::rng::{Rng, hash_str};
 use crate::util::*;
+use rayon::prelude::*;
 use std::f64::consts::PI;
 
 fn transform(img: Frame, p: &Params, _: &mut Ctx) -> Frame {
@@ -177,45 +178,130 @@ fn bleed(img: Frame, p: &Params, c: &mut Ctx) -> Frame {
     let s = js_round(bsz as f64 / 4.0).max(1.0) as usize;
     let seed = (c.rng.next() * 2f64.powi(31)).floor();
     let from = if carried { carry.as_ref().unwrap().0.clone() } else { steps[0].clone() };
-    let mut out = from.to_u32();
-    let (refresh, boost) = (p.num("refresh"), p.num("boost"));
+    let mut out = from.data.clone();
+    let (refresh, boost, detail, smooth) = (p.num("refresh"), p.num("boost"), p.num("detail"), p.num("smooth"));
+    let mode = p.str("mode").to_string();
+    let (cols, rows) = (w.div_ceil(bsz), h.div_ceil(bsz));
     for j in 1..steps.len() {
-        let cur = steps[j].to_u32();
-        let field = motion_field(&steps[j - 1], &steps[j], bsz, r, s);
+        let (then, cur) = (&steps[j - 1].data, &steps[j].data);
+        let coarse = motion_field(&steps[j - 1], &steps[j], bsz, r, s);
+        let (vecs, miss) = refine(then, cur, w, h, bsz, s, &coarse);
+        // A cut in the input: no picture of the new scene comes in (the keyframe a datamosh takes out); the
+        // old picture stays, and the new scene's motion moves it from the next frame on.
+        if miss > CUT {
+            continue;
+        }
         let fr = c.frame - (steps.len() - 1 - j) as f64;
         let mut pick = Rng::new(hash_str(&format!("{}:{}", model::jsnum::to_js_string(seed), model::jsnum::to_js_string(fr))));
-        let mut next = vec![0u32; w * h];
-        let mut bi = 0;
-        let mut by = 0;
-        while by < h {
-            let mut bx = 0;
-            while bx < w {
-                let fresh = pick.next() < refresh;
-                let mx = js_round(field[bi * 2] as f64 * s as f64 * boost) as i64;
-                let my = js_round(field[bi * 2 + 1] as f64 * s as f64 * boost) as i64;
-                let bw = bsz.min(w - bx);
-                let sx = wrap(bx as i64 + mx, w as i64) as usize;
-                let split = bw.min(w - sx);
-                for y in by..h.min(by + bsz) {
-                    let d = y * w + bx;
-                    if fresh {
-                        next[d..d + bw].copy_from_slice(&cur[d..d + bw]);
-                    } else {
-                        let row = wrap(y as i64 + my, h as i64) as usize * w;
-                        next[d..d + split].copy_from_slice(&out[row + sx..row + sx + split]);
-                        if split < bw {
-                            next[d + split..d + bw].copy_from_slice(&out[row..row + bw - split]);
-                        }
-                    }
-                }
-                bx += bsz;
-                bi += 1;
+        let fresh: Vec<bool> = (0..cols * rows).map(|_| pick.next() < refresh).collect();
+        // A pixel's vector: its block's, eased towards its neighbours' by Smooth (a codec's deblocking: block
+        // edges tear less).
+        let at = |x: usize, y: usize| -> (f64, f64) {
+            let (bx, by) = (x / bsz, y / bsz);
+            let hard = vecs[by * cols + bx];
+            if smooth <= 0.0 {
+                return (hard.0 as f64, hard.1 as f64);
             }
-            by += bsz;
-        }
+            let (gx, gy) = ((x as f64 + 0.5) / bsz as f64 - 0.5, (y as f64 + 0.5) / bsz as f64 - 0.5);
+            let (x0, y0) = (gx.floor().max(0.0) as usize, gy.floor().max(0.0) as usize);
+            let (x1, y1) = ((x0 + 1).min(cols - 1), (y0 + 1).min(rows - 1));
+            let (tx, ty) = ((gx - x0 as f64).clamp(0.0, 1.0), (gy - y0 as f64).clamp(0.0, 1.0));
+            let v = |i: usize, j: usize| vecs[j * cols + i];
+            let mix = |k: fn((i32, i32)) -> i32| {
+                let top = k(v(x0, y0)) as f64 * (1.0 - tx) + k(v(x1, y0)) as f64 * tx;
+                let low = k(v(x0, y1)) as f64 * (1.0 - tx) + k(v(x1, y1)) as f64 * tx;
+                top * (1.0 - ty) + low * ty
+            };
+            (hard.0 as f64 + (mix(|v| v.0) - hard.0 as f64) * smooth, hard.1 as f64 + (mix(|v| v.1) - hard.1 as f64) * smooth)
+        };
+        let mut next = vec![0u8; w * h * 4];
+        let old = &out;
+        // Motion: what is done to the vectors before the kept picture is moved by them (the new frame's own
+        // detail still comes in where it really is). `u`, `v`: the pixel from the middle, -0.5 to 0.5.
+        let (push, moving) = (2.0 * c.k * boost, miss > 0.5);
+        let bend = |vx: f64, vy: f64, u: f64, v: f64| -> (f64, f64) {
+            let far = (u * u + v * v).sqrt().max(1e-6);
+            match mode.as_str() {
+                "sideways" => (vx + vy.abs() * vx.signum(), 0.0),
+                "updown" => (0.0, vy + vx.abs() * vy.signum()),
+                "swap" => (vy, vx),
+                "mirror" => (-vx, -vy),
+                // These three move the picture wherever the input moves at all.
+                "zoom" if moving => (vx - u / far * push, vy - v / far * push),
+                "spin" if moving => (vx + v / far * push, vy - u / far * push),
+                "wave" if moving => (vx + (v * 6.0 * PI).sin() * push, vy + (u * 6.0 * PI).sin() * push),
+                _ => (vx, vy),
+            }
+        };
+        next.par_chunks_mut(w * 4).enumerate().for_each(|(y, line)| {
+            for x in 0..w {
+                let d = x * 4;
+                let here = (y * w + x) * 4;
+                if fresh[(y / bsz) * cols + x / bsz] {
+                    line[d..d + 4].copy_from_slice(&cur[here..here + 4]);
+                    continue;
+                }
+                let (vx, vy) = at(x, y);
+                // The picture kept, moved by the new frame's motion (bent by Motion)...
+                let (bx, by) = bend(vx * boost, vy * boost, x as f64 / w as f64 - 0.5, y as f64 / h as f64 - 0.5);
+                let m = (wrap(y as i64 + js_round(by) as i64, h as i64) as usize * w + wrap(x as i64 + js_round(bx) as i64, w as i64) as usize) * 4;
+                // ...plus what the motion did not explain of the new frame (a codec's residual).
+                let q = (wrap(y as i64 + js_round(vy) as i64, h as i64) as usize * w + wrap(x as i64 + js_round(vx) as i64, w as i64) as usize) * 4;
+                for ch in 0..3 {
+                    let res = cur[here + ch] as f64 - then[q + ch] as f64;
+                    line[d + ch] = (old[m + ch] as f64 + res * detail).round().clamp(0.0, 255.0) as u8;
+                }
+                line[d + 3] = old[m + 3];
+            }
+        });
         out = next;
     }
-    Frame::from_u32(w, h, &out)
+    Frame::from_data(w, h, out)
+}
+
+/// Mean luma difference left after motion above which a frame is a cut.
+const CUT: f64 = 34.0;
+
+/// `coarse` (`motion_field`'s vectors, in steps of `s` px) to the pixel: each block's best match within a step
+/// of its coarse vector, on every second pixel. Also the mean luma difference that is left, per pixel.
+fn refine(a: &[u8], b: &[u8], w: usize, h: usize, bsz: usize, s: usize, coarse: &[i16]) -> (Vec<(i32, i32)>, f64) {
+    let luma = |d: &[u8]| -> Vec<i16> { d.chunks_exact(4).map(|p| ((p[0] as u32 * 77 + p[1] as u32 * 151 + p[2] as u32 * 28) >> 8) as i16).collect() };
+    let (la, lb) = (luma(a), luma(b));
+    let (cols, rows) = (w.div_ceil(bsz), h.div_ceil(bsz));
+    let reach = s as i64 - 1;
+    let found: Vec<((i32, i32), u64, u64)> = (0..cols * rows)
+        .into_par_iter()
+        .map(|bi| {
+            let (bx, by) = ((bi % cols) * bsz, (bi / cols) * bsz);
+            let (cx, cy) = (coarse[bi * 2] as i64 * s as i64, coarse[bi * 2 + 1] as i64 * s as i64);
+            let (mut best, mut v, mut n) = (u64::MAX, (cx, cy), 0u64);
+            for dy in -reach..=reach {
+                for dx in -reach..=reach {
+                    let (mut e, mut count) = (0u64, 0u64);
+                    let mut y = by;
+                    while y < h.min(by + bsz) && e < best {
+                        let row = wrap(y as i64 + cy + dy, h as i64) as usize * w;
+                        let mut x = bx;
+                        while x < w.min(bx + bsz) {
+                            e += (lb[y * w + x] - la[row + wrap(x as i64 + cx + dx, w as i64) as usize]).unsigned_abs() as u64;
+                            count += 1;
+                            x += 2;
+                        }
+                        y += 2;
+                    }
+                    let nearer = (dx * dx + dy * dy) < ((v.0 - cx).pow(2) + (v.1 - cy).pow(2));
+                    if e < best || (e == best && nearer) {
+                        best = e;
+                        v = (cx + dx, cy + dy);
+                        n = count;
+                    }
+                }
+            }
+            ((v.0 as i32, v.1 as i32), best, n.max(1))
+        })
+        .collect();
+    let (sum, n) = found.iter().fold((0u64, 0u64), |t, f| (t.0 + f.1, t.1 + f.2));
+    (found.iter().map(|f| f.0).collect(), sum as f64 / n.max(1) as f64)
 }
 
 pub fn defs() -> Vec<EffectDef> {
@@ -266,8 +352,11 @@ pub fn defs() -> Vec<EffectDef> {
                 num("frames", "Memory", 2.0, 16.0, 8.0, 1.0),
                 num("block", "Macroblock", 4.0, 64.0, 16.0, 1.0),
                 num("search", "Search", 2.0, 64.0, 16.0, 1.0),
-                num("refresh", "Refresh", 0.0, 1.0, 0.04, 0.01),
-                num("boost", "Motion boost", 0.0, 4.0, 1.5, 0.05),
+                num("refresh", "Refresh", 0.0, 1.0, 0.0, 0.01),
+                num("boost", "Motion boost", 0.0, 4.0, 1.0, 0.05),
+                num("detail", "Detail", 0.0, 1.0, 0.5, 0.01),
+                num("smooth", "Smooth", 0.0, 1.0, 0.6, 0.01),
+                enum_p("mode", "Motion", &["follow", "sideways", "updown", "swap", "mirror", "zoom", "spin", "wave"], "follow"),
             ],
             bleed,
         )

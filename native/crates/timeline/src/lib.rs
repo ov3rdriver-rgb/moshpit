@@ -73,18 +73,135 @@ pub struct StageCache {
     used: Cell<usize>,
     tick: Cell<u64>,
     pub max_bytes: usize,
+    /// Stages shared with other sessions rendering the same timeline (`SharedStages`): this cache is then only
+    /// a way in to them.
+    shared: Option<std::sync::Arc<SharedStages>>,
+}
+
+/// Render stages shared by the sessions of several threads rendering one timeline (a player's, an export's): a
+/// size-capped LRU like `StageCache`, behind a lock. An effect that reads earlier frames (Slit-scan, Stutter)
+/// needs its input at each of them; with a cache a thread, a thread that jumped ahead to the next run of frames
+/// had none of them and rendered them all again, every run (a 27-frame slit-scan after pixel sort played at
+/// 1.5 fps). Shared, each is rendered once, by whichever thread wants it first.
+pub struct SharedStages {
+    inner: std::sync::Mutex<SharedInner>,
+    max_bytes: usize,
+    /// A stage being made is waited for, not made again beside it (`once`): on for a timeline with an effect
+    /// that reads earlier frames, where every thread wants the same few dozen frames at the same moment.
+    pub wait: bool,
+    done: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct SharedInner {
+    map: HashMap<String, (std::sync::Arc<Frame>, u64)>,
+    used: usize,
+    tick: u64,
+    making: std::collections::HashSet<String>,
+}
+
+impl SharedStages {
+    pub fn new(max_bytes: usize) -> std::sync::Arc<SharedStages> {
+        SharedStages::waiting(max_bytes, false)
+    }
+    pub fn waiting(max_bytes: usize, wait: bool) -> std::sync::Arc<SharedStages> {
+        std::sync::Arc::new(SharedStages { inner: Default::default(), max_bytes, wait, done: std::sync::Condvar::new() })
+    }
+    /// Whether `key` is being made by a thread now (and so would be waited for), and whether it is neither made
+    /// nor being made.
+    fn busy(&self, key: &str) -> (bool, bool) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let (made, making) = (g.map.contains_key(key), g.making.contains(key));
+        (making && !made, !making && !made)
+    }
+    /// The stage `key`: from the cache, or made by `make` and kept; while another thread is making it, this one
+    /// waits for that. What a stage is made from is always earlier or lower than it (earlier frames, tracks
+    /// below, steps before), so two threads never wait on each other.
+    fn once(&self, key: &str, make: impl FnOnce() -> Option<Frame>) -> Option<Frame> {
+        {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(e) = g.map.get(key) {
+                    let hit = e.0.clone();
+                    drop(g);
+                    return Some((*hit).clone());
+                }
+                if !g.making.contains(key) {
+                    break;
+                }
+                g = self.done.wait(g).unwrap_or_else(|e| e.into_inner());
+            }
+            g.making.insert(key.to_string());
+        }
+        // Let go of the claim however `make` ends (a panic too), or the threads waiting would wait for ever.
+        struct Claim<'a>(&'a SharedStages, &'a str);
+        impl Drop for Claim<'_> {
+            fn drop(&mut self) {
+                self.0.inner.lock().unwrap_or_else(|e| e.into_inner()).making.remove(self.1);
+                self.0.done.notify_all();
+            }
+        }
+        let claim = Claim(self, key);
+        let made = make();
+        if let Some(f) = &made {
+            self.set(key.to_string(), f);
+        }
+        drop(claim);
+        made
+    }
+    pub fn len(&self) -> usize {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).map.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    fn get(&self, key: &str) -> Option<Frame> {
+        let hit = {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            g.tick += 1;
+            let t = g.tick;
+            let e = g.map.get_mut(key)?;
+            e.1 = t;
+            e.0.clone()
+        };
+        // Copied outside the lock.
+        Some((*hit).clone())
+    }
+    fn set(&self, key: String, frame: &Frame) {
+        let bytes = frame.data.len();
+        if bytes > self.max_bytes {
+            return;
+        }
+        let made = std::sync::Arc::new(frame.clone());
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.tick += 1;
+        let t = g.tick;
+        if let Some(old) = g.map.insert(key, (made, t)) {
+            g.used -= old.0.data.len();
+        }
+        g.used += bytes;
+        while g.used > self.max_bytes {
+            let Some(k) = g.map.iter().min_by_key(|e| e.1.1).map(|e| e.0.clone()) else { break };
+            let e = g.map.remove(&k).unwrap();
+            g.used -= e.0.data.len();
+        }
+    }
 }
 
 impl StageCache {
     pub fn new(max_bytes: usize) -> StageCache {
-        StageCache { map: RefCell::new(HashMap::new()), used: Cell::new(0), tick: Cell::new(0), max_bytes }
+        StageCache { map: RefCell::new(HashMap::new()), used: Cell::new(0), tick: Cell::new(0), max_bytes, shared: None }
+    }
+    /// A way in to stages shared between threads.
+    pub fn shared(stages: std::sync::Arc<SharedStages>) -> StageCache {
+        StageCache { max_bytes: stages.max_bytes, shared: Some(stages), ..StageCache::new(0) }
     }
     fn touch(&self) -> u64 {
         self.tick.set(self.tick.get() + 1);
         self.tick.get()
     }
     pub fn len(&self) -> usize {
-        self.map.borrow().len()
+        self.shared.as_ref().map_or_else(|| self.map.borrow().len(), |s| s.len())
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -93,6 +210,9 @@ impl StageCache {
 
 impl StageStore for StageCache {
     fn get(&self, key: &str) -> Option<Frame> {
+        if let Some(s) = &self.shared {
+            return s.get(key);
+        }
         let t = self.touch();
         let mut m = self.map.borrow_mut();
         let e = m.get_mut(key)?;
@@ -100,6 +220,9 @@ impl StageStore for StageCache {
         Some((*e.0).clone())
     }
     fn set(&self, key: String, frame: &Frame) {
+        if let Some(s) = &self.shared {
+            return s.set(key, frame);
+        }
         let bytes = frame.data.len();
         let t = self.touch();
         let mut m = self.map.borrow_mut();
@@ -264,6 +387,11 @@ impl<'a> Session<'a> {
     /// Keep a stage cache of up to `max_bytes` across renders (frames played in order continue from it).
     pub fn with_cache(mut self, max_bytes: usize) -> Self {
         self.cache = Some(StageCache::new(max_bytes));
+        self
+    }
+    /// Keep stages in a cache shared with other threads' sessions of this timeline.
+    pub fn with_shared_cache(mut self, stages: std::sync::Arc<SharedStages>) -> Self {
+        self.cache = Some(StageCache::shared(stages));
         self
     }
     pub fn with_gpu(mut self, g: Option<&'a dyn Gpu>) -> Self {
@@ -601,8 +729,11 @@ impl<'s, 'a> Render<'s, 'a> {
             }
         }
         let history = |i: usize, n: usize| {
-            let g = f - n as f64;
-            self.memo(format!("{}:{clip_id}:{}:{i}", self.depth, key_of(g)), || self.clip_image(clip_id, g, Some(i), below, 0, false, false))
+            let get = |n: usize| {
+                let g = f - n as f64;
+                self.memo(format!("{}:{clip_id}:{}:{i}", self.depth, key_of(g)), || self.once("chist", json!([clip_id, g, i]), || self.clip_image(clip_id, g, Some(i), below, 0, false, false)))
+            };
+            self.earlier(n, |n| self.once_key("chist", json!([clip_id, f - n as f64, i])), get)
         };
         let previous = |i: usize, n: usize| {
             let g = f - n as f64;
@@ -701,8 +832,11 @@ impl<'s, 'a> Render<'s, 'a> {
             return Some(img);
         }
         let history = |i: usize, n: usize| {
-            let g = f - n as f64;
-            self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(g)), || self.track_image(track_id, g, Some(i), below))
+            let get = |n: usize| {
+                let g = f - n as f64;
+                self.memo(format!("{}:track:{track_id}:{}:{i}", self.depth, key_of(g)), || self.once("thist", json!([track_id, g, i]), || self.track_image(track_id, g, Some(i), below)))
+            };
+            self.earlier(n, |n| self.once_key("thist", json!([track_id, f - n as f64, i])), get)
         };
         let sources = fit_sources(std::slice::from_ref(&img), w, h, &cover());
         // The insert's stages are kept by frame in the session's cache (the track's picture has no key of its
@@ -734,8 +868,11 @@ impl<'s, 'a> Render<'s, 'a> {
         }
         let track = c.tracks.iter().find(|t| t.clips.iter().any(|k| k.id == clip.id))?;
         let key = stage_key("under", &json!(["", self.sig, track.id, g, self.w, self.h]));
+        // A live camera's picture at a frame changes: nothing of it is kept by frame.
+        let live = self.s.tl.media.iter().any(|m| m.origin == "live");
+        let cache = || self.cache().filter(|_| !live);
         if g == self.frame {
-            if let (Some(cache), Some(now)) = (self.cache(), now) {
+            if let (Some(cache), Some(now)) = (cache(), now) {
                 if !self.memo.borrow().contains_key(&key) {
                     cache.set(key.clone(), now);
                     self.memo.borrow_mut().insert(key, None);
@@ -743,7 +880,7 @@ impl<'s, 'a> Render<'s, 'a> {
             }
             return None;
         }
-        if let Some(hit) = self.cache().and_then(|cache| cache.get(&key)) {
+        if let Some(hit) = cache().and_then(|cache| cache.get(&key)) {
             return Some(hit);
         }
         self.memo(format!("{}:under:{}:{}", self.depth, track.id, key_of(g)), || {
@@ -756,7 +893,7 @@ impl<'s, 'a> Render<'s, 'a> {
                     acc = Some(composite_over(acc.as_ref(), &img, &t.blend, t.opacity, self.w, self.h, self.s.gpu));
                 }
             }
-            if let (Some(cache), Some(a)) = (self.cache(), &acc) {
+            if let (Some(cache), Some(a)) = (cache(), &acc) {
                 cache.set(key.clone(), a);
             }
             acc
@@ -765,7 +902,39 @@ impl<'s, 'a> Render<'s, 'a> {
 
     /// A track's picture with its whole insert, once per frame.
     fn track_pic(&self, track_id: &str, f: f64, below: Option<&Frame>) -> Option<Frame> {
-        self.memo(format!("{}:tpic:{track_id}:{}", self.depth, key_of(f)), || self.track_image(track_id, f, None, below))
+        self.memo(format!("{}:tpic:{track_id}:{}", self.depth, key_of(f)), || self.once("tpic", json!([track_id, f]), || self.track_image(track_id, f, None, below)))
+    }
+
+    /// `make`'s frame, made once among the threads rendering this timeline when they share their stages and wait
+    /// for each other (`SharedStages::wait`); otherwise just made. `what` and `id` name it within this render's
+    /// comp and size. Not with a live camera in the project: its picture at a frame changes.
+    fn once(&self, what: &str, id: Value, make: impl FnOnce() -> Option<Frame>) -> Option<Frame> {
+        match self.waiting() {
+            Some(s) => s.once(&self.once_key(what, id), make),
+            None => make(),
+        }
+    }
+    fn waiting(&self) -> Option<&SharedStages> {
+        self.cache().and_then(|c| c.shared.as_deref()).filter(|s| s.wait && !self.s.tl.media.iter().any(|m| m.origin == "live"))
+    }
+    fn once_key(&self, what: &str, id: Value) -> String {
+        stage_key(what, &json!(["", self.sig, id, self.w, self.h, self.s.only_track]))
+    }
+    /// An effect's input `n` frames back (`get(n)`, keyed `key(n)`). When another thread is making it, this one
+    /// first makes the later ones nobody has started (an effect asks for its earlier frames oldest first, and
+    /// every thread starting a run wants the same ones): waiting in a queue for one frame at a time left eleven
+    /// of twelve threads idle.
+    fn earlier(&self, n: usize, key: impl Fn(usize) -> String, get: impl Fn(usize) -> Option<Frame>) -> Option<Frame> {
+        if let Some(s) = self.waiting() {
+            let mut m = n;
+            while m > 1 && s.busy(&key(n)).0 {
+                m -= 1;
+                if s.busy(&key(m)).1 {
+                    get(m);
+                }
+            }
+        }
+        get(n)
     }
 
     /// The live clip's picture: the clip, or the transition into it with the clip before played on.

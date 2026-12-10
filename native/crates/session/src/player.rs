@@ -108,8 +108,10 @@ impl Player {
         let run = if carries { 1 } else if reads_history(&tl) { RUN.min(4) } else { 1 };
         let ahead = threads * run + 2;
         let mut handles = vec![];
+        // One cache of stages for every render thread: an effect's earlier frames are rendered once.
+        let stages = timeline::SharedStages::waiting(opts.cache_bytes, reads_history(&tl));
         for _ in 0..threads {
-            let (tl, make, sampler, shared) = (tl.clone(), make.clone(), sampler.clone(), shared.clone());
+            let (tl, make, sampler, shared, stages) = (tl.clone(), make.clone(), sampler.clone(), shared.clone(), stages.clone());
             let (comp, long, cache, looping) = (opts.comp.clone(), opts.long_side, opts.cache_bytes / threads, opts.looping);
             handles.push(std::thread::spawn(move || {
                 // With many frames in flight their loops stay on their own threads (no oversubscription); with a few,
@@ -117,7 +119,8 @@ impl Player {
                 let solo = if threads > 4 { rayon::ThreadPoolBuilder::new().num_threads(1).build().ok() } else { None };
                 let work = || {
                     let provider = make();
-                    let mut session = Session::new(&tl, provider.as_ref()).with_cache(cache);
+                    let _ = cache;
+                    let mut session = Session::new(&tl, provider.as_ref()).with_shared_cache(stages.clone());
                     if let Some(s) = &sampler {
                         session = session.with_sampler(s.as_ref());
                     }

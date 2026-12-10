@@ -1051,3 +1051,15 @@ The fourth batch from the read through the app.
 - **Follow MIDI clock** (Live): MIDI clock on any input sets the project's tempo (24 ticks a beat, averaged over two beats, to a tenth of a BPM: `live::ClockIn`; one undo step), and MIDI start, continue and stop play and stop. Off, they are ignored. Ableton Link is not done: its licence is GPL.
 - `app.file {version?, collect?, restore?, metronome?, clock?, export?}` (answers the path and the earlier autosaves' times); `app.control` takes `{kind: "clock", bpm}` and `{kind: "transport", state}`.
 - **Tests:** the click's beats and samples, the clock's tempo, version names, history pruning, sections and their file names as unit tests; `apps/desktop/e2e/keeping-native.mjs` in the real window (versions, going back to an autosave, a collected project read back, clock and transport followed, the dialog's sections).
+
+## Native: WAV export, export frame rate, bin folders and multi-select, changing shortcuts (2026-12-10)
+
+The last gaps from the read through the app.
+
+- **WAV export:** a sound-only format in the Export dialog and `cli render -o out.wav`: the comp's audio tracks mixed (or the first video's own sound), 24-bit stereo at 48 kHz (`media::export::write_wav`, `Format::Wav`). No picture is rendered.
+- **Export frame rate:** the dialog's Frame rate (and `cli render --fps <rate>`) writes the file at another rate than the comp's. The comp plays at its own speed: frames are repeated or left out to fit (`session::export::copies`), each comp frame still rendered once and in order, and the sound is unchanged.
+- **Bin folders:** an item's right-click menu moves it into a folder (an existing one or a new name); folders list under the loose items, open and close with a click, take items dropped on them, and rename or empty from their menu. A folder is a name on its items (`folder`, kept in the project; the native-only command `media.folder {media, folder}`), so an empty one is gone.
+- **Bin multi-select:** Ctrl+click adds or takes a row, Shift+click picks from the row clicked last. A picked row's menu moves or removes all of them in one undo step, and dragging one onto a folder takes them all.
+- **Changing shortcuts** (Help > Change shortcuts): 62 shortcuts can take another key: click one, press the new key. A key already in use moves over and the shortcut it came from has none; reset per shortcut or all. Kept in the settings (`shortcuts`). The app still looks only for the default keys: changed ones are rewritten before each frame (`keys.rs`), and nothing is touched while a text field has the keyboard or when nothing was changed. Copy, cut and paste, Esc, and mouse modifiers are not changeable. Menus and tooltips still name the default keys.
+- `app.keys {set: {id: key | "" | null}, open?}`, `app.do {action: "binFolder", folder?}`; `app.input` answers `binPicked` and `keys`.
+- **Tests:** frame-rate fitting, folders and picking, and the shortcut rewriting as unit tests; `cli` render test for the WAV and a 50 fps file read back; `apps/desktop/e2e/extras-native.mjs` in the real window.

@@ -47,6 +47,32 @@ pub(crate) fn register(r: &mut Reg) {
         },
     );
     r.def(
+        "media.folder",
+        "Put media items into a folder of the bin, or take them out. Folders are only names on the items: one with nothing in it is gone.",
+        vec![json_("media", "A media id, or a list of them", "string | string[]"), json_("folder", "The folder's name; null or empty takes them out", "string | null")],
+        |p, a| {
+            let ids: Vec<String> = match &a["media"] {
+                Value::String(id) => vec![id.clone()],
+                Value::Array(v) => v.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                _ => vec![],
+            };
+            if ids.is_empty() {
+                return fail("media.folder: \"media\" must be an id or a list of ids.");
+            }
+            if let Some(id) = ids.iter().find(|id| !media(p).iter().any(|m| m["id"] == id.as_str())) {
+                return fail(format!("No media {id}."));
+            }
+            let name = a["folder"].as_str().map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
+            for m in arr_mut(p, "media").iter_mut().filter(|m| ids.iter().any(|id| m["id"] == id.as_str())) {
+                match &name {
+                    Some(n) => set(m, "folder", json!(n)),
+                    None => del(m, "folder"),
+                }
+            }
+            Ok(None)
+        },
+    );
+    r.def(
         "media.motion",
         "Replace a motion comp's document (an EffectCraft project, edited in the Motion window) and its size, rate and length. Its hash follows the document, so renders of it refresh.",
         vec![

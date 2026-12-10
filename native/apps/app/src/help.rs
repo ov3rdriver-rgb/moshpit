@@ -384,6 +384,7 @@ pub fn show(ctx: &egui::Context, open: &mut Open) {
         }
         Open::Keys => {
             egui::Window::new("Keyboard shortcuts").open(&mut keep).collapsible(false).default_width(460.0).show(ctx, |ui| {
+                ui.label(RichText::new("These are the keys as they come. Help > Change shortcuts gives any of them another key.").small().color(T.dim));
                 egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
                     for (group, keys) in KEYS {
                         ui.label(RichText::new(*group).strong());

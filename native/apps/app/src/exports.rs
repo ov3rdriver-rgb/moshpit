@@ -223,6 +223,8 @@ pub struct Dialog {
     comp: String,
     /// One file per section (the markers' sections, or the stretches between markers).
     sections: bool,
+    /// The file's frame rate (None: the comp's).
+    fps: Option<f64>,
 }
 
 fn ext(f: Format) -> &'static str {
@@ -309,6 +311,9 @@ pub fn section_out(out: &str, i: usize, name: &str) -> String {
     p.with_file_name(format!("{}-{label}{}", &file[..cut], &file[cut..])).to_string_lossy().into_owned()
 }
 
+/// The frame rates the dialog offers besides the comp's.
+const RATES: [f64; 9] = [12.0, 15.0, 23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 60.0];
+
 impl Dialog {
     /// `last`: the folder the last export went to (it starts there when it still exists; else the project's folder,
     /// else Videos).
@@ -336,6 +341,7 @@ impl Dialog {
             effort: EFFORTS.iter().find(|x| x.1 == kept.export_effort).map_or(Effort::Fast, |x| x.0),
             comp: s.comp["id"].as_str().unwrap_or("").to_string(),
             sections: false,
+            fps: None,
         }
     }
 
@@ -403,6 +409,19 @@ impl Dialog {
                     }
                 });
                 ui.end_row();
+                if !self.format.sound_only() {
+                ui.label("Frame rate").on_hover_text("The file's frame rate. The comp plays at its own speed: at another rate frames are repeated or left out, and the sound is unchanged");
+                let own = s.project["comps"].as_array().into_iter().flatten().find(|c| c["id"] == self.comp.as_str()).and_then(|c| c["fps"].as_f64()).unwrap_or(30.0);
+                let rate = |f: f64| format!("{} fps", (f * 1000.0).round() / 1000.0);
+                egui::ComboBox::from_id_salt("export-fps").selected_text(self.fps.map_or_else(|| format!("the comp's ({})", rate(own)), rate)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.fps, None, format!("the comp's ({})", rate(own)));
+                    for f in RATES {
+                        if (f - own).abs() > 1e-6 {
+                            ui.selectable_value(&mut self.fps, Some(f), rate(f));
+                        }
+                    }
+                });
+                ui.end_row();
                 ui.label("Long side (px)");
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut self.size).range(64.0..=8192.0));
@@ -416,6 +435,7 @@ impl Dialog {
                     }
                 });
                 ui.end_row();
+                }
                 if self.format.has_audio() {
                     ui.label("Sound");
                     use session::export::Soundtrack;
@@ -458,7 +478,7 @@ impl Dialog {
             });
             // A file already there is replaced only knowingly: the button says so, or the name moves to a free one.
             // The jobs this would queue: one, or one per section.
-            let job = |out: String, from: f64, to: f64| Job { out, format: self.format, comp: self.comp.clone(), from, to, size: Some(self.size), audio: self.audio, encoder: self.encoder, effort: self.effort, only_track: None, gpu: true };
+            let job = |out: String, from: f64, to: f64| Job { out, format: self.format, comp: self.comp.clone(), from, to, size: Some(self.size), audio: self.audio, encoder: self.encoder, effort: self.effort, only_track: None, gpu: true, fps: self.fps };
             let jobs: Vec<Job> = if self.sections { parts.iter().enumerate().map(|(i, (n, a, b))| job(section_out(&self.out, i, n), *a, *b)).collect() } else { vec![job(self.out.trim().to_string(), self.from, self.to)] };
             if self.sections {
                 let there = jobs.iter().filter(|j| existing(&j.out, j.from).is_some()).count();
@@ -556,7 +576,7 @@ mod tests {
     #[test]
     fn the_last_exports_settings_are_kept() {
         let mut s = crate::settings::Settings::defaults();
-        let job = Job { out: "x.mov".into(), format: Format::ProRes4444, comp: "c".into(), from: 0.0, to: 10.0, size: Some(960.0), audio: session::export::Soundtrack::None, encoder: Encoder::Software, effort: Effort::Fast, only_track: None, gpu: true };
+        let job = Job { out: "x.mov".into(), format: Format::ProRes4444, comp: "c".into(), from: 0.0, to: 10.0, size: Some(960.0), audio: session::export::Soundtrack::None, encoder: Encoder::Software, effort: Effort::Fast, only_track: None, gpu: true, fps: None };
         remember(&job, 1920.0, &mut s);
         assert_eq!((s.export_format.as_str(), s.export_scale, s.export_audio.as_str(), s.export_encoder.as_str()), (Format::ProRes4444.label(), 0.5, "none", "software"));
     }

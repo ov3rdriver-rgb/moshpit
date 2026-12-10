@@ -25,7 +25,7 @@ const USAGE: &str = "usage:
   cli render <project.mosh> -o <out.png> [--comp <id or name>] [--frame <n>] [--size <px>] [--no-flatten] [--times]
   cli render <project.mosh> -o <out.mp4 | out.mov | out.webm | out.gif | out_%05d.png> [--format h264|prores4444|vp9|gif|png-seq]
              [--comp <id or name>] [--from <frame>] [--to <frame>] [--size <px>] [--audio tracks|video|none] [--encoder auto|hardware|software]
-             [--effort fast|balanced|best] [--gpu] [--range <in>-<out>] [--watch]
+             [--effort fast|balanced|best] [--fps <rate>] [--gpu] [--range <in>-<out>] [--watch]
   cli variations <project.mosh> -n <count> -o <dir> [--comp <id or name>] [--size <px>] [--frame <n>]
              one PNG per seed, variation-<seed>.png, the seeds spread from the comp's (a run repeats)
   cli batch --recipe <name> --in <dir> -o <dir> [--variations <n>] [--size <px>]
@@ -70,6 +70,8 @@ struct Args {
     flatten: bool,
     gpu: bool,
     effort: media::export::Effort,
+    /// The file's frame rate (the comp's when not given).
+    fps: Option<f64>,
     encoder: media::export::Encoder,
     watch: bool,
     times: bool,
@@ -112,6 +114,10 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--encoder" => {
                 let v = val("--encoder")?;
                 a.encoder = media::export::Encoder::parse(&v).ok_or_else(|| anyhow!("--encoder is auto, hardware or software, not {v}"))?;
+            }
+            "--fps" => {
+                let v = val("--fps")?;
+                a.fps = Some(v.parse::<f64>().ok().filter(|f| *f > 0.0 && *f <= 240.0).ok_or_else(|| anyhow!("--fps is a frame rate up to 240, not {v}"))?);
             }
             "--effort" => {
                 let v = val("--effort")?;
@@ -226,9 +232,9 @@ fn render(a: &Args) -> Result<(Vec<String>, String)> {
     if to <= from {
         bail!("nothing to render: --from {from} --to {to} ({} has {last} frames)", comp.name);
     }
-    if gpu_ref.is_none() {
+    if gpu_ref.is_none() || format.sound_only() || a.fps.is_some() {
         // The app's export path (session::export): every core, in order, with progress.
-        let job = session::export::Job { out: a.out.clone(), format, comp: comp.id.clone(), from, to, size: a.size, audio: a.audio, encoder: a.encoder, effort: a.effort, only_track: None, gpu: a.gpu };
+        let job = session::export::Job { out: a.out.clone(), format, comp: comp.id.clone(), from, to, size: a.size, audio: a.audio, encoder: a.encoder, effort: a.effort, only_track: None, gpu: a.gpu, fps: a.fps };
         let n = (to - from) as usize;
         let encoder = session::export::run(&project, &job, lib.clone(), &mut |done, total| {
             if done % 25 == 0 || done == total {

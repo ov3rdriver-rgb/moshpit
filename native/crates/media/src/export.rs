@@ -19,6 +19,8 @@ pub enum Format {
     /// VP9 with alpha + Opus (.webm).
     Vp9,
     Gif,
+    /// Sound only: 24-bit stereo PCM (.wav), written by `write_wav` (no Exporter).
+    Wav,
 }
 
 impl Format {
@@ -29,6 +31,7 @@ impl Format {
             "png-seq" | "png" => Some(Format::PngSeq),
             "vp9" | "webm" => Some(Format::Vp9),
             "gif" => Some(Format::Gif),
+            "wav" => Some(Format::Wav),
             _ => None,
         }
     }
@@ -45,6 +48,8 @@ impl Format {
             Some(Format::Vp9)
         } else if l.ends_with(".gif") {
             Some(Format::Gif)
+        } else if l.ends_with(".wav") {
+            Some(Format::Wav)
         } else {
             None
         }
@@ -53,8 +58,12 @@ impl Format {
         !matches!(self, Format::PngSeq | Format::Gif)
     }
     /// The names `parse` takes, for messages.
-    pub const NAMES: &'static str = "h264, prores4444, vp9, gif, png-seq";
-    pub const ALL: [Format; 5] = [Format::H264, Format::ProRes4444, Format::Vp9, Format::Gif, Format::PngSeq];
+    pub const NAMES: &'static str = "h264, prores4444, vp9, gif, png-seq, wav";
+    pub const ALL: [Format; 6] = [Format::H264, Format::ProRes4444, Format::Vp9, Format::Gif, Format::PngSeq, Format::Wav];
+    /// Sound only: no picture is rendered.
+    pub fn sound_only(self) -> bool {
+        self == Format::Wav
+    }
     /// The file extension (PNG sequences: png).
     pub fn ext(self) -> &'static str {
         match self {
@@ -63,6 +72,7 @@ impl Format {
             Format::PngSeq => "png",
             Format::Vp9 => "webm",
             Format::Gif => "gif",
+            Format::Wav => "wav",
         }
     }
     /// The label the export dialog shows.
@@ -73,8 +83,35 @@ impl Format {
             Format::PngSeq => "PNG sequence",
             Format::Vp9 => "VP9 with alpha + Opus (.webm)",
             Format::Gif => "GIF (looping, 1-bit alpha)",
+            Format::Wav => "WAV, sound only (24-bit)",
         }
     }
+}
+
+/// Write stereo sound (48 kHz floats, clipped to ±1) as a 24-bit PCM WAV.
+pub fn write_wav(path: &str, pcm: &[Vec<f32>; 2]) -> Result<(), String> {
+    let n = pcm[0].len().min(pcm[1].len());
+    let bytes = (n * 6) as u32;
+    let mut d: Vec<u8> = Vec::with_capacity(44 + n * 6);
+    d.extend_from_slice(b"RIFF");
+    d.extend_from_slice(&(36 + bytes).to_le_bytes());
+    d.extend_from_slice(b"WAVEfmt ");
+    d.extend_from_slice(&16u32.to_le_bytes());
+    d.extend_from_slice(&1u16.to_le_bytes());
+    d.extend_from_slice(&2u16.to_le_bytes());
+    d.extend_from_slice(&RATE.to_le_bytes());
+    d.extend_from_slice(&(RATE * 6).to_le_bytes());
+    d.extend_from_slice(&6u16.to_le_bytes());
+    d.extend_from_slice(&24u16.to_le_bytes());
+    d.extend_from_slice(b"data");
+    d.extend_from_slice(&bytes.to_le_bytes());
+    for i in 0..n {
+        for ch in pcm {
+            let v = (ch[i].clamp(-1.0, 1.0) as f64 * 8_388_607.0).round() as i32;
+            d.extend_from_slice(&v.to_le_bytes()[..3]);
+        }
+    }
+    std::fs::write(path, d).map_err(|e| format!("{path}: {e}"))
 }
 
 /// The frame rate as a rational (whole rates exact, others to a thousandth).
@@ -261,6 +298,7 @@ impl Exporter {
         let (num, den) = rational(fps);
         let audio = audio.filter(|_| format.has_audio()).filter(|a| !a[0].is_empty());
         let (width, height, sink) = match format {
+            Format::Wav => return Err("A WAV export is sound only: it has no pictures to write.".into()),
             Format::PngSeq => {
                 if let Some(dir) = png_path(out, 0).parent().filter(|d| !d.as_os_str().is_empty()) {
                     std::fs::create_dir_all(dir).map_err(io)?;

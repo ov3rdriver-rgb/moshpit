@@ -62,6 +62,18 @@ pub struct Job {
     /// Place video and draw base mixes and track blends on the GPU (`files::shared_gpu`; the app's exports). Off:
     /// all on the CPU, the same pixels as a single-frame render.
     pub gpu: bool,
+    /// The file's frame rate (None: the comp's). The comp plays at its own speed: frames are repeated or left out
+    /// to fit, and the sound is unchanged.
+    pub fps: Option<f64>,
+}
+
+/// How many times comp frame `j` of `n` goes into a file at `out` fps from a comp at `fps`: output frame i shows
+/// comp frame floor(i × fps / out).
+pub fn copies(j: usize, n: usize, fps: f64, out: f64) -> usize {
+    let r = out / fps;
+    let total = (n as f64 * r).round().max(1.0) as usize;
+    let upto = |j: usize| ((j as f64 * r - 1e-9).ceil().max(0.0) as usize).min(total);
+    if j + 1 >= n { total - upto(j) } else { upto(j + 1) - upto(j) }
 }
 
 /// Render and write a job. `progress(done, total)` returns false to cancel. Returns the encoder used.
@@ -77,17 +89,31 @@ pub fn run(project: &model::Project, job: &Job, lib: Arc<Library>, progress: &mu
     }
     let (w, h) = timeline::Session::new(&tl, &files).comp_size(comp, job.size.unwrap_or(comp.long_side), 0);
     let tracks = comp.audio.iter().any(|t| !t.clips.is_empty());
+    if job.format.sound_only() {
+        // Sound only: the comp's audio tracks mixed, or (with none, or asked for) the video's own sound.
+        let sound = if tracks && job.audio != Soundtrack::Video { Some(media::mix::mixdown(&lib, &tl, comp, from, to)) } else { video_sound(&lib, &tl, comp, from, to) };
+        let sound = sound.ok_or("Nothing to export: this range has no sound.")?;
+        if !progress(0, 1) {
+            return Err("Cancelled.".into());
+        }
+        media::export::write_wav(&job.out, &sound)?;
+        progress(1, 1);
+        return Ok("24-bit PCM".into());
+    }
+    let out_fps = job.fps.filter(|f| f.is_finite() && *f > 0.0 && (*f - comp.fps).abs() > 1e-6);
     let sound = match (job.format.has_audio(), job.audio) {
         (false, _) | (_, Soundtrack::None) => None,
         (true, Soundtrack::Tracks) if tracks => Some(media::mix::mixdown(&lib, &tl, comp, from, to)),
         (true, _) => video_sound(&lib, &tl, comp, from, to),
     };
-    let mut ex = Exporter::create_full(job.format, &job.out, w, h, comp.fps, sound, job.effort, job.encoder)?;
+    let mut ex = Exporter::create_full(job.format, &job.out, w, h, out_fps.unwrap_or(comp.fps), sound, job.effort, job.encoder)?;
     let encoder = ex.encoder();
     let n = (to - from) as usize;
     let frames: Vec<f64> = (0..n).map(|i| from + i as f64).collect();
     let mut sink = |i: usize, frame: engine::Frame| -> Result<(), String> {
-        ex.write(&frame)?;
+        for _ in 0..out_fps.map_or(1, |o| copies(i, n, comp.fps, o)) {
+            ex.write(&frame)?;
+        }
         if !progress(i + 1, n) {
             return Err("Cancelled.".into());
         }
@@ -106,4 +132,23 @@ pub fn run(project: &model::Project, job: &Job, lib: Arc<Library>, progress: &mu
     }
     ex.finish()?;
     Ok(encoder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copies;
+
+    #[test]
+    fn a_frame_rate_repeats_or_leaves_out_frames() {
+        let total = |n, fps, out| (0..n).map(|j| copies(j, n, fps, out)).sum::<usize>();
+        // 30 → 60: every frame twice; 60 → 30: every other frame; the same rate: once each.
+        assert!((0..30).all(|j| copies(j, 30, 30.0, 60.0) == 2));
+        assert_eq!((0..6).map(|j| copies(j, 6, 60.0, 30.0)).collect::<Vec<_>>(), [1, 0, 1, 0, 1, 0]);
+        assert!((0..10).all(|j| copies(j, 10, 25.0, 25.0) == 1));
+        // The file lasts as long as the comp, to a frame.
+        assert_eq!(total(30, 30.0, 24.0), 24);
+        assert_eq!(total(48, 24.0, 30.0), 60);
+        assert_eq!(total(100, 30.0, 23.976), 80);
+        assert_eq!(total(1, 30.0, 12.0), 1);
+    }
 }

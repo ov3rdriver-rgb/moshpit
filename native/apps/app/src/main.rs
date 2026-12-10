@@ -24,6 +24,7 @@ mod monitor;
 mod nodes;
 mod panels;
 mod perform;
+mod keys;
 mod presets;
 mod versions;
 mod rack;
@@ -160,6 +161,12 @@ pub enum Action {
     MonitorOnly(Option<bool>),
     /// This frame at the comp's full size, onto the clipboard as a picture.
     CopyFrame,
+    /// Open or close Help > Change shortcuts.
+    KeysWindow(bool),
+    /// The bin's picked items into a folder (None: out of theirs).
+    BinFolder(Option<String>),
+    /// Change shortcuts: id → key name, or null for its own key again ("" for none).
+    Keys(Vec<(String, Option<String>)>),
     /// Open the Export dialog (true: with one file per section ticked).
     ExportDialog(bool),
     /// Save as the next numbered version beside the project (song-v2.mosh).
@@ -350,6 +357,8 @@ pub struct App {
     /// The help window open, and a still on its way (its file, and the outcome).
     help: help::Open,
     still: Option<(String, std::sync::mpsc::Receiver<Result<(usize, usize), String>>)>,
+    /// Changed keyboard shortcuts.
+    keys: keys::Keys,
     /// A project being collected into a folder.
     collecting: Option<std::sync::mpsc::Receiver<Result<versions::Collected, String>>>,
     /// A frame on its way to the clipboard.
@@ -595,6 +604,29 @@ impl App {
                     };
                     self.live.learn = t;
                     Ok(())
+                }
+                Action::BinFolder(folder) => {
+                    let ids: Vec<String> = self.bin.picked.iter().cloned().collect();
+                    d.run("media.folder", &json!({ "media": ids, "folder": folder })).map(|_| ())
+                }
+                Action::KeysWindow(on) => {
+                    self.keys.open = on;
+                    Ok(())
+                }
+                Action::Keys(set) => {
+                    drop(d);
+                    let mut r = Ok(());
+                    for (id, key) in set {
+                        r = r.and(match key.as_deref() {
+                            None => self.keys.reset(&id),
+                            Some("") => self.keys.bind(&id, None),
+                            Some(k) => match keys::Combo::parse(k) {
+                                Some(c) => self.keys.bind(&id, Some(c)),
+                                None => Err(format!("{k} is not a key (as in Ctrl+Shift+S).")),
+                            },
+                        });
+                    }
+                    r
                 }
                 Action::ExportDialog(sections) => {
                     drop(d);
@@ -1101,6 +1133,7 @@ impl App {
             effort: media::export::Effort::Fast,
             only_track: Some(track.to_string()),
             gpu: true,
+            fps: None,
         };
         self.exports.add(job, project_of(&project)?, self.lib.clone(), &self.ctx);
         self.status = format!("{} {name}: {} frames…", if stale { "Refreezing" } else { "Freezing" }, to - from);
@@ -1961,6 +1994,10 @@ impl App {
                     self.help = help::Open::Keys;
                     ui.close();
                 }
+                if ui.button("Change shortcuts…").on_hover_text("Give any shortcut another key").clicked() {
+                    self.keys.open = true;
+                    ui.close();
+                }
                 if ui.selectable_label(self.settings.info, "Info view  ?").on_hover_text("Explain the control under the pointer at once (its tooltip shows without waiting)").clicked() {
                     self.settings.info = !self.settings.info;
                     ui.close();
@@ -2113,6 +2150,10 @@ impl eframe::App for App {
             raw.events.push(egui::Event::ModifiersChanged(mods));
             raw.events.extend(evs);
             self.injected.push(reply);
+            ctx.request_repaint();
+        }
+        // Changed shortcuts: their keys become the defaults the app looks for.
+        if self.keys.apply(raw, ctx.egui_wants_keyboard_input()) {
             ctx.request_repaint();
         }
     }
@@ -2383,6 +2424,7 @@ impl eframe::App for App {
             self.status = if self.settings.info { "Info view on: point at a control to see what it does (? turns it off).".into() } else { "Info view off.".into() };
         }
         help::show(&ctx, &mut self.help);
+        self.keys.window(&ctx);
         // Settings: the window, the info view's instant tooltips, and keeping the view preferences.
         if settings::window(&ctx, &mut self.settings_open, &mut self.settings) {
             media::proxy::set_ffmpeg(Some(self.settings.ffmpeg.clone()));
@@ -2415,6 +2457,7 @@ impl eframe::App for App {
             handles: self.monitor.gizmo,
             guides: self.monitor.guides.clone(),
             favourites: self.rack.favs.clone(),
+            shortcuts: self.keys.over.clone(),
             ..self.settings.clone()
         };
         if now != self.saved_settings {
@@ -2494,7 +2537,7 @@ impl eframe::App for App {
         self.grow_comp();
         // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
         for reply in self.injected.drain(..) {
-            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "alone": self.monitor_only, "metronome": self.settings.metronome, "midiClock": self.settings.midi_clock, "bin": self.bin_geometry })));
+            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "alone": self.monitor_only, "metronome": self.settings.metronome, "midiClock": self.settings.midi_clock, "bin": self.bin_geometry, "binPicked": self.bin.picked, "keys": self.keys.listed() })));
         }
         if !self.inject.is_empty() {
             wake(&ctx);
@@ -2682,6 +2725,7 @@ fn main() -> eframe::Result {
                 still: None,
                 copying: None,
                 collecting: None,
+                keys: keys::Keys::with(prefs.shortcuts.clone()),
                 monitor_only: false,
                 title: String::new(),
                 detect: None,

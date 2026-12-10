@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 29] = ["app.file", "app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 30] = ["app.keys", "app.file", "app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -194,6 +194,7 @@ impl Inbox {
                     let p = &r.params;
                     let a = match p["action"].as_str().unwrap_or("") {
                         "split" => Some(Action::Split),
+                        "binFolder" => Some(Action::BinFolder(p["folder"].as_str().map(str::to_string))),
                         "closeGap" => Some(Action::CloseGap),
                         "addMosh" => Some(Action::AddMosh),
                         "detectTempo" => Some(Action::DetectTempo),
@@ -217,6 +218,25 @@ impl Inbox {
                         }
                         None => {
                             let _ = r.reply.send(Err("app.do action is split, closeGap, addMosh, transition, link {clip}, group {tracks} or edit {edit}.".into()));
+                        }
+                    }
+                }
+                "app.keys" => {
+                    // Help > Change shortcuts: {set: {id: key | "" | null}} gives shortcuts another key ("": none,
+                    // null: its own again); the keys themselves are in app.input's answer.
+                    if let Some(on) = r.params["open"].as_bool() {
+                        actions.push(Action::KeysWindow(on));
+                    }
+                    match r.params["set"].as_object() {
+                        None if r.params["open"].is_boolean() => {
+                            let _ = r.reply.send(Ok(Value::Null));
+                        }
+                        Some(set) => {
+                            actions.push(Action::Keys(set.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_string))).collect()));
+                            let _ = r.reply.send(Ok(Value::Null));
+                        }
+                        None => {
+                            let _ = r.reply.send(Err("app.keys: {set: {id: key}} or {open}.".into()));
                         }
                     }
                 }

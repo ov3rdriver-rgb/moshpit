@@ -300,3 +300,46 @@ fn audio_followers_read_the_songs_analysis() {
     println!("grain following the tone's level: delta {:.2} from the same frame without it", r.delta);
     assert!(r.delta > 1.0, "the follower should change the grain");
 }
+
+#[test]
+fn exports_sound_alone_and_at_another_frame_rate() {
+    let dir = out_dir().join("export-extra");
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = moving_project(&dir);
+    let lib = media::Library::new();
+
+    // WAV: the comp's sound alone, 24-bit stereo at 48 kHz, the comp's length (12 frames at 25 fps).
+    let wav = dir.join("moving.wav");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", wav.to_str().unwrap()]);
+    assert!(ok, "{log}");
+    let d = std::fs::read(&wav).unwrap();
+    assert_eq!((&d[..4], &d[8..16]), (&b"RIFF"[..], &b"WAVEfmt "[..]));
+    let u16_at = |i: usize| u16::from_le_bytes([d[i], d[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]);
+    assert_eq!((u16_at(20), u16_at(22), u32_at(24), u16_at(34)), (1, 2, 48000, 24));
+    assert_eq!(u32_at(40) as usize, d.len() - 44);
+    let samples = (d.len() - 44) / 6;
+    assert!((samples as f64 - 48000.0 * 12.0 / 25.0).abs() <= 1.0, "{samples} samples");
+    // The same sound as the MP4 test hears: the tone at peak 0.4 after its fade-in.
+    let [l, _] = lib.audio(wav.to_str().unwrap(), 0.3, 0.1).unwrap();
+    let rms = (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt();
+    assert!((rms - 0.4 / 2f32.sqrt()).abs() < 0.01, "rms {rms}");
+
+    // Another frame rate: the same length in seconds, at that rate; a frame halfway is the comp's frame there.
+    let mp4 = dir.join("moving-50.mp4");
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", mp4.to_str().unwrap(), "--fps", "50", "--encoder", "software"]);
+    assert!(ok, "{log}");
+    let src = lib.open(mp4.to_str().unwrap()).unwrap();
+    let info = src.info();
+    let v = info.video.as_ref().expect("a video track");
+    assert_eq!((v.frame_rate.num, v.frame_rate.den), (50, 1));
+    assert!((info.duration.seconds() - 12.0 / 25.0).abs() < 0.05, "duration {}", info.duration.seconds());
+    let want = frame_png(&project, 7, "moving-7.png", false);
+    // Comp frame 7 is file frames 14 and 15.
+    let got = lib.video_frame(mp4.to_str().unwrap(), 14.5 / 50.0, want.width, want.height).unwrap();
+    let r = compare(&got, &opaque(&want));
+    assert!(r.ssim > 0.97, "frame 7 at 50 fps too far: {} / {}", r.delta, r.ssim);
+
+    let (ok, log) = run(&["render", project.to_str().unwrap(), "-o", mp4.to_str().unwrap(), "--fps", "0"]);
+    assert!(!ok && log.contains("--fps"), "{log}");
+}

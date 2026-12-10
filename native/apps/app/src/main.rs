@@ -25,6 +25,7 @@ mod nodes;
 mod panels;
 mod perform;
 mod presets;
+mod versions;
 mod rack;
 mod recent;
 mod report;
@@ -159,6 +160,17 @@ pub enum Action {
     MonitorOnly(Option<bool>),
     /// This frame at the comp's full size, onto the clipboard as a picture.
     CopyFrame,
+    /// Open the Export dialog (true: with one file per section ticked).
+    ExportDialog(bool),
+    /// Save as the next numbered version beside the project (song-v2.mosh).
+    SaveVersion,
+    /// Go back to an earlier autosave (its file).
+    Restore(PathBuf),
+    /// Copy the project and every file it uses into a folder.
+    Collect(PathBuf),
+    /// The metronome during playback, and following incoming MIDI clock (tempo, start and stop).
+    Metronome(bool),
+    FollowClock(bool),
     /// The monitor's before view (effects off) and its guide.
     Before(bool),
     Guides(String),
@@ -227,6 +239,9 @@ pub struct Snap {
     /// How long looks glide (ms), and whether Q has a look to swap back to.
     pub morph_ms: f64,
     pub has_ab: bool,
+    /// The metronome clicks during playback; MIDI clock is followed.
+    pub metronome: bool,
+    pub midi_clock: bool,
 }
 
 impl Snap {
@@ -296,6 +311,8 @@ struct Playing {
     rev: u64,
     comp: String,
     range: (f64, f64),
+    /// The metronome was mixed into its sound.
+    click: bool,
 }
 
 /// What to do once unsaved changes are dealt with.
@@ -333,6 +350,8 @@ pub struct App {
     /// The help window open, and a still on its way (its file, and the outcome).
     help: help::Open,
     still: Option<(String, std::sync::mpsc::Receiver<Result<(usize, usize), String>>)>,
+    /// A project being collected into a folder.
+    collecting: Option<std::sync::mpsc::Receiver<Result<versions::Collected, String>>>,
     /// A frame on its way to the clipboard.
     copying: Option<std::sync::mpsc::Receiver<Result<(usize, usize), String>>>,
     /// The monitor alone: the rack, bin and timeline are hidden.
@@ -471,6 +490,8 @@ impl App {
             bin_sel: self.bin_sel.clone(),
             morph_ms: self.morph_ms,
             has_ab: self.ab.is_some(),
+            metronome: self.settings.metronome,
+            midi_clock: self.settings.midi_clock,
         }
     }
 
@@ -573,6 +594,86 @@ impl App {
                         None => "Stopped learning.".into(),
                     };
                     self.live.learn = t;
+                    Ok(())
+                }
+                Action::ExportDialog(sections) => {
+                    drop(d);
+                    self.export_dialog = Some(exports::Dialog::new(s, &self.settings).by_section(sections));
+                    Ok(())
+                }
+                Action::SaveVersion => {
+                    let path = d.path.clone();
+                    drop(d);
+                    match path {
+                        // No file yet: an ordinary save names it.
+                        None => {
+                            self.save(false);
+                        }
+                        Some(was) => {
+                            let next = versions::next_version(&was, &|p| p.exists());
+                            match self.ctl.doc().save(Some(next)) {
+                                Ok(p) => {
+                                    self.autosave.saved(Some(&p), Some(&was));
+                                    self.status = format!("Saved a new version, {}: the one before stays as it was.", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                                }
+                                Err(e) => self.status = e,
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                Action::Restore(file) => match autosave::read(&file) {
+                    Some(snap) => {
+                        // What is open now goes into the history first, so this can be undone the same way.
+                        let _ = self.autosave.write(&d, true);
+                        *d = Doc::recovered(snap.project.clone(), d.path.clone(), &snap.comp, snap.frame);
+                        self.status = format!("Went back to the autosave from {}: save to keep it (what was open is in Earlier autosaves).", snap.when());
+                        Ok(())
+                    }
+                    None => Err("That autosave can't be read.".into()),
+                },
+                Action::Collect(folder) => {
+                    let project = d.project.clone();
+                    let stem = d.path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| "Untitled".to_string(), |n| n.to_string_lossy().into_owned());
+                    drop(d);
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let ctx = self.ctx.clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(versions::collect(&project, &folder, &stem));
+                        wake(&ctx);
+                    });
+                    self.status = "Collecting the project and its files…".into();
+                    self.collecting = Some(rx);
+                    Ok(())
+                }
+                Action::Metronome(on) => {
+                    self.settings.metronome = on;
+                    Ok(())
+                }
+                Action::FollowClock(on) => {
+                    self.settings.midi_clock = on;
+                    self.status = if on { "Following MIDI clock: its tempo sets the project's, and its start and stop play and stop.".into() } else { "Stopped following MIDI clock.".into() };
+                    Ok(())
+                }
+                // MIDI clock and transport: followed when Live > Follow MIDI clock is on, else ignored.
+                Action::Control(live::Event::Tempo { bpm }) => {
+                    if self.settings.midi_clock && (d.project["tempo"]["bpm"].as_f64().unwrap_or(120.0) - bpm).abs() >= 0.05 {
+                        d.run_merged("tempo.set", &json!({ "bpm": bpm.clamp(20.0, 400.0) }), "midi clock").map(|_| ())
+                    } else {
+                        Ok(())
+                    }
+                }
+                Action::Control(live::Event::Transport(t)) => {
+                    if self.settings.midi_clock {
+                        match t {
+                            live::Transport::Start => {
+                                d.set_playhead(s.play_range().0, false);
+                                d.set_playing(true);
+                            }
+                            live::Transport::Continue => d.set_playing(true),
+                            live::Transport::Stop => d.set_playing(false),
+                        }
+                    }
                     Ok(())
                 }
                 Action::Control(e) => {
@@ -1482,7 +1583,7 @@ impl App {
     fn drive_player(&mut self, s: &Snap) {
         let want = s.playing;
         let range = s.play_range();
-        let stale = self.playing.as_ref().is_some_and(|p| p.rev != s.rev || p.comp != s.comp["id"] || p.range != range);
+        let stale = self.playing.as_ref().is_some_and(|p| p.rev != s.rev || p.comp != s.comp["id"] || p.range != range || p.click != s.metronome);
         if !want || stale {
             if let Some(p) = self.playing.take() {
                 p.player.stop();
@@ -1496,7 +1597,17 @@ impl App {
             let tl = Arc::new(Timeline::of(&project)?);
             let cid = s.comp["id"].as_str().unwrap_or("").to_string();
             let comp = tl.comp(&cid).ok_or("No comp.")?;
-            let sound = comp.audio.iter().any(|t| !t.clips.is_empty()).then(|| Arc::new(media::mix::mixdown(&self.lib, &tl, comp, 0.0, comp.frames)));
+            let mut sound = comp.audio.iter().any(|t| !t.clips.is_empty()).then(|| media::mix::mixdown(&self.lib, &tl, comp, 0.0, comp.frames));
+            // The metronome: a click on each beat of the project's tempo, over the sound (or over silence).
+            if s.metronome {
+                let t = &s.project["tempo"];
+                let pcm = sound.get_or_insert_with(|| {
+                    let n = (comp.frames / comp.fps.max(1.0) * 48000.0).round().max(0.0) as usize;
+                    [vec![0f32; n], vec![0f32; n]]
+                });
+                audio::click::mix(pcm, t["bpm"].as_f64().unwrap_or(120.0), t["offset"].as_f64().unwrap_or(0.0), t["beatsPerBar"].as_f64().unwrap_or(4.0), 0.5);
+            }
+            let sound = sound.map(Arc::new);
             let mut notes = vec![];
             let sampler: Option<Arc<dyn modulate::FeatureSampler + Send + Sync>> = match audio::input::with_live(audio::cache::sampler(&self.lib, &tl, &mut notes)) {
                 Ok(l) => Some(Arc::new(l)),
@@ -1509,7 +1620,7 @@ impl App {
             let from = if s.frame >= range.0 && s.frame < range.1 { s.frame } else { range.0 };
             let opts = Options { comp: cid.clone(), from: from as usize, long_side: Some(self.monitor.preview_size()), threads, looping: !self.no_loop, muted: false, to: Some(range.1 as usize), loop_from: Some(range.0 as usize), cache_bytes: 2 << 30 };
             let player = Player::start(tl, opts, make, sampler, sound)?;
-            Ok(Playing { player, rev: s.rev, comp: cid, range })
+            Ok(Playing { player, rev: s.rev, comp: cid, range, click: s.metronome })
         };
         match start() {
             Ok(p) => self.playing = Some(p),
@@ -1529,7 +1640,9 @@ impl App {
         } else if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::Z))) {
             actions.push(Action::Undo);
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&cmd_shift(Key::S))) {
+        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::S))) {
+            actions.push(Action::SaveVersion);
+        } else if ctx.input_mut(|i| i.consume_shortcut(&cmd_shift(Key::S))) {
             self.save(true);
         } else if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::S))) {
             self.save(false);
@@ -1700,6 +1813,28 @@ impl App {
                 if ui.button("Save as…  Ctrl+Shift+S").clicked() {
                     self.save(true);
                 }
+                if ui.button("Save a new version  Ctrl+Alt+S").on_hover_text("Save as the next numbered file beside this one (song-v2.mosh, song-v3.mosh…) and carry on in it: the one before stays as it was").clicked() {
+                    actions.push(Action::SaveVersion);
+                    ui.close();
+                }
+                ui.menu_button("Earlier autosaves", |ui| {
+                    let list = autosave::history(s.path.as_deref());
+                    if list.is_empty() {
+                        ui.label(egui::RichText::new("None yet: the last 20 autosaves of each project are kept here.").small().color(T.dim));
+                    }
+                    for (file, time) in list {
+                        if ui.button(autosave::ago(time)).on_hover_text("Go back to the project as it was then (what is open now is kept in this list first)").clicked() {
+                            actions.push(Action::Restore(file));
+                            ui.close();
+                        }
+                    }
+                });
+                if ui.button("Collect project…").on_hover_text("Copy the project and every file it uses into a folder you pick, to archive it or move it to another machine. The project open stays the original.").clicked() {
+                    if let Some(folder) = rfd::FileDialog::new().set_title("Collect the project into this folder").pick_folder() {
+                        actions.push(Action::Collect(folder));
+                    }
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button("Import media…").clicked() {
                     if let Some(files) = rfd::FileDialog::new().add_filter("Media", &["png", "jpg", "jpeg", "mp4", "mov", "mkv", "webm", "wav", "mp3", "flac", "m4a", "aac", "ogg", "ecproj"]).pick_files() {
@@ -1816,7 +1951,7 @@ impl App {
                     }
                 }
             });
-            self.perform.menu(ui, actions, self.live.record);
+            self.perform.menu(ui, actions, self.live.record, self.settings.midi_clock);
             ui.menu_button("Help", |ui| {
                 if ui.button("Quick guide  F1").clicked() {
                     self.help = help::Open::Guide;
@@ -1921,6 +2056,9 @@ impl App {
             }
             if icons::button(ui, Icon::MarkIn, false, "Loop start at the playhead (I)").clicked() {
                 self.timeline.set_loop(s, "in");
+            }
+            if ui.add(egui::Button::selectable(s.metronome, "Click")).on_hover_text("Metronome: a click on each beat while playing (higher on a bar's first beat), at the project's tempo and offset. It is never in an export.").clicked() {
+                actions.push(Action::Metronome(!s.metronome));
             }
             if let Some((a, b)) = s.loop_range {
                 if ui.small_button("clear").on_hover_text("Remove the loop region: play and export the whole comp").clicked() {
@@ -2198,16 +2336,18 @@ impl eframe::App for App {
             match d.show(&ctx, &s) {
                 exports::Choice::Open => {}
                 exports::Choice::Cancel => self.export_dialog = None,
-                exports::Choice::Add(job) => {
-                    // The next export starts in this one's folder.
-                    if let Some(dir) = PathBuf::from(&job.out).parent().filter(|d| !d.as_os_str().is_empty()) {
-                        self.settings.export_dir = dir.to_string_lossy().into_owned();
-                    }
-                    let long = s.project["comps"].as_array().into_iter().flatten().find(|c| c["id"] == job.comp.as_str()).and_then(|c| c["longSide"].as_f64()).unwrap_or(1024.0);
-                    exports::remember(&job, long, &mut self.settings);
-                    match project_of(&s.project) {
-                        Ok(p) => self.exports.add(job, p, self.lib.clone(), &ctx),
-                        Err(e) => self.status = e,
+                exports::Choice::Add(jobs) => {
+                    for job in jobs {
+                        // The next export starts in this one's folder.
+                        if let Some(dir) = PathBuf::from(&job.out).parent().filter(|d| !d.as_os_str().is_empty()) {
+                            self.settings.export_dir = dir.to_string_lossy().into_owned();
+                        }
+                        let long = s.project["comps"].as_array().into_iter().flatten().find(|c| c["id"] == job.comp.as_str()).and_then(|c| c["longSide"].as_f64()).unwrap_or(1024.0);
+                        exports::remember(&job, long, &mut self.settings);
+                        match project_of(&s.project) {
+                            Ok(p) => self.exports.add(job, p, self.lib.clone(), &ctx),
+                            Err(e) => self.status = e,
+                        }
                     }
                     self.export_dialog = None;
                 }
@@ -2307,6 +2447,18 @@ impl eframe::App for App {
                 self.still = None;
             }
         }
+        if let Some(rx) = &self.collecting {
+            if let Ok(r) = rx.try_recv() {
+                self.status = match r {
+                    Ok(c) => {
+                        let missing = if c.missing.is_empty() { String::new() } else { format!(" {} missing file{} could not be copied: {}.", c.missing.len(), if c.missing.len() == 1 { "" } else { "s" }, c.missing.join(", ")) };
+                        format!("Collected into {}: {} file{}, {}.{missing} The project open is still the original.", c.file.display(), c.copied, if c.copied == 1 { "" } else { "s" }, versions::size(c.bytes))
+                    }
+                    Err(e) => format!("Collecting failed: {e}"),
+                };
+                self.collecting = None;
+            }
+        }
         if let Some(rx) = &self.copying {
             if let Ok(r) = rx.try_recv() {
                 self.status = match r {
@@ -2342,7 +2494,7 @@ impl eframe::App for App {
         self.grow_comp();
         // Injected input handled this frame: answer with the layout it drew. More waiting: wake the next frame.
         for reply in self.injected.drain(..) {
-            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "alone": self.monitor_only, "bin": self.bin_geometry })));
+            let _ = reply.send(Ok(json!({ "timeline": self.timeline.geometry, "monitor": self.monitor.view(), "alone": self.monitor_only, "metronome": self.settings.metronome, "midiClock": self.settings.midi_clock, "bin": self.bin_geometry })));
         }
         if !self.inject.is_empty() {
             wake(&ctx);
@@ -2529,6 +2681,7 @@ fn main() -> eframe::Result {
                 help: help::Open::None,
                 still: None,
                 copying: None,
+                collecting: None,
                 monitor_only: false,
                 title: String::new(),
                 detect: None,

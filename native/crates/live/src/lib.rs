@@ -20,6 +20,73 @@ pub enum Event {
     Osc { address: String, args: Vec<Value> },
     /// An onset on the live audio input (fires 'onset' triggers on the live track).
     LiveOnset,
+    /// The tempo of incoming MIDI clock (24 ticks a beat), when it changes.
+    Tempo { bpm: f64 },
+    /// MIDI start, continue or stop.
+    Transport(Transport),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Transport {
+    Start,
+    Continue,
+    Stop,
+}
+
+/// MIDI clock in: the tempo from the time between ticks (24 a beat), averaged over the last two beats and rounded
+/// to a tenth of a BPM. A gap of over half a second starts the count again.
+#[derive(Default)]
+pub struct ClockIn {
+    ticks: std::collections::VecDeque<u64>,
+    sent: f64,
+    since: u32,
+}
+
+impl ClockIn {
+    /// A tick at `t` microseconds: the tempo, when it is known and differs from the last one answered (at most
+    /// once a beat).
+    pub fn tick(&mut self, t: u64) -> Option<f64> {
+        if self.ticks.back().is_some_and(|last| t < *last || t - *last > 500_000) {
+            self.ticks.clear();
+            self.since = 0;
+        }
+        self.ticks.push_back(t);
+        if self.ticks.len() > 49 {
+            self.ticks.pop_front();
+        }
+        self.since += 1;
+        if self.ticks.len() < 25 || self.since < 24 {
+            return None;
+        }
+        let span = (self.ticks.back()? - self.ticks.front()?) as f64 / (self.ticks.len() - 1) as f64;
+        if span <= 0.0 {
+            return None;
+        }
+        let bpm = ((60_000_000.0 / (span * 24.0)) * 10.0).round() / 10.0;
+        self.since = 0;
+        if !(20.0..=400.0).contains(&bpm) || (bpm - self.sent).abs() < 0.05 {
+            return None;
+        }
+        self.sent = bpm;
+        Some(bpm)
+    }
+
+    /// The clock stopped or restarted: forget its ticks (the tempo last answered stays, so the same one isn't sent
+    /// again).
+    pub fn reset(&mut self) {
+        self.ticks.clear();
+        self.since = 0;
+    }
+}
+
+/// A MIDI real-time message as a transport event (start 0xFA, continue 0xFB, stop 0xFC).
+pub fn midi_transport(status: u8) -> Option<Transport> {
+    match status {
+        0xfa => Some(Transport::Start),
+        0xfb => Some(Transport::Continue),
+        0xfc => Some(Transport::Stop),
+        _ => None,
+    }
 }
 
 impl Event {
@@ -30,6 +97,8 @@ impl Event {
             Event::Note { channel, number, .. } => json!({ "kind": "note", "channel": channel, "number": number }),
             Event::Osc { address, .. } => json!({ "kind": "osc", "address": address }),
             Event::LiveOnset => json!({ "kind": "live onset" }),
+            Event::Tempo { .. } => json!({ "kind": "clock" }),
+            Event::Transport(_) => json!({ "kind": "transport" }),
         }
     }
     /// The 0–1 value it carries: a CC or velocity (0 for note-off), or an OSC message's first number (clamped; 1
@@ -39,7 +108,7 @@ impl Event {
             Event::Cc { value, .. } => *value,
             Event::Note { on, value, .. } => if *on { *value } else { 0.0 },
             Event::Osc { args, .. } => args.iter().find_map(Value::as_f64).map_or(1.0, |n| n.clamp(0.0, 1.0)),
-            Event::LiveOnset => 1.0,
+            Event::LiveOnset | Event::Tempo { .. } | Event::Transport(_) => 1.0,
         }
     }
     /// An event from JSON (the control API's `app.control`, for tests): `{kind:"cc"|"note", channel, number,
@@ -50,6 +119,13 @@ impl Event {
             Some("cc") => Ok(Event::Cc { channel: n("channel")? as u8, number: n("number")? as u8, value: n("value")? }),
             Some("note") => Ok(Event::Note { channel: n("channel")? as u8, number: n("number")? as u8, on: v["on"] != false, value: v["value"].as_f64().unwrap_or(1.0) }),
             Some("live onset") => Ok(Event::LiveOnset),
+            Some("clock") => Ok(Event::Tempo { bpm: n("bpm")? }),
+            Some("transport") => match v["state"].as_str() {
+                Some("start") => Ok(Event::Transport(Transport::Start)),
+                Some("continue") => Ok(Event::Transport(Transport::Continue)),
+                Some("stop") => Ok(Event::Transport(Transport::Stop)),
+                _ => Err("A transport event needs state: start, continue or stop.".into()),
+            },
             Some("osc") => Ok(Event::Osc { address: v["address"].as_str().ok_or("An OSC event needs an address.")?.to_string(), args: v["args"].as_array().cloned().unwrap_or_default() }),
             _ => Err("A control event is {kind:\"cc\"|\"note\", channel, number, value} or {kind:\"osc\", address, args}.".into()),
         }
@@ -168,8 +244,20 @@ fn midi_loop(tx: Sender<Event>, wake: Arc<dyn Fn() + Send + Sync>, status: Arc<M
                 }
                 let Ok(input) = midir::MidiInput::new("moshpit") else { continue };
                 let (tx, wake) = (tx.clone(), wake.clone());
-                if let Ok(c) = input.connect(&port, "moshpit-in", move |_, data, _| {
-                    if let Some(e) = midi_event(data) {
+                let mut input = input;
+                // Real-time messages (clock, start, stop) come through too.
+                input.ignore(midir::Ignore::SysexAndActiveSense);
+                let mut clock = ClockIn::default();
+                if let Ok(c) = input.connect(&port, "moshpit-in", move |stamp, data, _| {
+                    let e = match data.first() {
+                        Some(0xf8) => clock.tick(stamp).map(|bpm| Event::Tempo { bpm }),
+                        Some(st) if midi_transport(*st).is_some() => {
+                            clock.reset();
+                            midi_transport(*st).map(Event::Transport)
+                        }
+                        _ => midi_event(data),
+                    };
+                    if let Some(e) = e {
                         let _ = tx.send(e);
                         wake();
                     }
@@ -258,6 +346,10 @@ impl Live {
     /// Handle one message: learn, mappings, then live triggers.
     pub fn handle(&mut self, d: &mut Doc, e: &Event) -> Outcome {
         let mut out = Outcome::default();
+        // MIDI clock and transport are the app's to follow: never learnt, never a hit.
+        if matches!(e, Event::Tempo { .. } | Event::Transport(_)) {
+            return out;
+        }
         let hit = matches!(e, Event::LiveOnset | Event::Note { on: true, .. } | Event::Osc { .. });
         if self.record && hit && d.playing() && self.learn.is_none() {
             let name = if *e == Event::LiveOnset { "onset".to_string() } else { commands::source_label(&e.source()) };
@@ -413,6 +505,41 @@ fn target_name(d: &Doc, t: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn midi_clock_gives_the_tempo_once_and_again_when_it_changes() {
+        let mut c = ClockIn::default();
+        // 120 BPM: a tick every 20833 us (with a little jitter). Nothing until a beat's worth is in.
+        let mut t = 0u64;
+        let mut got = vec![];
+        for i in 0..96 {
+            t += 20833 + if i % 2 == 0 { 40 } else { -40i64 as u64 };
+            t = t.wrapping_add(0);
+            if let Some(b) = c.tick(t) {
+                got.push((i, b));
+            }
+        }
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].0 >= 23 && (got[0].1 - 120.0).abs() < 0.11, "{got:?}");
+        // The sender speeds up to 140 BPM: the new tempo follows within a few beats, then holds.
+        let mut last = 0.0;
+        for _ in 0..144 {
+            t += 17857;
+            if let Some(b) = c.tick(t) {
+                last = b;
+            }
+        }
+        assert!((last - 140.0).abs() < 0.11, "{last}");
+        // A pause, then the same tempo again: counted afresh, and not answered twice.
+        t += 3_000_000;
+        assert_eq!((0..60).filter_map(|_| { t += 17857; c.tick(t) }).count(), 0);
+        assert_eq!(midi_transport(0xfa), Some(Transport::Start));
+        assert_eq!(midi_transport(0xfc), Some(Transport::Stop));
+        assert_eq!(midi_transport(0xf8), None);
+        assert_eq!(Event::from_json(&json!({ "kind": "clock", "bpm": 128.0 })), Ok(Event::Tempo { bpm: 128.0 }));
+        assert_eq!(Event::from_json(&json!({ "kind": "transport", "state": "stop" })), Ok(Event::Transport(Transport::Stop)));
+        assert!(Event::from_json(&json!({ "kind": "transport" })).is_err());
+    }
 
     #[test]
     fn midi_messages() {

@@ -207,7 +207,8 @@ fn name(j: &Job) -> String {
 pub enum Choice {
     Open,
     Cancel,
-    Add(Job),
+    /// One job, or one per section.
+    Add(Vec<Job>),
 }
 
 pub struct Dialog {
@@ -220,6 +221,8 @@ pub struct Dialog {
     encoder: Encoder,
     effort: Effort,
     comp: String,
+    /// One file per section (the markers' sections, or the stretches between markers).
+    sections: bool,
 }
 
 fn ext(f: Format) -> &'static str {
@@ -268,6 +271,44 @@ fn free_name(out: &str, from: f64) -> String {
         .unwrap_or_else(|| out.to_string())
 }
 
+/// The parts a comp of `frames` exports as, from the project's markers: (name, from, to). Sections (markers with
+/// a length) when there are any, each its own span; else the stretches between plain markers, the first from the
+/// comp's start ("Start" unless a marker is there) and the last to its end. Spans are kept inside the comp and
+/// empty ones dropped; no markers, no parts.
+pub fn sections(markers: &[serde_json::Value], frames: f64) -> Vec<(String, f64, f64)> {
+    let name = |m: &serde_json::Value| m["name"].as_str().unwrap_or("").to_string();
+    let mut ms: Vec<&serde_json::Value> = markers.iter().filter(|m| m["frame"].as_f64().is_some()).collect();
+    ms.sort_by(|a, b| a["frame"].as_f64().unwrap_or(0.0).total_cmp(&b["frame"].as_f64().unwrap_or(0.0)));
+    let mut out: Vec<(String, f64, f64)> = vec![];
+    if ms.iter().any(|m| m["length"].as_f64().is_some_and(|l| l > 0.0)) {
+        for m in ms.iter().filter(|m| m["length"].as_f64().is_some_and(|l| l > 0.0)) {
+            let a = m["frame"].as_f64().unwrap_or(0.0);
+            out.push((name(m), a, a + m["length"].as_f64().unwrap_or(0.0)));
+        }
+    } else if !ms.is_empty() {
+        let mut cuts: Vec<(String, f64)> = ms.iter().map(|m| (name(m), m["frame"].as_f64().unwrap_or(0.0).round())).collect();
+        if cuts[0].1 > 0.0 {
+            cuts.insert(0, ("Start".into(), 0.0));
+        }
+        for i in 0..cuts.len() {
+            out.push((cuts[i].0.clone(), cuts[i].1, cuts.get(i + 1).map_or(frames, |c| c.1)));
+        }
+    }
+    out.into_iter().map(|(n, a, b)| (n, a.round().clamp(0.0, frames), b.round().clamp(0.0, frames))).filter(|(_, a, b)| b > a).collect()
+}
+
+/// A section's file: the export's name with the section's number and name (made safe for a file name) after it:
+/// `song.mp4` → `song-02-Drop.mp4`, `song_%05d.png` → `song-02-Drop_%05d.png`.
+pub fn section_out(out: &str, i: usize, name: &str) -> String {
+    let p = PathBuf::from(out.trim());
+    let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let cut = file.find("_%05d").or_else(|| file.rfind('.')).unwrap_or(file.len());
+    let safe: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*%".contains(c) { ' ' } else { c }).collect();
+    let safe = safe.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = if safe.is_empty() { format!("{:02}", i + 1) } else { format!("{:02}-{safe}", i + 1) };
+    p.with_file_name(format!("{}-{label}{}", &file[..cut], &file[cut..])).to_string_lossy().into_owned()
+}
+
 impl Dialog {
     /// `last`: the folder the last export went to (it starts there when it still exists; else the project's folder,
     /// else Videos).
@@ -294,12 +335,20 @@ impl Dialog {
             encoder: ENCODERS.iter().find(|x| x.1 == kept.export_encoder).map_or(Encoder::Auto, |x| x.0),
             effort: EFFORTS.iter().find(|x| x.1 == kept.export_effort).map_or(Effort::Fast, |x| x.0),
             comp: s.comp["id"].as_str().unwrap_or("").to_string(),
+            sections: false,
         }
+    }
+
+    /// Start with one file per section ticked (it falls back when the timeline has no markers).
+    pub fn by_section(mut self, on: bool) -> Dialog {
+        self.sections = on;
+        self
     }
 
     pub fn show(&mut self, ctx: &egui::Context, s: &Snap) -> Choice {
         let mut choice = Choice::Open;
         let frames = s.comp["frames"].as_f64().unwrap_or(1.0);
+        let parts = sections(s.project["markers"].as_array().map_or(&[][..], |m| m.as_slice()), frames);
         egui::Window::new("Export").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             egui::Grid::new("export").num_columns(2).show(ui, |ui| {
                 ui.label("Format");
@@ -338,10 +387,19 @@ impl Dialog {
                 ui.end_row();
                 ui.label("Frames");
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.from).range(0.0..=frames - 1.0).prefix("from "));
-                    ui.add(egui::DragValue::new(&mut self.to).range(self.from + 1.0..=frames).prefix("to "));
-                    if ui.small_button("all").clicked() {
-                        (self.from, self.to) = (0.0, frames);
+                    ui.add_enabled_ui(!self.sections, |ui| {
+                        ui.add(egui::DragValue::new(&mut self.from).range(0.0..=frames - 1.0).prefix("from "));
+                        ui.add(egui::DragValue::new(&mut self.to).range(self.from + 1.0..=frames).prefix("to "));
+                        if ui.small_button("all").clicked() {
+                            (self.from, self.to) = (0.0, frames);
+                        }
+                    });
+                    // One file per section, when the timeline has markers.
+                    if parts.is_empty() {
+                        self.sections = false;
+                    } else {
+                        let tip = parts.iter().enumerate().map(|(i, (n, a, b))| format!("{}  {n}  {a:.0}–{b:.0}", i + 1)).collect::<Vec<_>>().join("\n");
+                        ui.checkbox(&mut self.sections, format!("each section ({})", parts.len())).on_hover_text(format!("One file per section of the timeline's markers, named for it:\n{tip}"));
                     }
                 });
                 ui.end_row();
@@ -399,6 +457,26 @@ impl Dialog {
                 }
             });
             // A file already there is replaced only knowingly: the button says so, or the name moves to a free one.
+            // The jobs this would queue: one, or one per section.
+            let job = |out: String, from: f64, to: f64| Job { out, format: self.format, comp: self.comp.clone(), from, to, size: Some(self.size), audio: self.audio, encoder: self.encoder, effort: self.effort, only_track: None, gpu: true };
+            let jobs: Vec<Job> = if self.sections { parts.iter().enumerate().map(|(i, (n, a, b))| job(section_out(&self.out, i, n), *a, *b)).collect() } else { vec![job(self.out.trim().to_string(), self.from, self.to)] };
+            if self.sections {
+                let there = jobs.iter().filter(|j| existing(&j.out, j.from).is_some()).count();
+                let first = jobs.first().map(name).unwrap_or_default();
+                ui.label(RichText::new(format!("{} files, from {first}", jobs.len())).small().color(T.dim));
+                if there > 0 {
+                    ui.label(RichText::new(format!("{there} of them {} already there and will be replaced.", if there == 1 { "is" } else { "are" })).small().color(T.warn));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(format!("{} {} to queue", if there > 0 { "Replace and add" } else { "Add" }, jobs.len())).clicked() && !self.out.trim().is_empty() {
+                        choice = Choice::Add(jobs.clone());
+                    }
+                    if ui.button("Cancel").clicked() {
+                        choice = Choice::Cancel;
+                    }
+                });
+                return;
+            }
             let taken = existing(&self.out, self.from);
             if let Some(p) = &taken {
                 ui.horizontal(|ui| {
@@ -410,19 +488,7 @@ impl Dialog {
             }
             ui.horizontal(|ui| {
                 if ui.button(if taken.is_some() { "Replace it and add to queue" } else { "Add to queue" }).clicked() && !self.out.trim().is_empty() {
-                    choice = Choice::Add(Job {
-                        out: self.out.trim().to_string(),
-                        format: self.format,
-                        comp: self.comp.clone(),
-                        from: self.from,
-                        to: self.to,
-                        size: Some(self.size),
-                        audio: self.audio,
-                        encoder: self.encoder,
-                        effort: self.effort,
-                        only_track: None,
-                        gpu: true,
-                    });
+                    choice = Choice::Add(jobs.clone());
                 }
                 if ui.button("Cancel").clicked() {
                     choice = Choice::Cancel;
@@ -436,6 +502,30 @@ impl Dialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sections_come_from_markers() {
+        use serde_json::json;
+        assert!(sections(&[], 100.0).is_empty());
+        // Plain markers cut the comp: from its start (named Start), between them, to its end.
+        let plain = [json!({ "frame": 60, "name": "Drop" }), json!({ "frame": 20, "name": "Verse" })];
+        assert_eq!(sections(&plain, 100.0), [("Start".to_string(), 0.0, 20.0), ("Verse".to_string(), 20.0, 60.0), ("Drop".to_string(), 60.0, 100.0)]);
+        // A marker at 0 names the first part; one at or past the end makes none.
+        let at0 = [json!({ "frame": 0, "name": "Intro" }), json!({ "frame": 100, "name": "End" })];
+        assert_eq!(sections(&at0, 100.0), [("Intro".to_string(), 0.0, 100.0)]);
+        // With sections (a length), only they export, kept inside the comp.
+        let mixed = [json!({ "frame": 10, "name": "M1" }), json!({ "frame": 30, "name": "A", "length": 20 }), json!({ "frame": 90, "name": "B", "length": 40 })];
+        assert_eq!(sections(&mixed, 100.0), [("A".to_string(), 30.0, 50.0), ("B".to_string(), 90.0, 100.0)]);
+    }
+
+    #[test]
+    fn section_files_are_numbered_and_named() {
+        let n = |o: &str, i, name| PathBuf::from(section_out(o, i, name)).file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(n("d/song.mp4", 1, "Drop"), "song-02-Drop.mp4");
+        assert_eq!(n("d/song_%05d.png", 0, "Intro: a/b?"), "song-01-Intro a b_%05d.png");
+        assert_eq!(n("d/song.mov", 9, ""), "song-10.mov");
+        assert_eq!(PathBuf::from(section_out("d/song.mp4", 0, "x")).parent(), Some(std::path::Path::new("d")));
+    }
 
     #[test]
     fn a_taken_name_moves_to_the_next_free_one() {

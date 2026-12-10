@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 28] = ["app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 29] = ["app.file", "app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -219,6 +219,38 @@ impl Inbox {
                             let _ = r.reply.send(Err("app.do action is split, closeGap, addMosh, transition, link {clip}, group {tracks} or edit {edit}.".into()));
                         }
                     }
+                }
+                "app.file" => {
+                    // The File menu's keeping: {version: true} saves the next numbered version, {collect: folder}
+                    // copies the project and its files there, {restore: n} goes back to the n-th earlier autosave
+                    // (0 the newest), {metronome, clock} switch the click and following MIDI clock, {export: sections?} opens the
+                    // Export dialog (true: one file per section). Answers the
+                    // project's path and its earlier autosaves' times (newest first) as they were before.
+                    let path = ctl.doc().path.clone();
+                    let history = crate::autosave::history(path.as_deref());
+                    let mut res = Ok(json!({ "path": path, "history": history.iter().map(|h| h.1).collect::<Vec<_>>() }));
+                    if r.params["version"] == true {
+                        actions.push(Action::SaveVersion);
+                    }
+                    if let Some(folder) = r.params["collect"].as_str() {
+                        actions.push(Action::Collect(folder.into()));
+                    }
+                    if let Some(n) = r.params["restore"].as_u64() {
+                        match history.get(n as usize) {
+                            Some(h) => actions.push(Action::Restore(h.0.clone())),
+                            None => res = Err(format!("There are {} earlier autosaves.", history.len())),
+                        }
+                    }
+                    if let Some(sections) = r.params["export"].as_bool() {
+                        actions.push(Action::ExportDialog(sections));
+                    }
+                    if let Some(b) = r.params["metronome"].as_bool() {
+                        actions.push(Action::Metronome(b));
+                    }
+                    if let Some(b) = r.params["clock"].as_bool() {
+                        actions.push(Action::FollowClock(b));
+                    }
+                    let _ = r.reply.send(res);
                 }
                 "app.history" => {
                     // The undo history as Edit > History lists it (newest first); `step` goes back (negative) or

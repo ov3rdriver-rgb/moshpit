@@ -45,6 +45,59 @@ fn file(dir: &Path, path: Option<&Path>) -> PathBuf {
     dir.join(format!("{tail}.json"))
 }
 
+/// How many earlier autosaves are kept for each project.
+pub const KEPT: usize = 20;
+
+/// Where a project's earlier autosaves are kept: `history` in the autosave folder, one file per autosave, named
+/// for the project and the time. Unlike the snapshot for recovery, these stay after a save or a clean quit.
+fn history_file(dir: &Path, path: Option<&Path>, time: u64) -> PathBuf {
+    let key = file(dir, path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    dir.join("history").join(format!("{key}__{time:013}.json"))
+}
+
+/// The files of `names` (a project's history, any order) beyond the newest `keep`.
+fn beyond(mut names: Vec<PathBuf>, keep: usize) -> Vec<PathBuf> {
+    names.sort();
+    let n = names.len().saturating_sub(keep);
+    names.truncate(n);
+    names
+}
+
+fn history_files(dir: &Path, path: Option<&Path>) -> Vec<PathBuf> {
+    let key = file(dir, path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let prefix = format!("{key}__");
+    std::fs::read_dir(dir.join("history")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix))).collect()
+}
+
+/// A project's earlier autosaves, newest first (without their projects: `read` loads one).
+pub fn history(path: Option<&Path>) -> Vec<(PathBuf, u64)> {
+    let Some(d) = dir() else { return vec![] };
+    let mut v: Vec<(PathBuf, u64)> = history_files(&d, path).into_iter().filter_map(|p| {
+        let t = p.file_stem()?.to_string_lossy().rsplit_once("__")?.1.parse::<u64>().ok()?;
+        Some((p, t))
+    }).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v
+}
+
+/// How long ago a time (milliseconds since 1970) was, in words.
+pub fn ago(time: u64) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let s = now.saturating_sub(time) / 1000;
+    match s {
+        0..=59 => format!("{s} s ago"),
+        60..=3599 => format!("{} min ago", s / 60),
+        3600..=86399 => format!("{} h ago", s / 3600),
+        _ => format!("{} days ago", s / 86400),
+    }
+}
+
+/// Read one snapshot file.
+pub fn read(f: &Path) -> Option<Snapshot> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok()?;
+    Some(Snapshot { file: f.to_path_buf(), project: v.get("project")?.clone(), path: v["path"].as_str().map(PathBuf::from), time: v["time"].as_u64().unwrap_or(0), comp: v["comp"].as_str().unwrap_or("").to_string(), frame: v["frame"].as_f64().unwrap_or(0.0) })
+}
+
 /// A snapshot left behind.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -64,14 +117,7 @@ impl Snapshot {
     }
     /// How long ago it was written, in words.
     pub fn when(&self) -> String {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        let s = now.saturating_sub(self.time) / 1000;
-        match s {
-            0..=59 => format!("{s} s ago"),
-            60..=3599 => format!("{} min ago", s / 60),
-            3600..=86399 => format!("{} h ago", s / 3600),
-            _ => format!("{} days ago", s / 86400),
-        }
+        ago(self.time)
     }
 }
 
@@ -83,17 +129,7 @@ pub fn list() -> Vec<Snapshot> {
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| {
-            let v: Value = serde_json::from_str(&std::fs::read_to_string(e.path()).ok()?).ok()?;
-            Some(Snapshot {
-                file: e.path(),
-                project: v.get("project")?.clone(),
-                path: v["path"].as_str().map(PathBuf::from),
-                time: v["time"].as_u64().unwrap_or(0),
-                comp: v["comp"].as_str().unwrap_or("").to_string(),
-                frame: v["frame"].as_f64().unwrap_or(0.0),
-            })
-        })
+        .filter_map(|e| read(&e.path()))
         .collect();
     v.sort_by(|a, b| b.time.cmp(&a.time));
     v
@@ -147,6 +183,11 @@ impl Autosave {
         let tmp = f.with_extension("tmp");
         std::fs::write(&tmp, serde_json::to_string(&snap).map_err(|e| e.to_string())?).map_err(|e| format!("autosave: {e}"))?;
         std::fs::rename(&tmp, &f).map_err(|e| format!("autosave: {e}"))?;
+        // The same state into the project's history (File > Earlier autosaves), the oldest beyond KEPT dropped.
+        let h = history_file(&d, doc.path.as_deref(), time);
+        if h.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::copy(&f, &h).is_ok() {
+            remove(&beyond(history_files(&d, doc.path.as_deref()), KEPT));
+        }
         self.rev = doc.rev;
         if !self.written.contains(&f) {
             self.written.push(f);
@@ -201,5 +242,16 @@ mod tests {
         assert!(name.ends_with("track_one.mosh.json"), "{name}");
         let long = "a".repeat(400) + ".mosh";
         assert_eq!(file(d, Some(Path::new(&long))).file_name().unwrap().len(), 125);
+    }
+
+    #[test]
+    fn history_keeps_the_newest_of_each_project() {
+        let d = Path::new("x");
+        let h = history_file(d, Some(Path::new("a b.mosh")), 1234);
+        assert_eq!(h, d.join("history").join("a_b.mosh__0000000001234.json"));
+        // The names sort by time, so the oldest go first.
+        let names: Vec<PathBuf> = [5u64, 1, 9, 3].iter().map(|t| history_file(d, None, *t)).collect();
+        assert_eq!(beyond(names.clone(), 2), [history_file(d, None, 1), history_file(d, None, 3)]);
+        assert!(beyond(names, 4).is_empty());
     }
 }

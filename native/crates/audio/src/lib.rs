@@ -3,6 +3,7 @@
 
 pub mod analysis;
 pub mod cache;
+pub mod click;
 pub mod clock;
 pub mod input;
 

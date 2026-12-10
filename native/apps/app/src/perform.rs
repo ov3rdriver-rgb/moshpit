@@ -55,8 +55,12 @@ pub fn is_live(s: &Snap, p: &Perform) -> bool {
 }
 
 impl Perform {
-    pub fn menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, recording: bool) {
+    pub fn menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, recording: bool, clock: bool) {
         ui.menu_button("Live", |ui| {
+            if ui.selectable_label(clock, "Follow MIDI clock").on_hover_text("Take the tempo from MIDI clock coming in on any MIDI input (a DAW, a drum machine), and play and stop with its start and stop").clicked() {
+                actions.push(Action::FollowClock(!clock));
+                ui.close();
+            }
             if ui.selectable_label(recording, "Record hits as markers").on_hover_text("While playing, each live hit (a mic onset, a MIDI note, an OSC message) drops a marker at the playhead, named for it").clicked() {
                 actions.push(Action::RecordHits(!recording));
                 ui.close();

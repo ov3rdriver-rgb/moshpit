@@ -1038,3 +1038,16 @@ The third batch from the read through the app: the less obvious gaps.
 - **Copy picture:** Edit > Copy picture (and the monitor's menu) renders this frame at the comp's full size and puts it on the clipboard as an image.
 - `app.view {before?, guides?, alone?, copy?}`; `app.input` answers the monitor's `before` and `guides`, and `alone`.
 - **Tests:** the search (`rack::found`), the library's names and files, `without_effects` and the crop shapes in the app's unit tests; `apps/desktop/e2e/monitor-native.mjs` in the real window (before changes the picture and comes back, a crop guide, the monitor alone, a look kept and loaded from the library).
+
+## Native: versions, earlier autosaves, collect, sections, metronome, MIDI clock (2026-12-10)
+
+The fourth batch from the read through the app.
+
+- **Save a new version** (File, Ctrl+Alt+S): saves as the next numbered file beside the project (`song.mosh` → `song-v2.mosh` → `song-v3.mosh`, numbers already there passed over) and carries on in it (`versions::next_version`).
+- **Earlier autosaves** (File): each autosave is also kept in a history, the last 20 per project (`autosave/history`), which stays after a save or a clean quit. Picking one goes back to the project as it was then; what was open goes into the list first, so it can be undone the same way.
+- **Collect project** (File): a copy of the project with every media file it uses in one folder (`<name>.mosh` and `<name>.media/`, paths inside it), on a thread. Missing files are named and left as they were; the project open stays the original. Files inside a motion comp (`.ecproj` footage) are not followed.
+- **Export by section:** with markers on the timeline the Export dialog offers **each section**: the markers' sections when there are any, else the stretches between markers. One job per part, named `song-02-Drop.mp4` (`exports::sections`, `section_out`); files already there are counted before they are replaced.
+- **Metronome:** **Click** on the transport mixes a click on each beat of the project's tempo into playback (higher on a bar's first beat; over silence when the comp has no sound), never into an export (`audio::click`).
+- **Follow MIDI clock** (Live): MIDI clock on any input sets the project's tempo (24 ticks a beat, averaged over two beats, to a tenth of a BPM: `live::ClockIn`; one undo step), and MIDI start, continue and stop play and stop. Off, they are ignored. Ableton Link is not done: its licence is GPL.
+- `app.file {version?, collect?, restore?, metronome?, clock?, export?}` (answers the path and the earlier autosaves' times); `app.control` takes `{kind: "clock", bpm}` and `{kind: "transport", state}`.
+- **Tests:** the click's beats and samples, the clock's tempo, version names, history pruning, sections and their file names as unit tests; `apps/desktop/e2e/keeping-native.mjs` in the real window (versions, going back to an autosave, a collected project read back, clock and transport followed, the dialog's sections).

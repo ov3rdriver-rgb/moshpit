@@ -42,6 +42,10 @@ pub struct Settings {
     pub guides: String,
     /// The effects pinned to the top of the Add effect menu, by kind.
     pub favourites: Vec<String>,
+    /// The metronome clicks during playback.
+    pub metronome: bool,
+    /// Incoming MIDI clock sets the tempo and starts and stops playback.
+    pub midi_clock: bool,
 }
 
 fn file() -> Option<PathBuf> {
@@ -58,7 +62,7 @@ fn file() -> Option<PathBuf> {
 impl Settings {
     /// The defaults: every view on, lanes under tracks, fitted rows and preview.
     pub fn defaults() -> Settings {
-        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new(), export_format: String::new(), export_scale: 1.0, export_audio: String::new(), export_encoder: String::new(), export_effort: String::new(), scale: 1.0, window: [1440.0, 900.0], maximized: false, autosave_seconds: 30.0, audio_out: String::new(), guides: String::new(), favourites: vec![] }
+        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new(), export_format: String::new(), export_scale: 1.0, export_audio: String::new(), export_encoder: String::new(), export_effort: String::new(), scale: 1.0, window: [1440.0, 900.0], maximized: false, autosave_seconds: 30.0, audio_out: String::new(), guides: String::new(), favourites: vec![], metronome: false, midi_clock: false }
     }
 
     pub fn load() -> Settings {
@@ -96,6 +100,8 @@ impl Settings {
         s.autosave_seconds = v["autosaveSeconds"].as_f64().filter(|x| (5.0..=3600.0).contains(x)).unwrap_or(30.0);
         s.audio_out = text("audioOut");
         s.guides = text("guides");
+        s.metronome = b("metronome", false);
+        s.midi_clock = b("midiClock", false);
         s.favourites = v["favourites"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
         s
     }
@@ -108,7 +114,7 @@ impl Settings {
             "ffmpeg": self.ffmpeg, "toured": self.toured, "exportDir": self.export_dir,
             "exportFormat": self.export_format, "exportScale": self.export_scale, "exportAudio": self.export_audio, "exportEncoder": self.export_encoder, "exportEffort": self.export_effort,
             "scale": self.scale, "window": self.window, "maximized": self.maximized, "autosaveSeconds": self.autosave_seconds, "audioOut": self.audio_out,
-            "guides": self.guides, "favourites": self.favourites,
+            "guides": self.guides, "favourites": self.favourites, "metronome": self.metronome, "midiClock": self.midi_clock,
         });
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);
@@ -209,6 +215,7 @@ mod tests {
         (s.scale, s.window, s.maximized, s.autosave_seconds) = (1.3, [1700.0, 1000.0], true, 120.0);
         s.audio_out = "Speakers".into();
         (s.guides, s.favourites) = ("thirds".into(), vec!["rgb".into(), "pixelsort".into()]);
+        (s.metronome, s.midi_clock) = (true, true);
         (s.export_format, s.export_scale, s.export_effort) = ("ProRes".into(), 0.5, "best".into());
         s.save();
         assert_eq!(Settings::load(), s);

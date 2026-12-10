@@ -1080,3 +1080,9 @@ A two-track project of four-video clips at twice the speed with ping-pong played
 - **TESTERS.md** rewritten for the native app: install, first launch, what to try, reporting a bug (and the crash log), known limits.
 - **Packages carry the vision models:** the installer had none (face mesh and the AI cut-out were off after installing) and the zip two of four. `vision::models_dir` also looks in a macOS bundle's Resources and a Linux package's `lib/app`.
 - **CI for three platforms** (`.github/workflows/native.yml`, by hand or on a `native-v*` tag): `cargo test`, a release build and cargo-packager's NSIS installer, `.dmg` (Apple silicon and Intel), `.deb` and AppImage, uploaded as artifacts. `node tools/models/fetch.mjs --models-only` fetches the models without the Node workspace. Not yet run: the repository has no remote.
+
+## Native: fade curves, and zoom on the playhead (2026-12-10)
+
+- **Fade curves:** a sound clip's fades bend. Hold Alt over a fade on the timeline and drag up (louder sooner) or down (quiet for longer); pressing Alt while a fade's handle is held does the same, and Alt+double-click makes it straight again. One undo step a drag. The clip draws the curve, and the rack has **Fade in curve** and **Fade out curve** sliders. Stored as `fadeInCurve` / `fadeOutCurve` (-1 to 1; absent: a straight line), set by the native-only command `audio.fadeCurve {clip, in?, out?}`; the gain through a fade is u to the power 4^-curve (`media::mix::fade_gain`), in playback and exports. Alt-drag elsewhere on a sound clip still slips its sound.
+- **Zoom keeps the playhead in place:** Ctrl+wheel, the zoom buttons and the slider zoom around the playhead (it comes to the middle if it was out of view), where the wheel zoomed around the pointer and the buttons around the middle of the view. Ctrl+Shift+wheel zooms around the pointer.
+- **Tests:** `apps/desktop/e2e/fades-native.mjs` in the real window; the zoom arithmetic as a unit test.

@@ -51,6 +51,13 @@ pub fn audio_fades(tl: &Timeline, c: &Comp, clip: &AudioClip) -> (f64, f64, f64)
     (fade_in, fade_out, tail)
 }
 
+/// A fade's gain `u` of the way through it (0 silent, 1 full), bent by `curve` (-1 to 1; 0 is a straight line):
+/// above 0 it rises early and eases in to full, below 0 it stays quiet and rises late. u to the power 4^-curve.
+pub fn fade_gain(u: f64, curve: f64) -> f64 {
+    let u = u.clamp(0.0, 1.0);
+    if curve == 0.0 { u } else { u.powf(4f64.powf(-curve.clamp(-1.0, 1.0))) }
+}
+
 fn transition_target(track: &Track, k: &modulate::Clip) -> bool {
     track.clips.iter().any(|x| x.id != k.id && !x.disabled && x.start == k.start + k.length)
 }
@@ -68,6 +75,7 @@ pub fn mixdown(lib: &Library, tl: &Timeline, comp: &Comp, from: f64, to: f64) ->
             let Some(m) = tl.media(&clip.media) else { continue };
             let Some(path) = &m.path else { continue };
             let (fade_in, fade_out, tail) = audio_fades(tl, comp, clip);
+            let (curve_in, curve_out) = (clip.fade_in_curve.unwrap_or(0.0), clip.fade_out_curve.unwrap_or(0.0));
             let (s0, s1) = (clip.start / fps, (clip.start + clip.length) / fps + tail);
             let (a, b) = (r0.max(s0), r1.min(s1));
             if b <= a {
@@ -97,10 +105,10 @@ pub fn mixdown(lib: &Library, tl: &Timeline, comp: &Comp, from: f64, to: f64) ->
                 let t = j as f64 / RATE as f64;
                 let mut v = gain;
                 if fade_in > 0.0 {
-                    v *= ((t + offset) / fade_in).clamp(0.0, 1.0);
+                    v *= fade_gain((t + offset) / fade_in, curve_in);
                 }
                 if fade_out > 0.0 {
-                    v *= ((length - offset - t) / fade_out).clamp(0.0, 1.0);
+                    v *= fade_gain((length - offset - t) / fade_out, curve_out);
                 }
                 // Tape-style speed: read the source at j·speed, linearly between samples.
                 let p = j as f64 * span.speed;

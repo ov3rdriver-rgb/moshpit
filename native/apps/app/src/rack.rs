@@ -1472,6 +1472,14 @@ impl View {
             let r = ui.add(egui::Slider::new(&mut v, 0.0..=len.max(1.0)).step_by(1.0).text(label)).on_hover_text(format!("{tip}; {:.2} s", v / fps));
             merged(actions, &r, r.changed(), "audio.setClip", json!({ "clip": kid, key: v.round() }), format!("{key}:{kid}"));
         }
+        for (arg, key, label) in [("in", "fadeInCurve", "Fade in curve"), ("out", "fadeOutCurve", "Fade out curve")] {
+            let mut v = clip[key].as_f64().unwrap_or(0.0);
+            let r = ui.add(egui::Slider::new(&mut v, -1.0..=1.0).step_by(0.01).text(label)).on_hover_text("The fade's shape: below 0 it stays quiet and rises late, above 0 it rises early; 0 is a straight line. On the timeline: hold Alt over the fade and drag up or down. Double-click: 0");
+            merged(actions, &r, r.changed(), "audio.fadeCurve", json!({ "clip": kid, arg: v }), format!("{key}:{kid}"));
+            if r.double_clicked() {
+                actions.push(Action::Run("audio.fadeCurve".into(), json!({ "clip": kid, arg: 0.0 })));
+            }
+        }
         time_controls(ui, clip, &kid, "audio.setClip", false, actions);
 
         ui.separator();

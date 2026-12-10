@@ -130,6 +130,26 @@ pub(crate) fn register(r: &mut Reg) {
         Ok(None)
     });
     r.def(
+        "audio.fadeCurve",
+        "Bend an audio clip's fades: -1 (quiet for longer, rising late) to 1 (rising early), 0 a straight line.",
+        vec![str_("clip", "Audio clip id"), num_opt("in", "The fade-in's curve", -1.0, 1.0), num_opt("out", "The fade-out's curve", -1.0, 1.0)],
+        |p, a| {
+            let (c, t, k) = crate::audio::locate_audio_clip(p, s(a, "clip"))?;
+            let clip = &mut crate::audio::aclips_mut(p, c, t)[k];
+            for (arg, key) in [("in", "fadeInCurve"), ("out", "fadeOutCurve")] {
+                if a.get(arg).is_some() {
+                    let v = f(a, arg).clamp(-1.0, 1.0);
+                    if v != 0.0 {
+                        set(clip, key, json!(v));
+                    } else {
+                        del(clip, key);
+                    }
+                }
+            }
+            Ok(None)
+        },
+    );
+    r.def(
         "audio.pasteClip",
         "Paste a copied audio clip (its JSON) onto an audio track at a frame, with a fresh id: its in-point, length, gain, fades and direction are kept. Its media must be in this project. Overwrites what it lands on. Returns the new id.",
         vec![str_("track", "Audio track id"), int_("start", "First comp frame", 0.0), json_("clip", "An audio clip, as copied", "AudioClip")],

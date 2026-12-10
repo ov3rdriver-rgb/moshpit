@@ -410,6 +410,11 @@ pub struct AudioClip {
     pub fade_in: Option<f64>,
     #[serde(default, rename = "fadeOut")]
     pub fade_out: Option<f64>,
+    /// The fades' shapes, -1 to 1 (none: a straight line); native only.
+    #[serde(default, rename = "fadeInCurve")]
+    pub fade_in_curve: Option<f64>,
+    #[serde(default, rename = "fadeOutCurve")]
+    pub fade_out_curve: Option<f64>,
     #[serde(default)]
     pub speed: Option<f64>,
     #[serde(default)]

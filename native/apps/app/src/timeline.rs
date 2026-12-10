@@ -918,7 +918,7 @@ impl View {
                 if ui.checkbox(&mut !self.no_beats, "Beats & hits").on_hover_text("Each sound's detected beats (downbeats bright) and its transients along the bottom: red low (kicks), yellow mid (snares), cyan high (hats). They're also snap targets").clicked() {
                     self.no_beats = !self.no_beats;
                 }
-                ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom · Up/Down: edits · , . nudge").small().color(T.dim));
+                ui.label(egui::RichText::new("wheel: scroll · Ctrl+wheel: zoom on the playhead · Up/Down: edits · , . nudge").small().color(T.dim));
             });
             icons::divider(ui);
             for (tool, icon, tip) in [
@@ -1011,11 +1011,11 @@ impl View {
             }
             let mut z = self.ppf.max(0.02).log2();
             let mut zoom_to = None;
-            if icons::button_w(ui, Icon::ZoomOut, false, "Zoom out (Ctrl+wheel over the timeline)", 22.0).clicked() {
+            if icons::button_w(ui, Icon::ZoomOut, false, "Zoom out, around the playhead (Ctrl+wheel over the timeline; with Shift, around the pointer)", 22.0).clicked() {
                 zoom_to = Some(z - 0.5);
             }
             let zr = ui.add_sized([90.0, 18.0], egui::Slider::new(&mut z, -5.6..=10.0).show_value(false)).on_hover_text("Zoom (Ctrl+wheel over the timeline)");
-            if icons::button_w(ui, Icon::ZoomIn, false, "Zoom in (Ctrl+wheel over the timeline)", 22.0).clicked() {
+            if icons::button_w(ui, Icon::ZoomIn, false, "Zoom in, around the playhead (Ctrl+wheel over the timeline; with Shift, around the pointer)", 22.0).clicked() {
                 zoom_to = Some(z + 0.5);
             }
             // Only a move by the user (a fitted view past the slider's end would otherwise be clamped back).
@@ -1024,10 +1024,9 @@ impl View {
             }
             if let Some(z) = zoom_to {
                 let z = z.clamp(-5.6, 10.0);
-                let mid = self.scroll + (self.width / self.ppf.max(0.02) / 2.0) as f64;
+                self.scroll = zoom_scroll(self.scroll, self.ppf.max(0.02), 2f32.powf(z), self.width, s.frame, None);
                 self.ppf = 2f32.powf(z);
                 self.fitted = None;
-                self.scroll = (mid - (self.width / self.ppf / 2.0) as f64).max(0.0);
             }
             icons::divider(ui);
             // The monitor's volume (playback and scrub; not the export) and DIM (−20 dB while held on).
@@ -1094,14 +1093,15 @@ impl View {
             self.ppf = (lane_r.width() / frames as f32).max(0.02);
             self.fitted = Some((frames, lane_r.width()));
         }
-        // Wheel: scroll; Ctrl+wheel: zoom around the pointer.
+        // Wheel: scroll; Ctrl+wheel: zoom around the playhead (with Shift: around the pointer).
         if resp.hovered() {
-            let (wheel, zoom, pos) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+            let (wheel, zoom, pos, shift) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos(), i.modifiers.shift));
             if zoom != 1.0 {
-                let at = pos.map_or(s.frame, |p| self.scroll + ((p.x - lane_r.left()) / self.ppf) as f64);
-                self.ppf = (self.ppf * zoom).clamp(0.02, 60.0);
+                let to = (self.ppf * zoom).clamp(0.02, 60.0);
+                let pointer = pos.filter(|_| shift).map(|p| p.x - lane_r.left());
+                self.scroll = zoom_scroll(self.scroll, self.ppf, to, lane_r.width(), s.frame, pointer);
+                self.ppf = to;
                 self.fitted = None;
-                self.scroll = at - pos.map_or(0.0, |p| ((p.x - lane_r.left()) / self.ppf) as f64);
             } else if wheel.y != 0.0 || wheel.x != 0.0 {
                 let shift = ui.input(|i| i.modifiers.shift);
                 if self.overflow > 0.0 && !shift && wheel.x == 0.0 {
@@ -1564,10 +1564,50 @@ impl View {
                         // From the clip's real ends (they may be scrolled out of view), drawn only inside its visible box.
                         let (x0, x1) = (x_of(start), x_of(start + length));
                         let gp = painter.with_clip_rect(cr);
-                        gp.line_segment([pos2(x0, cr.bottom()), pos2(xi, gy(gain))], line);
+                        let (ci, co) = (k["fadeInCurve"].as_f64().unwrap_or(0.0), k["fadeOutCurve"].as_f64().unwrap_or(0.0));
+                        // Each fade as its curve (media::mix::fade_gain): 16 steps from silence to the gain line.
+                        let ramp = |xa: f32, xb: f32, curve: f64| -> Vec<Pos2> { (0..=16).map(|i| i as f64 / 16.0).map(|u| pos2(xa + (xb - xa) * u as f32, gy(gain * media::mix::fade_gain(u, curve)))).collect() };
+                        gp.add(egui::Shape::line(ramp(x0, xi, ci), line));
                         gp.line_segment([pos2(xi, gy(gain)), pos2(xo, gy(gain))], line);
-                        gp.line_segment([pos2(xo, gy(gain)), pos2(x1, cr.bottom())], line);
+                        gp.add(egui::Shape::line(ramp(x1, xo, co), line));
                         let key = format!("sound:{id}");
+                        // Alt held over a fade, or pressed while its handle is held: dragging up or down bends it
+                        // (up: louder sooner). Double-click with Alt: straight again.
+                        let alt = ui.input(|i| i.modifiers.alt);
+                        let bend = |ui: &mut egui::Ui, r: &egui::Response, by: &str, which: &str, curve: f64, actions: &mut Vec<Action>| {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                            // From where the bend began (the pointer's height and the curve then): 60 points a unit.
+                            let anchor = ui.scope_id().with(("fadeBend", by, which, &id));
+                            let Some(y) = r.interact_pointer_pos().map(|p| p.y as f64).filter(|_| r.dragged()) else {
+                                ui.data_mut(|d| d.remove::<(f64, f64)>(anchor));
+                                return;
+                            };
+                            let (y0, c0) = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(anchor, || (y, curve)));
+                            let v = ((c0 - (y - y0) / 60.0).clamp(-1.0, 1.0) * 100.0).round() / 100.0;
+                            if v != curve {
+                                actions.push(Action::Merged("audio.fadeCurve".into(), json!({ "clip": id, which: v }), key.clone()));
+                            }
+                        };
+                        for (which, xa, xb, curve) in [("in", x0, xi, ci), ("out", xo, x1, co)] {
+                            let area = Rect::from_min_max(pos2(xa, cr.top() + 10.0), pos2(xb, cr.bottom())).intersect(cr);
+                            if !alt || area.width() < 4.0 {
+                                ui.data_mut(|d| d.remove::<(f64, f64)>(ui.scope_id().with(("fadeBend", "area", which, &id))));
+                                continue;
+                            }
+                            let r = ui.interact(area, ui.scope_id().with(("fadeCurve", which, &id)), Sense::click_and_drag()).on_hover_text("Fade curve: drag up or down (double-click: straight)");
+                            if r.hovered() || r.dragged() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                            }
+                            if r.dragged() || r.drag_stopped() {
+                                bend(ui, &r, "area", which, curve, actions);
+                            }
+                            if r.double_clicked() {
+                                actions.push(Action::Run("audio.fadeCurve".into(), json!({ "clip": id, which: 0.0 })));
+                            }
+                            if r.drag_stopped() {
+                                actions.push(Action::EndMerge);
+                            }
+                        }
                         // The gain line: a band along it.
                         let band = Rect::from_min_max(pos2(xi + 6.0, gy(gain) - 4.0), pos2(xo - 6.0, gy(gain) + 4.0)).intersect(cr);
                         if band.width() > 4.0 {
@@ -1591,11 +1631,18 @@ impl View {
                             }
                             let hr = Rect::from_center_size(pos2(x, cr.top() + 5.0), vec2(9.0, 9.0));
                             painter.rect_filled(hr, 1.0, Color32::from_rgb(255, 214, 102));
-                            let h = ui.interact(hr, ui.scope_id().with((which, &id)), Sense::drag()).on_hover_text(if which == "fadeIn" { "Fade in: drag" } else { "Fade out: drag" });
+                            let h = ui.interact(hr, ui.scope_id().with((which, &id)), Sense::drag()).on_hover_text(if which == "fadeIn" { "Fade in: drag (hold Alt and drag up or down: its curve)" } else { "Fade out: drag (hold Alt and drag up or down: its curve)" });
                             if h.hovered() || h.dragged() {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                             }
-                            if let (true, Some(p)) = (h.dragged(), h.interact_pointer_pos()) {
+                            let (side, curve) = if which == "fadeIn" { ("in", ci) } else { ("out", co) };
+                            if !alt || !h.dragged() {
+                                // Alt let go (or the drag over): the next bend starts afresh.
+                                ui.data_mut(|d| d.remove::<(f64, f64)>(ui.scope_id().with(("fadeBend", "handle", side, &id))));
+                            }
+                            if alt && h.dragged() {
+                                bend(ui, &h, "handle", side, curve, actions);
+                            } else if let (true, Some(p)) = (h.dragged(), h.interact_pointer_pos()) {
                                 let f = f_of(p.x).round();
                                 let frames = if which == "fadeIn" { f - start } else { start + length - f };
                                 actions.push(Action::Merged("audio.setClip".into(), json!({ "clip": id, which: frames.clamp(0.0, length) }), key.clone()));
@@ -2343,5 +2390,34 @@ mod clipboard_tests {
         assert_eq!(effects_from_text(&effects_to_text(&fx)), Some(fx.clone()));
         // Effects aren't clips and clips aren't effects.
         assert!(clips_from_text(&effects_to_text(&fx)).is_none());
+    }
+}
+/// The scroll after zooming from `ppf` to `to` pixels a frame in a view `width` wide: the playhead stays where it
+/// is on screen (in the middle if it was out of view); `pointer` (x in the view) keeps the frame under it instead.
+pub fn zoom_scroll(scroll: f64, ppf: f32, to: f32, width: f32, playhead: f64, pointer: Option<f32>) -> f64 {
+    let (at, x) = match pointer {
+        Some(x) => (scroll + (x / ppf) as f64, x),
+        None => {
+            let x = ((playhead - scroll) * ppf as f64) as f32;
+            (playhead, if (0.0..=width).contains(&x) { x } else { width / 2.0 })
+        }
+    };
+    (at - (x / to) as f64).max(0.0)
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::zoom_scroll;
+    #[test]
+    fn zoom_keeps_the_playhead_in_place() {
+        // The playhead at frame 100, 200 px into a 1000 px view at 2 px a frame: still 200 px in at 8 px a frame.
+        let s = zoom_scroll(0.0, 2.0, 8.0, 1000.0, 100.0, None);
+        assert!(((100.0 - s) * 8.0 - 200.0).abs() < 1e-3);
+        // Out of view: it comes to the middle.
+        let s = zoom_scroll(0.0, 2.0, 4.0, 1000.0, 5000.0, None);
+        assert!(((5000.0 - s) * 4.0 - 500.0).abs() < 1e-3);
+        // Around the pointer: the frame under it stays.
+        let s = zoom_scroll(50.0, 2.0, 4.0, 1000.0, 0.0, Some(300.0));
+        assert!(((200.0 - s) * 4.0 - 300.0).abs() < 1e-3);
     }
 }

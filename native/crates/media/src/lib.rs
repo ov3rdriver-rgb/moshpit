@@ -81,11 +81,13 @@ struct Lane {
     mixed: bool,
     /// The clip said which way it plays.
     told: bool,
+    /// Played backwards: the highest frame the stretches decoded so far reach.
+    top: Option<i64>,
 }
 
 impl Lane {
     fn at(n: i64, running: bool) -> Lane {
-        Lane { next: n, until: n, running, lo: n, hi: n, dir: 0, back: None, stride: 1, down: 1, step: 1, phase: None, mixed: false, told: false }
+        Lane { next: n, until: n, running, lo: n, hi: n, dir: 0, back: None, stride: 1, down: 1, step: 1, phase: None, mixed: false, told: false, top: None }
     }
     /// It's still making frames it was asked for.
     fn busy(&self) -> bool {
@@ -486,12 +488,22 @@ impl Library {
         let coming = if l.backwards() {
             let back = l.back.unwrap_or(n + 1);
             let span = BACK_SPAN * l.down;
-            if !l.busy() && n - back < span / 2 && back > 0 {
+            if let Some(top) = l.top.filter(|t| !l.busy() && !made && n > *t) {
+                // A frame above every stretch so far: render threads start in no order, and the one that asked
+                // first was not the one with the highest frame. The reader decodes up to it (and to the highest
+                // asked for), where each thread used to decode its own from the key frame: a start inside a
+                // backwards stretch at twice the speed lost its first second or two to that.
+                let hi = n.max(l.hi);
+                (l.next, l.until, l.top) = ((top + 1).max(hi - 2 * span), hi, Some(hi));
+                l.stepping();
+                count(4);
+            } else if !l.busy() && n - back < span / 2 && back > 0 {
                 // The next stretch down, from just below the last one (or from this frame), ahead of the frames
                 // asked for; at a clip speed of 2 or more, only the frames in step with this one.
                 let hi = (back - 1).min(n.max(l.lo) + span / 2);
                 let lo = (hi - span + 1).max(0);
                 (l.next, l.until, l.back) = (lo, hi, Some(lo));
+                l.top = Some(l.top.map_or(hi, |t| t.max(hi)));
                 l.stepping();
                 count(4);
             }
@@ -503,7 +515,7 @@ impl Library {
                 count(3);
             }
             l.until = l.until.max(n + READ_AHEAD * l.stride);
-            l.back = None;
+            (l.back, l.top) = (None, None);
             l.stepping();
             true
         };

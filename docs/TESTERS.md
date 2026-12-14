@@ -64,6 +64,10 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 - What you **wished it did**.
 - Your **computer**: CPU, graphics card and RAM. Speed varies a lot between machines.
 
+## Updates
+
+When a build is set up for it, the app looks for a newer version at launch and once a day and offers it; **Help > Check for updates…** asks at any time. It installs only when you say so, and only an update signed by us. The check sends the version you have, your system and your processor, nothing else; **Settings > Updates** turns it off.
+
 ## Reporting a bug
 
 **Help > Report a bug…** saves a folder in Documents with a screenshot, the current frame, the project, recent messages and versions, then opens it. Nothing is sent: zip that folder and send it with a sentence or two about what you were doing.

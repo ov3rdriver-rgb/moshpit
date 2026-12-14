@@ -48,6 +48,10 @@ pub struct Settings {
     pub midi_clock: bool,
     /// Changed keyboard shortcuts: id → key ("" for none).
     pub shortcuts: std::collections::BTreeMap<String, String>,
+    /// The app checks for updates by itself (at launch and once a day).
+    pub updates: bool,
+    /// An update the user said not to offer again.
+    pub skip_version: String,
 }
 
 fn file() -> Option<PathBuf> {
@@ -64,7 +68,7 @@ fn file() -> Option<PathBuf> {
 impl Settings {
     /// The defaults: every view on, lanes under tracks, fitted rows and preview.
     pub fn defaults() -> Settings {
-        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new(), export_format: String::new(), export_scale: 1.0, export_audio: String::new(), export_encoder: String::new(), export_effort: String::new(), scale: 1.0, window: [1440.0, 900.0], maximized: false, autosave_seconds: 30.0, audio_out: String::new(), guides: String::new(), favourites: vec![], metronome: false, midi_clock: false, shortcuts: Default::default() }
+        Settings { strips: true, waves: true, lanes_under: true, follow: true, row_h: 0.0, preview: None, handles: false, info: false, ffmpeg: String::new(), toured: false, export_dir: String::new(), export_format: String::new(), export_scale: 1.0, export_audio: String::new(), export_encoder: String::new(), export_effort: String::new(), scale: 1.0, window: [1440.0, 900.0], maximized: false, autosave_seconds: 30.0, audio_out: String::new(), guides: String::new(), favourites: vec![], metronome: false, midi_clock: false, shortcuts: Default::default(), updates: true, skip_version: String::new() }
     }
 
     pub fn load() -> Settings {
@@ -104,6 +108,8 @@ impl Settings {
         s.guides = text("guides");
         s.metronome = b("metronome", false);
         s.midi_clock = b("midiClock", false);
+        s.updates = b("updates", true);
+        s.skip_version = text("skipVersion");
         s.shortcuts = v["shortcuts"].as_object().into_iter().flatten().filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string()))).collect();
         s.favourites = v["favourites"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
         s
@@ -118,6 +124,7 @@ impl Settings {
             "exportFormat": self.export_format, "exportScale": self.export_scale, "exportAudio": self.export_audio, "exportEncoder": self.export_encoder, "exportEffort": self.export_effort,
             "scale": self.scale, "window": self.window, "maximized": self.maximized, "autosaveSeconds": self.autosave_seconds, "audioOut": self.audio_out,
             "guides": self.guides, "favourites": self.favourites, "metronome": self.metronome, "midiClock": self.midi_clock, "shortcuts": self.shortcuts,
+            "updates": self.updates, "skipVersion": self.skip_version,
         });
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);
@@ -172,6 +179,9 @@ pub fn window(ctx: &egui::Context, open: &mut bool, s: &mut Settings) -> bool {
             ui.label("Autosave every").on_hover_text("How often unsaved work is written to a snapshot that is offered back after a crash");
             ui.add(egui::Slider::new(&mut s.autosave_seconds, 10.0..=600.0).step_by(5.0).suffix(" s").logarithmic(true));
             ui.end_row();
+            ui.label("Updates").on_hover_text("Help > Check for updates… asks at any time");
+            ui.checkbox(&mut s.updates, "Check by itself").on_hover_text("At launch and once a day. It sends this version, the system and the processor, nothing else.");
+            ui.end_row();
         });
         ui.separator();
         ui.label(RichText::new("ffmpeg (optional): opens files FilmCraft can't decode (old codecs, AVI, WMV) through a ProRes proxy. Never bundled; any ffmpeg that writes ProRes or DNxHD works.").small());
@@ -219,6 +229,7 @@ mod tests {
         s.audio_out = "Speakers".into();
         (s.guides, s.favourites) = ("thirds".into(), vec!["rgb".into(), "pixelsort".into()]);
         (s.metronome, s.midi_clock) = (true, true);
+        (s.updates, s.skip_version) = (false, "0.0.2".into());
         s.shortcuts = [("split".to_string(), "C".to_string()), ("marker".to_string(), String::new())].into();
         (s.export_format, s.export_scale, s.export_effort) = ("ProRes".into(), 0.5, "best".into());
         s.save();

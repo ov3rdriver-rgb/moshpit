@@ -39,6 +39,7 @@ mod tempo;
 mod theme;
 mod thumbs;
 mod timeline;
+mod update;
 mod variations;
 mod visible;
 
@@ -133,6 +134,8 @@ pub enum Action {
     InjectDrop(Vec<PathBuf>),
     /// Answer the recovery offer: bring the newest snapshot back (true) or drop it (false).
     Recover(bool),
+    /// The control API's app.update: check, download or install, and answer the state.
+    Update(Value, host::Reply),
     /// Resample this frame into the target clip (a mode, or the rack's).
     Resample(Option<resample::Mode>, Option<String>),
     /// Resample a range (default: the loop, else the comp) into a clip (default: the target clip).
@@ -328,6 +331,8 @@ enum Pending {
     Open(Option<PathBuf>),
     New,
     Quit,
+    /// Download the update found and install it.
+    Update,
 }
 
 pub struct App {
@@ -373,6 +378,7 @@ pub struct App {
     /// A tempo detection on its way.
     detect: Option<tempo::Detect>,
     autosave: autosave::Autosave,
+    updates: update::Updates,
     /// Snapshots left by sessions that didn't save, newest first, still to answer.
     recover: Vec<autosave::Snapshot>,
     /// A setting waiting for a click on the monitor.
@@ -863,6 +869,18 @@ impl App {
                 Action::Recover(take) => {
                     drop(d);
                     self.answer_recovery(take);
+                    Ok(())
+                }
+                Action::Update(p, reply) => {
+                    drop(d);
+                    if p["check"] == true {
+                        self.updates.check(true);
+                    }
+                    if p["download"] == true {
+                        self.updates.download(false);
+                    }
+                    let r = if p["install"] == true { self.install_update().map(|_| Value::Null) } else { Ok(self.updates.json()) };
+                    let _ = reply.send(r);
                     Ok(())
                 }
                 Action::DetectTempo => tempo::detect(s, &self.lib, &self.ctx).map(|d| {
@@ -1802,6 +1820,20 @@ impl App {
         }
     }
 
+    /// Install the downloaded update: the app ends here and the new version opens. Changes made since the user
+    /// was asked about saving are written as a snapshot first, so the new version offers them back.
+    fn install_update(&mut self) -> Result<(), String> {
+        self.stop_playing();
+        self.exports.cancel_all();
+        if self.ctl.doc().dirty() {
+            self.autosave.write(&self.ctl.doc(), true)?;
+        } else {
+            self.autosave.quit();
+        }
+        self.settings.save();
+        self.updates.install()
+    }
+
     fn go(&mut self, p: Pending) {
         match p {
             Pending::Open(path) => self.open(path),
@@ -1811,6 +1843,10 @@ impl App {
                 self.status = "New project.".into();
             }
             Pending::Quit => self.quitting = true,
+            Pending::Update => {
+                self.updates.open = true;
+                self.updates.download(true);
+            }
         }
     }
 
@@ -2012,6 +2048,10 @@ impl App {
                         Ok(d) => format!("Saved a bug report in {}: attach that folder to a message.", d.display()),
                         Err(e) => format!("Couldn't save the report: {e}"),
                     };
+                    ui.close();
+                }
+                if ui.button("Check for updates…").on_hover_text(format!("This is version {}", update::VERSION)).clicked() {
+                    self.updates.check(true);
                     ui.close();
                 }
                 if ui.button("Settings…").clicked() {
@@ -2425,6 +2465,21 @@ impl eframe::App for App {
         }
         help::show(&ctx, &mut self.help);
         self.keys.window(&ctx);
+        // Updates: the window, the check the app makes by itself, and the install once a download is checked.
+        match self.updates.window(&ctx, &mut self.settings.updates) {
+            Some(update::Ask::Install) => {
+                let s = self.snap();
+                self.confirm_then(Pending::Update, &s);
+            }
+            Some(update::Ask::Skip(v)) => self.settings.skip_version = v,
+            None => {}
+        }
+        if self.updates.tick(self.settings.updates, &self.settings.skip_version) {
+            if let Err(e) = self.install_update() {
+                self.status = e.clone();
+                self.updates.state = update::State::Failed(e);
+            }
+        }
         // Settings: the window, the info view's instant tooltips, and keeping the view preferences.
         if settings::window(&ctx, &mut self.settings_open, &mut self.settings) {
             media::proxy::set_ffmpeg(Some(self.settings.ffmpeg.clone()));
@@ -2730,6 +2785,7 @@ fn main() -> eframe::Result {
                 title: String::new(),
                 detect: None,
                 autosave: autosave::Autosave::default(),
+                updates: update::Updates::new(&cc.egui_ctx),
                 recover,
                 pick: None,
                 shuttle: (0.0, 0.0, std::time::Instant::now()),

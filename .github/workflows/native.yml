@@ -17,6 +17,14 @@ jobs:
           - { os: macos-13, formats: 'app,dmg' } # Intel
           - { os: ubuntu-22.04, formats: 'deb,appimage' }
     runs-on: ${{ matrix.os }}
+    # Updates (optional): the address the packages are uploaded to and the public key are built into the app;
+    # the private key signs the packages. Without them the build has no updates and no feed is written.
+    env:
+      MOSHPIT_UPDATE_BASE: ${{ vars.MOSHPIT_UPDATE_BASE }}
+      MOSHPIT_UPDATE_URL: ${{ vars.MOSHPIT_UPDATE_BASE && format('{0}/latest-{{{{target}}}}-{{{{arch}}}}.json', vars.MOSHPIT_UPDATE_BASE) || '' }}
+      MOSHPIT_UPDATE_PUBKEY: ${{ vars.MOSHPIT_UPDATE_PUBKEY }}
+      CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+      CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATE_PRIVATE_KEY_PASSWORD }}
     defaults:
       run:
         shell: bash
@@ -43,6 +51,9 @@ jobs:
         run: |
           cargo install cargo-packager --locked
           cargo packager --release -p app --formats ${{ matrix.formats }} --out-dir target/package
+          if [ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ] && [ -n "$MOSHPIT_UPDATE_BASE" ]; then
+            node scripts/feed.mjs target/package "$(cargo metadata --format-version 1 --no-deps | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).packages.find(p=>p.name==='app').version))")" "$MOSHPIT_UPDATE_BASE"
+          fi
       - name: Smoke-test the command line
         working-directory: native
         run: ./target/release/cli effects
@@ -54,4 +65,7 @@ jobs:
             native/target/package/*.dmg
             native/target/package/*.deb
             native/target/package/*.AppImage
+            native/target/package/*.tar.gz
+            native/target/package/*.sig
+            native/target/package/latest-*.json
           if-no-files-found: error

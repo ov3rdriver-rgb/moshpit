@@ -1111,3 +1111,11 @@ A two-track project of four-video clips at twice the speed with ping-pong played
 - **Slit-scan converted a whole earlier frame for every line it copied** (540 or 960 conversions of a 960 px frame: about half a second a frame). It copies the bytes of the line now; the pixels are the same. The note above blamed the tracks underneath: wrong, they were waiting on this.
 - The owner's 27-frame Slit-scan over four video tracks at 960 px: 5 to 6 fps before, 22 to 24 of 24 now (alone, after pixel sort, and in the whole chain).
 - `MOSHPIT_STAGE_STATS=1` with `cli play` also prints each frame's time, each track insert's, and the video GPU's work (placing, blending, the wait for the copy back) and the wait for a decoded picture. No test was added for the speed.
+
+## Native: updates (2026-12-14)
+
+- **Help > Check for updates…** asks a feed for a newer version, shows its notes, and on "Install and restart" downloads it, checks its signature against the key built into the app, runs the installer in its passive mode and opens the app again (`apps/app/src/update.rs`, on `cargo-packager-updater`). Unsaved changes are asked about first; changes made during the download are written as a snapshot the new version offers back.
+- The app checks by itself at launch and once a day (Settings > Updates, or the window's "Check by itself", turns it off; never in a scripted session). "Skip this version" stops the offer for that one. A copy that wasn't installed is told about the version and doesn't replace itself.
+- A tampered download, or one signed with another key, is refused and nothing is kept.
+- Packaging: `native/scripts/package.ps1` and the `native` workflow sign the packages and write `latest-<system>-<processor>.json` (`native/scripts/feed.mjs`) when `MOSHPIT_UPDATE_BASE`, `MOSHPIT_UPDATE_PUBKEY` and `CARGO_PACKAGER_SIGN_PRIVATE_KEY` are set. **No address or key is set yet, so no build looks for updates until the owner picks where the packages are hosted and makes the key.**
+- `app.update {check?, download?, install?}`; `apps/desktop/e2e/update-native.mjs` checks it against a feed it serves, up to "downloaded and checked". **The installer step itself (the passive install and the restart) has not been run**, nor has the Mac or Linux install.

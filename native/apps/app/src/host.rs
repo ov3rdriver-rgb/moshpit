@@ -30,7 +30,7 @@ pub fn pair() -> (Host, Inbox) {
     (Host { tx: Mutex::new(tx) }, Inbox { rx })
 }
 
-const METHODS: [&str; 30] = ["app.keys", "app.file", "app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
+const METHODS: [&str; 31] = ["app.update", "app.keys", "app.file", "app.history", "app.motion", "app.look", "app.screenshot", "app.focus", "app.report", "app.relink", "app.resample", "app.media", "app.do", "app.project", "app.preset", "app.still", "app.generator", "app.pick", "app.input", "app.comp", "app.mosh", "app.import", "app.loop", "app.recover", "app.select", "app.view", "app.control", "app.learn", "app.live", "app.variations", "app.freeze"];
 
 impl control::Host for Host {
     fn call(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -373,6 +373,8 @@ impl Inbox {
                     };
                     let _ = r.reply.send(res);
                 }
+                // {check?: true, download?: true, install?: true}: Help > Check for updates…; answers its state.
+                "app.update" => actions.push(Action::Update(r.params.clone(), r.reply)),
                 "app.recover" => {
                     if let Some(b) = r.params.get("recover").and_then(Value::as_bool) {
                         actions.push(Action::Recover(b));

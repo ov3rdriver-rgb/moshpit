@@ -195,3 +195,12 @@ The owner tried the embedded editor in its own Motion window and found the workf
 ## A comp's length leaves its clips alone (2026-12-02, owner's call)
 
 The TypeScript command `comp.set` cut every clip that ran to the old end to the new end and deleted clips starting past it, and the rack applied a typed length digit by digit, so typing 2400 went through 2, 24 and 240 and wrecked the timeline (lengthening again brought nothing back). Natively a length change sets the length only: clips past the end stay where they are and don't render. A still comp (one frame) taking a length still stretches its one-frame clips over it. The rack's length, seconds and frame-rate fields apply when typing is done. `crates/commands/tests/oracle.rs` lists the three recorded commands whose results differ (`LENGTH_CHANGED`) and the reworded description; `tests/length.rs` checks the rule.
+
+## Updates: cargo-packager's updater, signed packages, a static feed (2026-12-14)
+
+The native app updates itself through `cargo-packager-updater` (MIT OR Apache-2.0; the packager's own companion), which brings an HTTPS client (reqwest with rustls) into the app: the first code in it that reaches the internet. Chosen over writing one because it already matches the packages (the NSIS installer's passive mode, the Mac app archive, the AppImage) and checks minisign signatures.
+
+- **Every update is signed** and the app carries the public key: the app is not code-signed, so the feed's address alone must not be enough to hand it a program. The private key stays with the owner (a CI secret or a file outside the repository); nobody else can publish an update.
+- **The feed is a file**, `latest-<system>-<processor>.json` beside the packages, on any static host. No server, no account, nothing sent but the version, the system and the processor.
+- **The address and the key are set at build time** (`MOSHPIT_UPDATE_URL`, `MOSHPIT_UPDATE_PUBKEY`). A build without them has no updates. Where the packages are hosted is not decided: until it is, no build looks for updates.
+- **The user decides**: the app checks at launch and once a day (Settings turns that off) and offers the version; it downloads and installs only on "Install and restart". A copy that was not installed (the portable zip, a development build) is told and left alone.

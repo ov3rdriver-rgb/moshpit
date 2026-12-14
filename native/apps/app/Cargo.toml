@@ -28,6 +28,8 @@ platform = { workspace = true }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 rfd = "0.15"
+# Updates: asks the feed, checks the download's signature, runs the installer (cargo-packager's; MIT OR Apache-2.0).
+cargo-packager-updater = "0.2"
 motion = { workspace = true, optional = true }
 [target.'cfg(windows)'.dependencies]
 # The OS's recent documents (SHAddToRecentDocs).

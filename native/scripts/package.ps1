@@ -2,11 +2,20 @@
 # third-party licences, listed from cargo metadata) and, when cargo-packager is installed, an NSIS installer.
 #   powershell -File native/scripts/package.ps1
 # Output: native/target/package/. Working names only: there is no product name yet.
+# Updates: with MOSHPIT_UPDATE_BASE (the address the packages are uploaded to), MOSHPIT_UPDATE_PUBKEY (the public
+# key, built into the app) and CARGO_PACKAGER_SIGN_PRIVATE_KEY (the private key, a file or its text; its password
+# in CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD) set, the installer is signed and latest-windows-x86_64.json is
+# written beside it: upload both. `cargo packager signer generate --path <file>` makes the keys, once; keep
+# the private one out of the repository.
 $ErrorActionPreference = 'Stop'
 $native = Split-Path -Parent $PSScriptRoot
 $env:Path = "$env:USERPROFILE\.cargo\bin;" + $env:Path
 Push-Location $native
 try {
+    # The app asks <base>/latest-<system>-<processor>.json (built in; a build without it has no updates).
+    if ($env:MOSHPIT_UPDATE_BASE -and -not $env:MOSHPIT_UPDATE_URL) { $env:MOSHPIT_UPDATE_URL = $env:MOSHPIT_UPDATE_BASE.TrimEnd('/') + '/latest-{{target}}-{{arch}}.json' }
+    if ($env:MOSHPIT_UPDATE_URL -and -not $env:MOSHPIT_UPDATE_PUBKEY) { throw 'MOSHPIT_UPDATE_URL is set without MOSHPIT_UPDATE_PUBKEY: the app would refuse every update.' }
+    if (-not $env:MOSHPIT_UPDATE_URL) { Write-Host 'No MOSHPIT_UPDATE_BASE: this build will not look for updates.' }
     cargo build --release -p app -p cli
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
     $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'app' } | Select-Object -ExpandProperty version
@@ -58,6 +67,12 @@ The app runs the control API (WebSocket JSON-RPC, ~/.moshpit/control.json) that 
     if (Get-Command cargo-packager -ErrorAction SilentlyContinue) {
         cargo packager --release -p app --formats nsis --out-dir $out
         if ($LASTEXITCODE -ne 0) { throw 'cargo packager failed' }
+        if ($env:CARGO_PACKAGER_SIGN_PRIVATE_KEY -and $env:MOSHPIT_UPDATE_BASE) {
+            node (Join-Path $PSScriptRoot 'feed.mjs') $out $version $env:MOSHPIT_UPDATE_BASE
+            if ($LASTEXITCODE -ne 0) { throw 'writing the update feed failed' }
+        } else {
+            Write-Host 'No CARGO_PACKAGER_SIGN_PRIVATE_KEY or MOSHPIT_UPDATE_BASE: no update feed this time.'
+        }
     } else {
         Write-Host 'cargo-packager is not installed (cargo install cargo-packager --locked): no installer this time.'
     }

@@ -209,13 +209,17 @@ pub fn watched(project: &Path) -> Vec<PathBuf> {
     v
 }
 
-fn stamps(paths: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
+/// Each file's time and size now (None for one that is missing).
+pub type Stamps = Vec<Option<(SystemTime, u64)>>;
+
+pub fn stamps(paths: &[PathBuf]) -> Stamps {
     paths.iter().map(|p| std::fs::metadata(p).ok().and_then(|m| Some((m.modified().ok()?, m.len())))).collect()
 }
 
-/// Wait until one of the files changes, and settles (a save's several writes count once). Returns it.
-pub fn wait_change(paths: &[PathBuf]) -> PathBuf {
-    let before = stamps(paths);
+/// Wait until one of the files differs from `before` (its stamps taken before the render that read them, so a
+/// change made while rendering counts: taken after it, that change was never seen), and settles (a save's
+/// several writes count once). Returns it.
+pub fn wait_change(paths: &[PathBuf], before: &Stamps) -> PathBuf {
     loop {
         std::thread::sleep(Duration::from_millis(200));
         let now = stamps(paths);

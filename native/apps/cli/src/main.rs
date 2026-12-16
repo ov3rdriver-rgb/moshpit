@@ -334,16 +334,16 @@ fn main() {
             }
             // Watch: render again whenever the project or its media change, until stopped (Ctrl+C). A failed
             // render is reported and waited out.
-            if let Err(e) = once() {
-                println!("render failed: {e:#}");
-            }
             loop {
-                println!("watching for changes (Ctrl+C to stop)…");
-                let changed = jobs::wait_change(&jobs::watched(&a.input));
-                println!("{} changed", changed.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                // The files as they are before this render reads them.
+                let list = jobs::watched(&a.input);
+                let before = jobs::stamps(&list);
                 if let Err(e) = once() {
                     println!("render failed: {e:#}");
                 }
+                println!("watching for changes (Ctrl+C to stop)…");
+                let changed = jobs::wait_change(&list, &before);
+                println!("{} changed", changed.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
             }
         }),
         Some("variations") => jobs::variations(args.collect()),

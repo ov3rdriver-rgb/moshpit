@@ -1,6 +1,6 @@
 # Builds, tests and packages the native app (native/) on Windows, macOS (arm64 + x64) and Linux.
 # macOS and Linux packages cannot be made on the Windows development machine, so CI is where they are made.
-# Working names only: there is no product name yet.
+# Working names only: there is no product name yet. Run it by hand from the Actions tab or `gh workflow run native.yml`.
 name: native
 on:
   workflow_dispatch:

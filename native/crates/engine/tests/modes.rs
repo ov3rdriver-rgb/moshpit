@@ -136,6 +136,11 @@ fn goldens() {
             save_png(&file, &out).unwrap();
             continue;
         }
+        // Text is drawn with the system's fonts, and the goldens were made on Windows: elsewhere the glyphs
+        // differ (the checks above still run).
+        if kind(id) == "ascii" && !cfg!(windows) {
+            continue;
+        }
         let d = compare(&out, &load_png(&file).unwrap());
         if d.delta > 1.5 || d.ssim < 0.97 {
             bad.push(format!("{id}: delta {:.2} ssim {:.3}", d.delta, d.ssim));

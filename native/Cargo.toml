@@ -26,7 +26,7 @@ filmcraft-aac = { git = "https://github.com/storytold/filmcraft", rev = "da535c1
 effectcraft-vp9enc = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 effectcraft-opusenc = { git = "https://github.com/storytold/effectcraft", rev = "3e0c77ca6860b94d13f73d96c2a5222e4e353102" }
 gif = "0.14"
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "clipboard"] }
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "clipboard", "x11", "wayland"] }
 bytemuck = "1"
 wgpu = "30"
 rayon = "1"

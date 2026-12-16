@@ -44,7 +44,7 @@ jobs:
       # No GPU and no sound device on the runners: GPU tests skip themselves without an adapter.
       - name: Test
         working-directory: native
-        run: cargo test --release
+        run: cargo test --release --no-fail-fast
       - name: Build
         working-directory: native
         run: cargo build --release -p app -p cli

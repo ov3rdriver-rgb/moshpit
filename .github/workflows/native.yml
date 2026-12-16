@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, formats: nsis }
-          - { os: macos-14, formats: 'app,dmg' } # Apple silicon
-          - { os: macos-13, formats: 'app,dmg' } # Intel
+          - { os: macos-15, formats: 'app,dmg' } # Apple silicon
+          - { os: macos-15-intel, formats: 'app,dmg' } # Intel
           - { os: ubuntu-22.04, formats: 'deb,appimage' }
     runs-on: ${{ matrix.os }}
     # Updates come from GitHub Releases (of this repository, or the public one named in the variable

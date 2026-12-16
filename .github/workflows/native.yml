@@ -51,8 +51,11 @@ jobs:
       - name: Package
         working-directory: native
         run: |
+          # No key: the packager must not see an empty one (it would try to sign with it).
+          if [ -z "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]; then unset CARGO_PACKAGER_SIGN_PRIVATE_KEY CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD; fi
           cargo install cargo-packager --locked
-          cargo packager --release -p app --formats ${{ matrix.formats }} --out-dir target/package
+          # Into native/target/package (the app's packager settings say so).
+          cargo packager --release -p app --formats ${{ matrix.formats }}
           if [ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ] && [ -n "$MOSHPIT_UPDATE_BASE" ]; then
             node scripts/feed.mjs target/package "$(cargo metadata --format-version 1 --no-deps | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).packages.find(p=>p.name==='app').version))")" "$MOSHPIT_UPDATE_BASE"
           fi

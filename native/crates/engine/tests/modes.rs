@@ -138,7 +138,7 @@ fn goldens() {
         }
         // Text is drawn with the system's fonts, and the goldens were made on Windows: elsewhere the glyphs
         // differ (the checks above still run).
-        if kind(id) == "ascii" && !cfg!(windows) {
+        if (kind(id) == "ascii" || *id == "blobs-traces") && !cfg!(windows) {
             continue;
         }
         let d = compare(&out, &load_png(&file).unwrap());

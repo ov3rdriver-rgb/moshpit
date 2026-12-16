@@ -41,6 +41,8 @@ let feed = null;
 let body = await readFile(pack);
 const asked = [];
 const server = createServer((req, res) => {
+  // GitHub answers a release's files with a redirect to where they are kept.
+  if (req.url.startsWith('/releases/')) return res.writeHead(302, { location: req.url.replace(/^\/releases\/(latest\/download|download\/[^/]+)/, '') }).end();
   asked.push(`${req.url} ${req.headers['user-agent'] ?? ''}`);
   if (req.url.startsWith('/latest-')) {
     if (!feed) return res.writeHead(204).end();
@@ -51,12 +53,12 @@ const server = createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
-const release = (version, sig) => ({ version, pub_date: '2026-12-14T00:00:00Z', url: `${base}/pack.exe`, signature: sig, format: win ? 'nsis' : process.platform === 'darwin' ? 'app' : 'appimage', notes: 'Slit-scan plays at full rate.' });
+const release = (version, sig) => ({ version, pub_date: '2026-12-14T00:00:00Z', url: `${base}/releases/download/native-v9.9.9/pack.exe`, signature: sig, format: win ? 'nsis' : process.platform === 'darwin' ? 'app' : 'appimage', notes: 'Slit-scan plays at full rate.' });
 
 /** Run the app, give `run` an rpc function, then close it. */
 async function session(run, env = {}) {
   const controlFile = join(dir, `control-${Date.now()}.json`);
-  const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile, MOSHPIT_SETTINGS_FILE: join(dir, 'settings.json'), MOSHPIT_OSC_PORT: String(20000 + Math.floor(Math.random() * 20000)), MOSHPIT_UPDATE_URL: `${base}/latest-{{target}}-{{arch}}.json`, MOSHPIT_UPDATE_PUBKEY: pubkey, ...env }, stdio: 'ignore' });
+  const app = spawn(exe, [], { env: { ...process.env, MOSHPIT_CONTROL_FILE: controlFile, MOSHPIT_SETTINGS_FILE: join(dir, 'settings.json'), MOSHPIT_OSC_PORT: String(20000 + Math.floor(Math.random() * 20000)), MOSHPIT_UPDATE_URL: `${base}/releases/latest/download/latest-{{target}}-{{arch}}.json`, MOSHPIT_UPDATE_PUBKEY: pubkey, ...env }, stdio: 'ignore' });
   try {
     let info;
     for (let i = 0; i < 150 && !info; i++) info = await readFile(controlFile, 'utf8').then(JSON.parse).catch(() => sleep(100));

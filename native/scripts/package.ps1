@@ -2,23 +2,30 @@
 # third-party licences, listed from cargo metadata) and, when cargo-packager is installed, an NSIS installer.
 #   powershell -File native/scripts/package.ps1
 # Output: native/target/package/. Working names only: there is no product name yet.
-# Updates: with MOSHPIT_UPDATE_BASE (the address the packages are uploaded to), MOSHPIT_UPDATE_PUBKEY (the public
-# key, built into the app) and CARGO_PACKAGER_SIGN_PRIVATE_KEY (the private key, a file or its text; its password
-# in CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD) set, the installer is signed and latest-windows-x86_64.json is
-# written beside it: upload both. `cargo packager signer generate --path <file>` makes the keys, once; keep
-# the private one out of the repository.
+# Updates come from GitHub Releases: with MOSHPIT_UPDATE_REPO (owner/name of a public repository; its releases
+# are tagged native-v<version>), MOSHPIT_UPDATE_PUBKEY (the public key, built into the app) and
+# CARGO_PACKAGER_SIGN_PRIVATE_KEY (the private key, a file or its text; its password in
+# CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD) set, the installer is signed and latest-windows-x86_64.json is
+# written beside it; native/scripts/release.ps1 publishes both. `cargo packager signer generate --path <file>`
+# makes the keys, once; keep the private one out of the repository. (MOSHPIT_UPDATE_BASE and MOSHPIT_UPDATE_URL
+# name another host instead.)
 $ErrorActionPreference = 'Stop'
 $native = Split-Path -Parent $PSScriptRoot
 $env:Path = "$env:USERPROFILE\.cargo\bin;" + $env:Path
 Push-Location $native
 try {
+    $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'app' } | Select-Object -ExpandProperty version
+    # GitHub Releases: the app asks the newest release for its feed; the feed points into this version's release.
+    if ($env:MOSHPIT_UPDATE_REPO) {
+        if (-not $env:MOSHPIT_UPDATE_URL) { $env:MOSHPIT_UPDATE_URL = "https://github.com/$($env:MOSHPIT_UPDATE_REPO)/releases/latest/download/latest-{{target}}-{{arch}}.json" }
+        if (-not $env:MOSHPIT_UPDATE_BASE) { $env:MOSHPIT_UPDATE_BASE = "https://github.com/$($env:MOSHPIT_UPDATE_REPO)/releases/download/native-v$version" }
+    }
     # The app asks <base>/latest-<system>-<processor>.json (built in; a build without it has no updates).
     if ($env:MOSHPIT_UPDATE_BASE -and -not $env:MOSHPIT_UPDATE_URL) { $env:MOSHPIT_UPDATE_URL = $env:MOSHPIT_UPDATE_BASE.TrimEnd('/') + '/latest-{{target}}-{{arch}}.json' }
     if ($env:MOSHPIT_UPDATE_URL -and -not $env:MOSHPIT_UPDATE_PUBKEY) { throw 'MOSHPIT_UPDATE_URL is set without MOSHPIT_UPDATE_PUBKEY: the app would refuse every update.' }
-    if (-not $env:MOSHPIT_UPDATE_URL) { Write-Host 'No MOSHPIT_UPDATE_BASE: this build will not look for updates.' }
+    if (-not $env:MOSHPIT_UPDATE_URL) { Write-Host 'No MOSHPIT_UPDATE_REPO: this build will not look for updates.' }
     cargo build --release -p app -p cli
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
-    $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'app' } | Select-Object -ExpandProperty version
     $out = Join-Path $native 'target\package'
     $stage = Join-Path $out "app-$version-windows-x64"
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
@@ -68,7 +75,7 @@ The app runs the control API (WebSocket JSON-RPC, ~/.moshpit/control.json) that 
         cargo packager --release -p app --formats nsis --out-dir $out
         if ($LASTEXITCODE -ne 0) { throw 'cargo packager failed' }
         if ($env:CARGO_PACKAGER_SIGN_PRIVATE_KEY -and $env:MOSHPIT_UPDATE_BASE) {
-            node (Join-Path $PSScriptRoot 'feed.mjs') $out $version $env:MOSHPIT_UPDATE_BASE
+            if ($env:MOSHPIT_UPDATE_NOTES) { node (Join-Path $PSScriptRoot 'feed.mjs') $out $version $env:MOSHPIT_UPDATE_BASE $env:MOSHPIT_UPDATE_NOTES } else { node (Join-Path $PSScriptRoot 'feed.mjs') $out $version $env:MOSHPIT_UPDATE_BASE }
             if ($LASTEXITCODE -ne 0) { throw 'writing the update feed failed' }
         } else {
             Write-Host 'No CARGO_PACKAGER_SIGN_PRIVATE_KEY or MOSHPIT_UPDATE_BASE: no update feed this time.'

@@ -1119,3 +1119,10 @@ A two-track project of four-video clips at twice the speed with ping-pong played
 - A tampered download, or one signed with another key, is refused and nothing is kept.
 - Packaging: `native/scripts/package.ps1` and the `native` workflow sign the packages and write `latest-<system>-<processor>.json` (`native/scripts/feed.mjs`) when `MOSHPIT_UPDATE_BASE`, `MOSHPIT_UPDATE_PUBKEY` and `CARGO_PACKAGER_SIGN_PRIVATE_KEY` are set. **No address or key is set yet, so no build looks for updates until the owner picks where the packages are hosted and makes the key.**
 - `app.update {check?, download?, install?}`; `apps/desktop/e2e/update-native.mjs` checks it against a feed it serves, up to "downloaded and checked". **The installer step itself (the passive install and the restart) has not been run**, nor has the Mac or Linux install.
+
+## Native: updates from GitHub Releases (2026-12-14)
+
+- Updates are hosted on GitHub Releases (owner's call). `MOSHPIT_UPDATE_REPO=owner/name` when packaging builds the app to ask that repository's newest release for `latest-<system>-<processor>.json`, and the feed points at the package in the release `native-v<version>`.
+- `native/scripts/release.ps1 [-Notes <file>] [-Draft]` packages and publishes that release with the GitHub CLI (the installer, the portable zip, the feed); it refuses a version that already has one. The `native` workflow does the same on a `native-v*` tag, for every system in one release.
+- The Mac app archive is copied to a name with its processor, so the two Mac builds don't collide in one release.
+- `update-native.mjs` now reads the feed and the package through redirects, as GitHub serves them. The releases repository is `ov3rdriver-rgb/native-app-releases` (public, releases only; `release.ps1`'s default). **Nothing has been published and no key is made yet**, and the release script and the workflow's release job have not been run.

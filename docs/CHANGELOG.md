@@ -1126,3 +1126,10 @@ A two-track project of four-video clips at twice the speed with ping-pong played
 - `native/scripts/release.ps1 [-Notes <file>] [-Draft]` packages and publishes that release with the GitHub CLI (the installer, the portable zip, the feed); it refuses a version that already has one. The `native` workflow does the same on a `native-v*` tag, for every system in one release.
 - The Mac app archive is copied to a name with its processor, so the two Mac builds don't collide in one release.
 - `update-native.mjs` now reads the feed and the package through redirects, as GitHub serves them. The releases repository is `ov3rdriver-rgb/native-app-releases` (public, releases only; `release.ps1`'s default). **Nothing has been published and no key is made yet**, and the release script and the workflow's release job have not been run.
+
+## Native: the Mac builds pass in CI (2026-12-16)
+
+- The code is on GitHub (`ov3rdriver-rgb/moshpit`, public), so the `native` workflow runs. Its Mac runners were retired ones: it uses `macos-15` (Apple silicon) and `macos-15-intel` now. Both test, build and package (`.app` and `.dmg`); Windows does too.
+- The app compiled on the Mac unchanged. What failed were tests: goldens with text (Glyphs, one labelled Blob tracker case) are drawn with the system's fonts and were made on Windows, so they are compared on Windows only; and `render --watch` missed a change made while it was rendering (its file times are now taken before the render), which the Intel runner hit.
+- The workflow lists every failing test in one run (`--no-fail-fast`), packages without a signing key when none is set, and packages into `native/target/package`.
+- **The Mac app has not been opened by anyone**: the builds pass their tests on runners with no screen, GPU or sound. It is unsigned. **Linux still fails at packaging** (the AppImage wants a square icon, and there is none yet).

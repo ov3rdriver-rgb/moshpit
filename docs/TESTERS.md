@@ -36,6 +36,8 @@ Do as much or as little as you like. The ✱ items are the ones most worth your 
 
 **Video and the timeline**
 - ✱ Drop a video in and play it (Space, or J / K / L). Put clips on tracks; move, trim, slip, split (blade), ripple and roll them; copy, cut and paste; undo anything (**Edit > History** lists the steps).
+- ✱ **Masks**: open **Mask** under any effect's settings and switch it on. Place the rectangle, ellipse or path on the monitor, or make it from the picture's brightness or a colour, from a person, face, hair, clothes or objects in it, or from another source (a matte). Feather it; automate it, single path points included. The **Mask** effect cuts a clip, a track or the comp to its mask. Show mask is on the monitor only.
+- Drag a video clip's edge: it stops at the end of the video. **Shift-drag** the edge stretches the clip (slow motion or sped up). Sound clips do the same, and a clip made faster is cut back to its media.
 - A clip of several videos mixes them: strips, blocks, collage. Try a clip's **speed**, **reverse** and **ping-pong**.
 - ✱ Right-click a video clip → **Codec mosh**: a real broken-codec datamosh (key frames dropped), or one clip's motion spliced into the next. **+ Mosh** on the timeline puts a mosh clip over the tracks below.
 - Nest a comp inside another, freeze a track, add a transition.

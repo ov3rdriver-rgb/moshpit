@@ -130,6 +130,42 @@ pub(crate) fn register(r: &mut Reg) {
         Ok(None)
     });
     r.def(
+        "clip.stretch",
+        "Stretch or squeeze a clip in time: an edge moves to a frame and the clip's speed changes so it still plays the same part of its sources (Shift-drag an edge). The speed stays within 0.05× to 16×, so the edge may stop short. Linked sound follows, tape-style.",
+        vec![str_("clip", "Clip id"), enum_("edge", "Which edge", &["start", "end"]), int_("frame", "Frame for the edge", 0.0)],
+        |p, a| {
+            let (c, t, k) = locate_clip(p, s(a, "clip"))?;
+            stretch_picture(p, c, t, k, is(a, "edge", "end"), f(a, "frame"))
+        },
+    );
+    r.def(
+        "audio.stretch",
+        "Stretch or squeeze a sound clip in time (Shift-drag an edge): an edge moves to a frame and its speed changes so it still plays the same part of its audio, tape-style (the pitch follows). The picture it is the sound of, where it sits over it, stretches with it.",
+        vec![str_("clip", "Audio clip id"), enum_("edge", "Which edge", &["start", "end"]), int_("frame", "Frame for the edge", 0.0)],
+        |p, a| {
+            let (c, t, k) = crate::audio::locate_audio_clip(p, s(a, "clip"))?;
+            let clip = p["comps"][c]["audio"][t]["clips"][k].clone();
+            let (cs, ce, len) = (f(&clip, "start"), end(&clip), f(&clip, "length"));
+            let to_end = is(a, "edge", "end");
+            // Its picture, where it sits over the sound, leads (and takes the sound with it).
+            for ptr in crate::audio::linked_pictures(p, so(&clip, "link")) {
+                let at: Vec<usize> = ptr.split('/').filter_map(|x| x.parse().ok()).collect();
+                let pic = at_mut(p, &ptr);
+                if let ([pc, pt, pk], true) = (at.as_slice(), f(pic, "start") == cs && f(pic, "length") == len) {
+                    return stretch_picture(p, *pc, *pt, *pk, to_end, f(a, "frame"));
+                }
+            }
+            let Some((ns, new, sp)) = stretched(cs, ce, len, fd(&clip, "speed", 1.0), to_end, f(a, "frame")) else { return Ok(None) };
+            let fps = f(&comps(p)[c], "fps");
+            let snd = &mut crate::audio::aclips_mut(p, c, t)[k];
+            set(snd, "start", num(ns));
+            set(snd, "length", num(new));
+            crate::audio::set_time(snd, &json!({ "speed": num(sp) }));
+            crate::audio::settle(crate::audio::aclips_mut(p, c, t), s(a, "clip"), fps);
+            Ok(None)
+        },
+    );
+    r.def(
         "audio.fadeCurve",
         "Bend an audio clip's fades: -1 (quiet for longer, rising late) to 1 (rising early), 0 a straight line.",
         vec![str_("clip", "Audio clip id"), num_opt("in", "The fade-in's curve", -1.0, 1.0), num_opt("out", "The fade-out's curve", -1.0, 1.0)],
@@ -212,4 +248,43 @@ pub(crate) fn register(r: &mut Reg) {
             Ok(Some(kid))
         },
     );
+}
+
+/// A stretch of a clip (start, end, length, speed) by moving an edge to a frame: its new start, length and speed
+/// (the speed stays within 0.05× to 16×), or None when nothing changes.
+fn stretched(cs: f64, ce: f64, len: f64, speed: f64, to_end: bool, frame: f64) -> Option<(f64, f64, f64)> {
+    // What the speed's range allows, in whole frames.
+    let (least, most) = (jmax(1.0, (len * speed / 16.0).ceil()), jmax(1.0, (len * speed / 0.05).floor()));
+    let want = if to_end { frame - cs } else { ce - frame };
+    let new = jmax(least, jmin(most, want));
+    // (A start can't go before the comp's.)
+    let new = if to_end { new } else { jmin(new, ce) };
+    if new == len {
+        return None;
+    }
+    Some((if to_end { cs } else { ce - new }, new, jmax(0.05, jmin(16.0, round(speed * len / new * 1e4) / 1e4))))
+}
+
+/// clip.stretch: the picture clip, and its sound where it sat under it.
+fn stretch_picture(p: &mut Value, c: usize, t: usize, k: usize, to_end: bool, frame: f64) -> R<Option<Value>> {
+    crate::editing::assert_unlocked(track(p, c, t))?;
+    let clip = clip_mut(p, c, t, k);
+    let id = s(clip, "id").to_string();
+    let (cs, ce, len) = (f(clip, "start"), end(clip), f(clip, "length"));
+    let Some((ns, new, sp)) = stretched(cs, ce, len, fd(clip, "speed", 1.0), to_end, frame) else { return Ok(None) };
+    let time = json!({ "speed": num(sp) });
+    set(clip, "start", num(ns));
+    set(clip, "length", num(new));
+    crate::audio::set_time(clip, &time);
+    let link = so(clip, "link").map(str::to_string);
+    for ptr in crate::audio::linked_sounds(p, link.as_deref()) {
+        let snd = at_mut(p, &ptr);
+        if f(snd, "start") == cs && f(snd, "length") == len {
+            set(snd, "start", num(ns));
+            set(snd, "length", num(new));
+            crate::audio::set_time(snd, &time);
+        }
+    }
+    crate::core::settle_track(p, c, t, &id)?;
+    Ok(None)
 }

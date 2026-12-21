@@ -37,6 +37,36 @@ impl Timeline {
         let v = serde_json::to_value(p).map_err(|e| e.to_string())?;
         serde_json::from_value(v).map_err(|e| format!("timeline: {e}"))
     }
+    /// The timeline as the app's monitor plays it: an effect whose Show mask is ticked draws its mask
+    /// (`engine::mask::view`). Every other render (exports, stills, frozen tracks, the command line) leaves it off.
+    pub fn mask_views(self) -> Timeline {
+        let mut tl = self;
+        fn view<'a>(chain: impl Iterator<Item = &'a mut EffectInstance>) {
+            for fx in chain {
+                if fx.params.get("maskShow").and_then(|v| v.as_bool()) == Some(true) {
+                    fx.params.insert("maskView".into(), true.into());
+                }
+            }
+        }
+        for c in &mut tl.comps {
+            view(c.final_chain.iter_mut());
+            if let Some(g) = &mut c.final_graph {
+                view(g.chains_mut().flatten());
+            }
+            for t in &mut c.tracks {
+                if let Some(ch) = &mut t.chain {
+                    view(ch.iter_mut());
+                }
+                for k in &mut t.clips {
+                    view(k.chain.iter_mut());
+                    if let Some(g) = &mut k.graph {
+                        view(g.chains_mut().flatten());
+                    }
+                }
+            }
+        }
+        tl
+    }
     pub fn comp(&self, id: &str) -> Option<&Comp> {
         self.comps.iter().find(|c| c.id == id)
     }

@@ -41,4 +41,32 @@ fn effects_match_the_typescript_engine_with_mediapipe() {
         }
     }
     assert!(bad.is_empty(), "differ from the TypeScript engine: {bad:?}");
+
+    // Masks made by the models (native): a person is found in the portrait, their clothes are a smaller part of them
+    // (the segmenter finds no face skin in this drawn portrait),
+    // and the Mask effect set to person cuts the picture to them as the AI cut-out does.
+    let plane = |v: Value, f: &engine::Frame| {
+        let m = engine::mask::of(v.as_object().unwrap()).unwrap();
+        let p = m.plane(f, 1.0);
+        assert!(m.note.borrow().is_none(), "{:?}", m.note.borrow());
+        p
+    };
+    let share = |p: &[f32]| p.iter().sum::<f32>() / p.len() as f32;
+    let person = plane(serde_json::json!({ "maskOn": true, "maskFrom": "person" }), &portrait);
+    let face = plane(serde_json::json!({ "maskOn": true, "maskFrom": "clothes" }), &portrait);
+    eprintln!("person {:.3} of the picture, clothes {:.3}", share(&person), share(&face));
+    assert!(share(&person) > 0.1 && share(&person) < 0.9, "a person, and a background");
+    assert!(share(&face) > 0.01 && share(&face) < share(&person));
+    assert!(face.iter().zip(&person).all(|(f, p)| f <= p), "the clothes are part of the person");
+    let fx = engine::still::make_instance("mask", serde_json::json!({ "maskFrom": "person" }).as_object().unwrap()).unwrap();
+    assert_eq!(fx.params["maskFrom"], "person");
+    let cut = engine::pipeline::run_chain(portrait.clone(), &[fx], 1.0, 0.0, &[], &mut Default::default(), None);
+    let kept = cut.data.chunks_exact(4).filter(|q| q[3] > 127).count() as f32 / person.len() as f32;
+    assert!((kept - share(&person)).abs() < 0.01, "the Mask effect keeps the person: {kept}");
+    // Objects: the street has things in it; "person" alone is fewer of them (or none), never more.
+    let street = engine::io::decode_png(&std::fs::read(dir().join("street.png")).unwrap()).unwrap();
+    let all = plane(serde_json::json!({ "maskOn": true, "maskFrom": "objects" }), &street);
+    let people = plane(serde_json::json!({ "maskOn": true, "maskFrom": "objects", "maskClass": "person" }), &street);
+    eprintln!("objects {:.3} of the street, people {:.3}", share(&all), share(&people));
+    assert!(share(&all) > 0.0 && share(&all) < 1.0 && share(&people) <= share(&all));
 }

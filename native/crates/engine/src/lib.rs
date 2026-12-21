@@ -14,6 +14,7 @@ pub mod hud;
 pub mod gpu;
 pub mod io;
 pub mod jpeg;
+pub mod mask;
 pub mod params;
 pub mod pipeline;
 pub mod rng;
@@ -35,7 +36,14 @@ impl model::Resolver for Schemas {
         effect(t).is_some()
     }
     fn effect_params(&self, t: &str, v: &model::Obj) -> model::Obj {
-        effect(t).map(|d| params::resolve(&d.params, v)).unwrap_or_else(|| v.clone())
+        // An effect's mask settings sit beside its own, and stay.
+        effect(t)
+            .map(|d| {
+                let mut o = params::resolve(&d.params, v);
+                o.extend(mask::stored(v));
+                o
+            })
+            .unwrap_or_else(|| v.clone())
     }
     fn base_params(&self, v: &model::Obj) -> model::Obj {
         params::resolve(basemix::base_params(), v)

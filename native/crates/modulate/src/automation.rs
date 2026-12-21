@@ -140,7 +140,7 @@ pub fn target_def(comp: &Comp, t: &AutoTarget, media: Option<&[Media]>) -> Optio
         return engine::generators::param_def(&g.kind, param);
     }
     let fx = find_effect(comp, t.effect.as_deref()?)?;
-    effect(&fx.kind)?.params.iter().find(|d| d.key == param).cloned()
+    effect(&fx.kind)?.params.iter().find(|d| d.key == param).cloned().or_else(|| engine::mask::param_def(param))
 }
 
 fn automatable(d: &ParamDef) -> bool {
@@ -246,7 +246,7 @@ pub fn target_value(comp: &Comp, t: &AutoTarget) -> Option<Value> {
     if let Some(b) = &t.base {
         return base_value(comp, b, param);
     }
-    find_effect(comp, t.effect.as_deref()?)?.params.get(param).cloned()
+    engine::mask::get(&find_effect(comp, t.effect.as_deref()?)?.params, param)
 }
 
 /// Write a resolved value to a target (generator targets live on media items, not here).
@@ -273,7 +273,7 @@ fn write_target(out: &mut Comp, t: &AutoTarget, value: Value) {
     } else if let Some(e) = &t.effect {
         for fx in out.effects_mut() {
             if &fx.id == e {
-                fx.params.insert(param.clone(), value.clone());
+                engine::mask::put(&mut fx.params, &param, value.clone());
             }
         }
     }

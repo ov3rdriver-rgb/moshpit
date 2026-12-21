@@ -17,6 +17,8 @@ mod automation;
 pub use automation::{MotionTarget, set_motion_target};
 mod controls;
 mod core;
+pub use audio::{sound_frames, sound_room};
+pub use core::{edge_room, media_frames};
 mod editing;
 mod envelopes;
 mod graphs;

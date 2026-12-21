@@ -167,7 +167,7 @@ pub fn reads_sources(fx: &EffectInstance) -> bool {
     let picks = effect(&fx.kind).is_some_and(|d| {
         d.params.iter().any(|p| matches!(p.kind, crate::params::Kind::Source { .. }) && fx.params.get(p.key).and_then(|v| v.as_f64()).is_none_or(|v| v >= 0.0))
     });
-    matches!(fx.kind.as_str(), "face" | "datamosh" | "track") || picks
+    matches!(fx.kind.as_str(), "face" | "datamosh" | "track") || picks || crate::mask::reads_sources(&fx.params)
 }
 
 /// Where a chain keeps its stages: any key-value store of frames (a host keeps one per render session).
@@ -287,6 +287,15 @@ pub fn run_chain_with(
             previous: prev_ref,
             note: None,
         };
+        // A masked effect: its input is kept, and its output mixed with it through the mask.
+        let mask = crate::mask::of_fx(&fx.kind, &fx.params);
+        let cut = fx.kind == crate::mask::CUT;
+        let before = mask.as_ref().map(|_| {
+            if let Some(g) = gpu {
+                settle(g, &mut tex, &mut img, &mut img_current);
+            }
+            img.clone()
+        });
         if let Some(g) = gpu.filter(|g| g.supports(&fx.kind) && !def.temporal) {
             let t = match tex.take() {
                 Some(t) => t,
@@ -305,6 +314,13 @@ pub fn run_chain_with(
             g.release(t);
             tex = Some(next);
             img_current = false;
+            if let (Some(m), Some(b)) = (&mask, &before) {
+                settle(g, &mut tex, &mut img, &mut img_current);
+                img = m.apply_with(b, std::mem::replace(&mut img, Frame::new(0, 0)), k, sources, cut);
+                if let Some(n) = m.note.take() {
+                    notes.insert(fx.id.clone(), n);
+                }
+            }
             // Cache the end of a GPU run (intermediate GPU steps aren't read back just to be cached).
             if let (Some(c), true) = (cache, Some(i) == last) {
                 settle(g, &mut tex, &mut img, &mut img_current);
@@ -317,6 +333,12 @@ pub fn run_chain_with(
         }
         let t0 = crate::timing::start();
         img = (def.run)(img, &params, &mut ctx);
+        if let (Some(m), Some(b)) = (&mask, &before) {
+            img = m.apply_with(b, img, k, sources, cut);
+            if let (Some(n), None) = (m.note.take(), &ctx.note) {
+                ctx.note = Some(n);
+            }
+        }
         crate::timing::record(&fx.id, t0);
         if let Some(n) = ctx.note {
             notes.insert(fx.id.clone(), n);

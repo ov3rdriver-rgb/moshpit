@@ -85,6 +85,21 @@ pub(crate) fn settle(clips: &mut Vec<Value>, keep: &str, fps: f64) {
     sort_by_num(clips, "start");
 }
 
+/// The longest a sound clip can be before it runs past its audio, at its speed and in-point.
+pub fn sound_frames(p: &Value, clip: &Value, fps: f64) -> f64 {
+    let Ok(dur) = audio_duration(p, s(clip, "media")) else { return f64::INFINITY };
+    jmax(1.0, round((dur - fd(clip, "in", 0.0)) * fps / jmax(0.05, fd(clip, "speed", 1.0))))
+}
+
+/// How many frames an edge of a sound clip can still be dragged out before it runs past its audio (native: the
+/// start's is its in-point, the end's what is left of the file at the clip's speed).
+pub fn sound_room(p: &Value, clip: &Value, fps: f64, start: bool) -> f64 {
+    if audio_duration(p, s(clip, "media")).is_err() {
+        return f64::INFINITY;
+    }
+    if start { jmax(0.0, round(fd(clip, "in", 0.0) * fps)) } else { jmax(0.0, sound_frames(p, clip, fps) - f(clip, "length")) }
+}
+
 /// Apply speed / reverse arguments to a picture or audio clip (defaults are left out of the file).
 pub fn set_time(clip: &mut Value, a: &Value) {
     if a.get("speed").is_some() {
@@ -263,12 +278,14 @@ pub(crate) fn register(r: &mut Reg) {
             let (c, t, k) = locate_audio_clip(p, s(a, "clip"))?;
             let fps = f(&comps(p)[c], "fps");
             let fr = f(a, "frame");
+            // An edge stops where the audio does (native).
+            let room = sound_room(p, &p["comps"][c]["audio"][t]["clips"][k], fps, is(a, "edge", "start"));
             let clip = &mut aclips_mut(p, c, t)[k];
             let (cs, ce) = (f(clip, "start"), end(clip));
             if is(a, "edge", "end") {
-                set(clip, "length", num(jmax(1.0, fr - cs)));
+                set(clip, "length", num(jmax(1.0, jmin(fr, ce + room) - cs)));
             } else {
-                let ns = jmax(0.0, jmin(fr, ce - 1.0));
+                let ns = jmax(cs - room, jmax(0.0, jmin(fr, ce - 1.0)));
                 let inn = jmax(0.0, f(clip, "in") + (ns - cs) / fps);
                 set(clip, "in", num(inn));
                 set(clip, "start", num(ns));
@@ -348,6 +365,32 @@ pub(crate) fn register(r: &mut Reg) {
                 // The picture this is the sound of follows (they play as one).
                 for ptr in linked_pictures(p, link.as_deref()) {
                     set_time(at_mut(p, &ptr), a);
+                }
+            }
+            // Faster, or slipped towards the end: the clip stops where its audio does (native). A slip goes no
+            // further than the clip's length allows; a speed change cuts the clip back.
+            if a.get("speed").is_some() || a.get("in").is_some() {
+                let fps = f(&comps(p)[c], "fps");
+                let now = aclips_mut(p, c, t)[k].clone();
+                if let Ok(dur) = audio_duration(p, s(&now, "media")) {
+                    let clip = &mut aclips_mut(p, c, t)[k];
+                    if a.get("in").is_some() && a.get("speed").is_none() {
+                        let last = jmax(0.0, dur - f(&now, "length") * jmax(0.05, fd(&now, "speed", 1.0)) / fps);
+                        if f(&now, "in") > last {
+                            set(clip, "in", num(round(last * 1e6) / 1e6));
+                        }
+                    }
+                    let now = aclips_mut(p, c, t)[k].clone();
+                    let most = sound_frames(p, &now, fps);
+                    let clip = &mut aclips_mut(p, c, t)[k];
+                    if f(clip, "length") > most {
+                        set(clip, "length", num(most));
+                        for key in ["fadeIn", "fadeOut"] {
+                            if fd(clip, key, 0.0) > most {
+                                set(clip, key, num(most));
+                            }
+                        }
+                    }
                 }
             }
             Ok(None)

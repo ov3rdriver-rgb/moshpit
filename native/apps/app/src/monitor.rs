@@ -56,6 +56,8 @@ pub struct Monitor {
     /// The Fit handles show over the selected clip, and a handle drag in progress.
     pub gizmo: bool,
     gdrag: Option<crate::gizmo::Drag>,
+    /// A drag of the mask being placed (maskgizmo).
+    mdrag: Option<crate::maskgizmo::Drag>,
     /// Where the picture was last drawn.
     pic: Rect,
     /// The preview size chosen: None fits the monitor; Some(0) is the comp's full size; else a long side.
@@ -173,6 +175,8 @@ impl Monitor {
                     req = newer;
                 }
                 let t = std::time::Instant::now();
+                // The monitor shows the masks whose Show mask is ticked; nothing else that renders does.
+                engine::mask::view(&mut req.project);
                 let result = serde_json::from_value::<model::Project>(req.project).map_err(|e| e.to_string()).and_then(|p| ctl.render(&p, &req.key.comp, req.key.frame, req.key.long));
                 if done.send(Done { key: req.key, result, ms: t.elapsed().as_secs_f64() * 1000.0 }).is_err() {
                     return;
@@ -180,7 +184,7 @@ impl Monitor {
                 ctx.request_repaint();
             }
         });
-        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, pic: Rect::NOTHING, cap: None, preview: None, before: false, guides: String::new() }
+        Monitor { tx, rx, tex: None, shown: None, pending: None, error: None, long: 960.0, ms: 0.0, tick: 0, keep: false, fresh: None, last: None, zoom: 1.0, pan: egui::Vec2::ZERO, area: Rect::NOTHING, gizmo: false, gdrag: None, mdrag: None, pic: Rect::NOTHING, cap: None, preview: None, before: false, guides: String::new() }
     }
 
     /// The picture shown last (for bug reports).
@@ -405,8 +409,18 @@ impl Monitor {
         view.context_menu(|ui| self.menu(ui, actions));
         if let Some(p) = pick {
             self.picking(ui, rect, p, actions);
-        } else if self.gizmo && !s.playing {
-            crate::gizmo::show(ui, rect, s, &mut self.gdrag, actions);
+        } else if !s.playing {
+            // A mask being placed takes the monitor (Esc ends it); otherwise the Fit handles, when on.
+            let masked = crate::rack::mask_edit(ui.ctx()).is_some_and(|fid| {
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    crate::rack::set_mask_edit(ui.ctx(), None);
+                    return false;
+                }
+                crate::maskgizmo::show(ui, rect, s, &fid, &mut self.mdrag, actions)
+            });
+            if !masked && self.gizmo {
+                crate::gizmo::show(ui, rect, s, &mut self.gdrag, actions);
+            }
         }
         // The preview size, top right (what previews and playback render at).
         let vb = Rect::from_min_size(pos2(area.right() - 268.0, area.top() + 6.0), vec2(48.0, 20.0));

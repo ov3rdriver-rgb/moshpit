@@ -70,7 +70,7 @@ const FOLDERS: &[(&str, &[&str])] = &[
     ("Colour & light", &["color", "rgb", "duotone", "solarize", "threshold", "glow", "blur", "edges"]),
     ("Texture & retro", &["noise", "dither", "halftone", "ascii", "vhs", "crt", "coral"]),
     ("Tracking & overlays", &["tracker", "blobs", "track", "vectors", "labels"]),
-    ("Faces & cut-outs", &["face", "cutout"]),
+    ("Faces & cut-outs", &["face", "cutout", "mask"]),
 ];
 
 /// The folders, each effect by kind, with any effect no folder names under Other.
@@ -328,6 +328,117 @@ fn param_ui(ui: &mut egui::Ui, d: &ParamDef, v: &Value, sources: usize) -> Edit 
             edit((by_user(&r) && i != old).then(|| json!(i)), true, r.drag_stopped() || r.lost_focus())
         }
     }
+}
+
+/// What a mask setting does (its tooltip).
+fn mask_help(key: &str) -> &'static str {
+    match key {
+        "maskOn" => "Limit this effect to part of the picture: it shows inside the mask, and its input shows outside",
+        "maskFrom" => "A shape you place (rectangle, ellipse, a path of points you click on the monitor); the picture itself (its brightness, a colour, what is opaque); what the vision models find in it (a person, face, hair, clothes, objects); or one of the clip's sources as a matte",
+        "maskX" | "maskY" => "Where the shape's middle is, across and down the frame (drag it on the monitor)",
+        "maskW" | "maskH" => "The shape's size as a share of the frame (a path: 0.5 is as drawn)",
+        "maskRot" => "Turn the shape about its middle",
+        "maskRound" => "Round the rectangle's corners",
+        "maskSmooth" => "Curves through the points instead of straight lines",
+        "maskLow" | "maskHigh" => "The range of brightness the effect shows in",
+        "maskColor" => "The colour the effect shows in (Pick takes one from the monitor)",
+        "maskRange" => "How far from that colour still counts",
+        "maskSoft" => "A gradual edge to the range instead of a hard one",
+        "maskGrow" => "Push the mask's edge out, or pull it in (authored at 1024 px)",
+        "maskFeather" => "Blur the mask's edge (authored at 1024 px)",
+        "maskInvert" => "The effect shows outside the mask instead",
+        "maskAmount" => "How much of the effect shows inside the mask",
+        "maskShow" => "Tint what is outside the mask red, on the monitor only: exports, stills and frozen tracks never show it",
+        "maskClass" => "Which things count, by name and separated by commas (person, dog, car…). Empty: everything the detector finds",
+        "maskSource" => "Which of this clip's sources is the matte: add a picture, a video or another comp to the clip's sources and pick it here",
+        "maskUse" => "Read the matte's brightness (white shows the effect), or what of it is opaque",
+        _ => "",
+    }
+}
+
+/// The effect being masked on the monitor (its id), kept in the UI's memory: the rack sets it, the monitor reads it.
+pub fn mask_edit(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|d| d.get_temp::<String>(egui::Id::unique("mask-edit"))).filter(|s| !s.is_empty())
+}
+pub fn set_mask_edit(ctx: &egui::Context, id: Option<&str>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("mask-edit"), id.unwrap_or("").to_string()));
+}
+
+/// An effect's mask: where it applies. Its settings are params of the effect (engine::mask), so they automate,
+/// take LFOs and learn MIDI as any other.
+fn mask_section(ui: &mut egui::Ui, s: &Snap, fx: &Value, fid: &str, sources: usize, actions: &mut Vec<Action>) {
+    let stored: model::Obj = fx["params"].as_object().cloned().unwrap_or_default();
+    // (The Mask effect's is on unless switched off.)
+    let p = engine::mask::settings(fx["type"].as_str().unwrap_or(""), &stored);
+    let on = p.bool("maskOn");
+    let id = ui.make_persistent_id(("mask", fid));
+    egui::CollapsingHeader::new(RichText::new("Mask").color(if on { T.accent } else { T.dim })).id_salt(id).default_open(on).show(ui, |ui| {
+        for d in engine::mask::schema() {
+            if !engine::mask::visible(d.key, &p) {
+                continue;
+            }
+            let e = param_ui(ui, d, p.0.get(d.key).unwrap_or(&Value::Null), sources);
+            if let Some(r) = &e.resp {
+                r.clone().on_hover_text(mask_help(d.key));
+            }
+            let target = json!({ "effect": fid, "param": d.key });
+            let lfo = fx["anim"].get(d.key).filter(|l| l.is_object());
+            mod_badge(ui, s, &target, lfo.is_some());
+            let can = d.animatable && !matches!(d.key, "maskOn" | "maskShow") && matches!(d.kind, Kind::Number { .. } | Kind::Enum { .. } | Kind::Bool { .. });
+            if let Some(r) = &e.resp {
+                automate_menu(r, s, target.clone(), can.then_some(lfo.is_some()), actions);
+            }
+            // Switching a mask on starts placing it on the monitor.
+            if d.key == "maskOn" && e.value == Some(json!(true)) {
+                set_mask_edit(ui.ctx(), Some(fid));
+            }
+            push(actions, e, "param.set", json!({ "effect": fid, "key": d.key }), format!("param:{fid}:{}", d.key));
+            if let Some(l) = lfo {
+                lfo_panel(ui, &target, l, actions);
+            }
+        }
+        let from = p.str("maskFrom");
+        if on && engine::mask::SHAPES.contains(&from) {
+            ui.horizontal(|ui| {
+                let editing = mask_edit(ui.ctx()).as_deref() == Some(fid);
+                if ui.selectable_label(editing, "Place on monitor").on_hover_text("Handles for this mask over the monitor: drag to move it, its corners to size it, the top handle to turn it. A path: click to add points, drag them, right-click one to remove it").clicked() {
+                    set_mask_edit(ui.ctx(), (!editing).then_some(fid));
+                }
+                if from == "path" {
+                    let n = engine::mask::points(fx["params"].get("maskPath")).len();
+                    ui.label(RichText::new(format!("{n} point{}", if n == 1 { "" } else { "s" })).small().color(T.dim));
+                    if ui.add_enabled(n > 0, egui::Button::new("Clear").small()).on_hover_text("Remove every point of the path").clicked() {
+                        actions.push(Action::Run("param.set".into(), json!({ "effect": fid, "key": "maskPath", "value": [] })));
+                    }
+                }
+            });
+            // Each point of the path is a setting of its own: right-click one to automate it or give it an LFO.
+            let pts = engine::mask::points(fx["params"].get("maskPath"));
+            if from == "path" && !pts.is_empty() {
+                let moved = (0..pts.len()).any(|i| ["x", "y"].iter().any(|a| fx["anim"].get(format!("maskPath.{i}.{a}")).is_some_and(Value::is_object)));
+                egui::CollapsingHeader::new(RichText::new("Points").small()).id_salt(("mask-points", fid)).default_open(moved).show(ui, |ui| {
+                    for (i, pt) in pts.iter().enumerate() {
+                        for (axis, v) in [("x", pt.0), ("y", pt.1)] {
+                            let key = format!("maskPath.{i}.{axis}");
+                            let Some(d) = engine::mask::param_def(&key) else { continue };
+                            let e = param_ui(ui, &d, &json!(v), sources);
+                            let target = json!({ "effect": fid, "param": key });
+                            let lfo = fx["anim"].get(&key).filter(|l| l.is_object());
+                            mod_badge(ui, s, &target, lfo.is_some());
+                            if let Some(r) = &e.resp {
+                                r.clone().on_hover_text("Where this point is, across or down the frame (0 to 1). Right-click to automate it or give it an LFO");
+                                automate_menu(r, s, target.clone(), Some(lfo.is_some()), actions);
+                            }
+                            push(actions, e, "param.set", json!({ "effect": fid, "key": key }), format!("param:{fid}:{key}"));
+                            if let Some(l) = lfo {
+                                lfo_panel(ui, &target, l, actions);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    });
 }
 
 /// The installed font families, read once.
@@ -793,7 +904,7 @@ fn time_controls(ui: &mut egui::Ui, clip: &Value, kid: &str, cmd: &str, picture:
     let speed = clip["speed"].as_f64().unwrap_or(1.0).max(0.05);
     let mut l = speed.log2();
     let tip = if picture {
-        "Playback speed of the sources: below 1 slows (frames repeat, no blending), above 1 skips; the clip's length stays. Linked sound follows, tape-style. Double-click: 1×"
+        "Playback speed of the sources: below 1 slows (frames repeat, no blending), above 1 skips; the clip's length stays, unless faster would run it past the end of its sources: then it is cut back to them. Linked sound follows, tape-style. Double-click: 1×"
     } else {
         "Playback speed, tape-style: the pitch drops as it slows and rises as it speeds up. A linked picture clip follows. Double-click: 1×"
     };
@@ -1618,7 +1729,7 @@ impl View {
             let id = ui.make_persistent_id(("fx", &fid));
             // An effect with LFOs starts open (its animators show under their settings) and says how many it has.
             let lfos = fx["anim"].as_object().map_or(0, |m| m.values().filter(|v| v.is_object()).count());
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, lfos > 0)
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, lfos > 0 || fx["params"]["maskOn"] == true)
                 .show_header(ui, |ui| {
                     let mut on = fx["on"].as_bool().unwrap_or(true);
                     if ui.checkbox(&mut on, "").on_hover_text("On / off").changed() {
@@ -1673,6 +1784,9 @@ impl View {
                     }
                     if lfos > 0 {
                         ui.label(RichText::new(format!("LFO {lfos}")).small().color(T.accent)).on_hover_text("Settings swept by an LFO");
+                    }
+                    if fx["params"]["maskOn"] == true && fx["type"] != engine::mask::CUT {
+                        ui.label(RichText::new("M").small().strong().color(T.accent)).on_hover_text("This effect applies only inside its mask (the Mask section below its settings)");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("x").on_hover_text("Remove").clicked() {
@@ -1746,6 +1860,7 @@ impl View {
                             lfo_panel(ui, &json!({ "effect": fid, "param": d.key }), l, actions);
                         }
                     }
+                    mask_section(ui, s, fx, &fid, sources, actions);
                 });
         }
         // Add effect: the effects in folders; a click adds one to the end of the chain. Beside it, the chain copied

@@ -75,7 +75,12 @@ pub fn target_def(comp: &Value, t: &Value, media: &[Value]) -> Option<TargetDef>
         return engine::generators::param_def(s(g, "type"), param).as_ref().map(TargetDef::of);
     }
     let fx = comp_effects(comp).into_iter().find(|f| f["id"] == t["effect"])?;
-    engine::effects::effect(s(fx, "type"))?.params.iter().find(|d| d.key == param).map(TargetDef::of)
+    // Its own settings, its mask's, or one point of its mask's path (while that point is there).
+    let own = engine::effects::effect(s(fx, "type"))?.params.iter().find(|d| d.key == param).map(TargetDef::of);
+    own.or_else(|| {
+        let there = engine::mask::point_key(param).is_none() || fx.get("params").and_then(Value::as_object).is_some_and(|ps| engine::mask::get(ps, param).is_some());
+        engine::mask::param_def(param).filter(|_| there).as_ref().map(TargetDef::of)
+    })
 }
 
 pub fn check_target(p: &Value, c: usize, t: &Value) -> R<TargetDef> {
@@ -131,7 +136,7 @@ fn current_value(p: &mut Value, c: usize, t: &Value) -> R<f64> {
         });
     }
     let fx = comp_effects(comp).into_iter().find(|f| f["id"] == t["effect"]);
-    Ok(normalize(&d, fx.and_then(|f| f.get("params")).and_then(|ps| ps.get(s(t, "param")))))
+    Ok(normalize(&d, fx.and_then(|f| f.get("params")).and_then(Value::as_object).and_then(|ps| engine::mask::get(ps, s(t, "param"))).as_ref()))
 }
 
 /// The base mix with this id in a comp (a clip's, or a graph's own mix node's), as compBases finds it: every

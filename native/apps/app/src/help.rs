@@ -188,6 +188,7 @@ const NATIVE: &[(&str, &str, &[(&str, &str)])] = &[
         ("smear", "Some blocks repeat their edge across themselves"),
         ("amount", "Mixes back to the picture"),
     ]),
+    ("mask", "Cuts the picture to a mask: what is outside goes transparent. On a clip it masks the clip, on a track's insert the whole track, on the final chain the comp. Its Mask section says where: a shape, the picture's brightness or colour, a person, another source", &[]),
     ("crt", "A tube television: phosphor mask, scanlines, a curved screen, bloom, vignette, colour guns out of line, and when you want it, rolling, interference, dropouts and flicker. Automate Dropouts or Roll from audio for hits.", &[
         ("mask", "The phosphor pattern: aperture grille (stripes), shadow mask (dots), slot mask (cells), or none"),
         ("maskSize", "How big the phosphors are"),

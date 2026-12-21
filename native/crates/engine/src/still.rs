@@ -54,7 +54,8 @@ pub fn make_instance(kind: &str, params: &Obj) -> Option<EffectInstance> {
         id: new_instance_id(),
         kind: kind.into(),
         on: true,
-        params: resolve(&def.params, params),
+        // (Its mask's settings sit beside its own.)
+        params: resolve(&def.params, params).into_iter().chain(crate::mask::stored(params)).collect(),
         seed_mode: SeedMode::fixed(),
         seed_key: None,
         anim: None,

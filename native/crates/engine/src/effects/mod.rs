@@ -41,12 +41,13 @@ pub fn effects() -> &'static [EffectDef] {
         by.extend(blobs::defs());
         by.extend(glitchmap::defs());
         by.extend(crt::defs());
+        by.push(crate::mask::def());
         let order = [
             "cutout", "quad", "drag", "tracker", "labels", "face", "datamosh", "jpeg", "pixelsort", "rgb", "slices", "mirror", "echo", "crush", "noise",
             "transform", "wave", "feedback", "bleed", "stutter", "slitscan", "flowsort", "vectors", "track", "lens", "splitter", "smear", "stretch", "melt",
             "shake", "glitch", "strobe", "ascii", "color", "glow", "blur", "solarize", "duotone", "dither", "edges",
             // Native only (modes.rs), after TypeScript's.
-            "droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d", "blobs", "glitchmap", "crt",
+            "droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d", "blobs", "glitchmap", "crt", "mask",
         ];
         let mut out = Vec::with_capacity(order.len());
         for k in order {
@@ -69,7 +70,7 @@ pub fn uses_changed(json: &str) -> bool {
 }
 
 /// The effects only the native engine has, in the order they follow TypeScript's.
-pub const NATIVE: [&str; 13] = ["droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d", "blobs", "glitchmap", "crt"];
+pub const NATIVE: [&str; 14] = ["droste", "shatter", "halftone", "threshold", "vhs", "coral", "tiles", "twist", "flyeye", "wrap3d", "blobs", "glitchmap", "crt", "mask"];
 
 /// The effects the TypeScript engine has too (the parity and schema oracles compare these).
 pub fn typescript_effects() -> &'static [EffectDef] {

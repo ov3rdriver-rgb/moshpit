@@ -526,6 +526,10 @@ impl Inbox {
                     if r.params.get("copy") == Some(&Value::Bool(true)) {
                         actions.push(Action::CopyFrame);
                     }
+                    // The effect whose mask is placed on the monitor (null: none).
+                    if let Some(m) = r.params.get("mask") {
+                        crate::rack::set_mask_edit(ctx, m.as_str());
+                    }
                     let _ = r.reply.send(Ok(Value::Null));
                 }
                 "app.screenshot" => match r.params.get("out").and_then(Value::as_str) {

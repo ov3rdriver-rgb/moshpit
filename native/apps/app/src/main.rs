@@ -13,6 +13,7 @@ mod drops;
 mod edits;
 mod exports;
 mod gizmo;
+mod maskgizmo;
 mod help;
 mod icons;
 mod host;
@@ -1645,7 +1646,7 @@ impl App {
         }
         let start = || -> Result<Playing, String> {
             let project = project_of(&s.project)?;
-            let tl = Arc::new(Timeline::of(&project)?);
+            let tl = Arc::new(Timeline::of(&project)?.mask_views());
             let cid = s.comp["id"].as_str().unwrap_or("").to_string();
             let comp = tl.comp(&cid).ok_or("No comp.")?;
             let mut sound = comp.audio.iter().any(|t| !t.clips.is_empty()).then(|| media::mix::mixdown(&self.lib, &tl, comp, 0.0, comp.frames));

@@ -205,3 +205,22 @@ The native app updates itself through `cargo-packager-updater` (MIT OR Apache-2.
 - **The address and the key are set at build time** (`MOSHPIT_UPDATE_URL`, `MOSHPIT_UPDATE_PUBKEY`). A build without them has no updates.
 - **The packages are hosted on GitHub Releases** (owner's call, 2026-12-14): each version is the release `native-v<version>` of the repository in `MOSHPIT_UPDATE_REPO`, and the app asks the newest release for its feed (`releases/latest/download/latest-<system>-<processor>.json`). The repository must be public, since the app reads it without signing in; it need not be the one with the code. It is `ov3rdriver-rgb/native-app-releases` (made 2026-12-16; public, releases only, a neutral name while the product has none), `release.ps1`'s default.
 - **The user decides**: the app checks at launch and once a day (Settings turns that off) and offers the version; it downloads and installs only on "Install and restart". A copy that was not installed (the portable zip, a development build) is told and left alone.
+
+## Masks are settings of the effect (2026-12-21)
+
+- **One mask per effect instance**, not a mask layer or a mask track: "this effect, only here" is what a glitch tool is asked for most, and it needs no new object in the project.
+- **Stored as params** of the effect (`mask…` keys beside its own, `engine::mask::schema`), not a new field: automation, LFOs, MIDI learn, copy / paste, presets, the stage cache and undo all work on params already, and old files need no migration. Resolving an effect's params keeps them (`Schemas::effect_params`, `param.set`); `effect.reset` clears them with the rest.
+- **The effect still renders the whole frame**; the chain mixes its output with its input through the mask. Effects stay pure and unaware of masks, and a temporal effect's history is unchanged. The cost is one mix on the CPU, and a read-back when the effect ran on the GPU.
+- **Picture masks read the effect's input** (brightness, colour, alpha), so they follow the picture without keyframes.
+- **Show mask is a view.** The setting is stored, but the tint is drawn only where a render asks for it (`maskView` beside it, added by the monitor to its own copy of the project: `engine::mask::view`, `Timeline::mask_views` for playback). Nothing that writes a file asks, so a ticked Show mask can't end up in an export.
+- **Model masks reuse the cut-out's models** (the segmenter's classes, the detector's boxes) on the effect's input, each frame. No smoothing over frames yet (the cut-out's Smooth votes over its history; a mask has none).
+- **A matte is one of the clip's sources** (From: source), not a link to a track: sources already are bin items, comps and "Tracks below", are fetched and cached per frame, and the chain is handed them. A clip whose mask reads a source keeps its sources as pictures (`pipeline::reads_sources`).
+- **Masking a clip or a track is an effect** (Mask, `engine::mask::CUT`): its mask cuts alpha instead of mixing. It sits in the chain where the cut should happen (before or after other effects), and needs no new field on clips or tracks.
+- **A path's points animate one by one** as params named `maskPath.<n>.<x|y>` (0 to 1 of the frame) that read and write the stored list; a target whose point was removed no longer exists. The path as a whole still moves through X, Y, Width, Height and Rotate.
+
+## A clip's edge stops at the end of its media (2026-12-21, owner's call)
+
+- A clip dragged past its video froze the last frame. The owner: that should not be possible; **Shift-drag stretches the clip in time instead**.
+- The limit is in the command layer (`clip.trim`, `clip.rippleTrim`, `clip.roll`), so scripts and the MCP server get it too. This differs from the Electron app on purpose.
+- Loop and ping-pong clips are not limited (going on is what they are for), nor are pictures and generators.
+- The same for anything that would leave a clip past its media: a higher speed or a return to hold cuts the clip back (`clip.set`), and sound clips follow the same rules (`audio.trimClip`, `audio.setClip`, `audio.stretch`). Clips already too long in old projects stay as they are until touched.

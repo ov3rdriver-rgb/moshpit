@@ -44,13 +44,26 @@ fn placed(d: &Drag, snap: &dyn Fn(f64, &str) -> f64) -> (f64, f64) {
             let b = snap(raw + d.length, &d.clip) - d.length;
             ((if (a - raw).abs() <= (b - raw).abs() { a } else { b }).max(0.0), d.length)
         }
+        // An edge stops where the clip's sources do (`room`: how far each can still go).
         DragKind::TrimStart => {
-            let ns = snap(d.start + delta, &d.clip).clamp(0.0, d.start + d.length - 1.0);
+            let ns = snap(d.start + delta, &d.clip).max(d.start - d.room.0).clamp(0.0, d.start + d.length - 1.0);
             (ns, d.start + d.length - ns)
         }
         DragKind::TrimEnd => {
-            let ne = snap(d.start + d.length + delta, &d.clip).max(d.start + 1.0);
+            let ne = snap(d.start + d.length + delta, &d.clip).min(d.start + d.length + d.room.1).max(d.start + 1.0);
             (d.start, ne - d.start)
+        }
+        // A stretch goes as far as the speed's range (0.05× to 16×) lets it.
+        DragKind::StretchStart | DragKind::StretchEnd => {
+            let (least, most) = ((d.length * d.speed / 16.0).ceil().max(1.0), (d.length * d.speed / 0.05).floor().max(1.0));
+            if d.kind == DragKind::StretchEnd {
+                let len = (snap(d.start + d.length + delta, &d.clip) - d.start).clamp(least, most);
+                (d.start, len)
+            } else {
+                let e = d.start + d.length;
+                let len = (e - snap(d.start + delta, &d.clip)).clamp(least, most).min(e);
+                (e - len, len)
+            }
         }
         _ => (d.start, d.length),
     }
@@ -86,6 +99,7 @@ impl Lane {
             (Lane::Sound, "move") => "audio.moveClip".into(),
             (Lane::Sound, "trim") => "audio.trimClip".into(),
             (Lane::Sound, "split") => "audio.splitClip".into(),
+            (Lane::Sound, "stretch") => "audio.stretch".into(),
             (Lane::Sound, _) => "audio.removeClip".into(),
             (Lane::Auto, "move") => "auto.moveClip".into(),
             (Lane::Auto, "trim") => "auto.trimClip".into(),
@@ -121,6 +135,9 @@ enum DragKind {
     RollStart,
     RollEnd,
     Copy,
+    /// Shift on an edge: the clip is stretched or squeezed in time (its speed changes, its content doesn't).
+    StretchStart,
+    StretchEnd,
 }
 
 /// A copied clip: how many frames after the first copied clip it starts, how many tracks below the top copied one
@@ -188,7 +205,7 @@ pub enum MenuEdit {
 /// nothing. `st` and `len` are `placed`'s, `at` snaps an edge moved by the drag.
 fn edge_edit(d: &Drag, st: f64, len: f64, at: &dyn Fn(f64) -> f64) -> Option<(String, Value, bool)> {
     let df = (d.now - d.grab).round();
-    let end = matches!(d.kind, DragKind::TrimEnd | DragKind::RippleEnd | DragKind::RollEnd);
+    let end = matches!(d.kind, DragKind::TrimEnd | DragKind::RippleEnd | DragKind::RollEnd | DragKind::StretchEnd);
     let edit = match d.kind {
         DragKind::Slip if df != 0.0 => ("clip.slip".to_string(), json!({ "clip": d.clip, "delta": -df })),
         DragKind::Slide => {
@@ -206,6 +223,8 @@ fn edge_edit(d: &Drag, st: f64, len: f64, at: &dyn Fn(f64) -> f64) -> Option<(St
             let fr = (at(e) - e).round();
             (fr != 0.0).then(|| ("clip.roll".to_string(), json!({ "clip": d.clip, "edge": if end { "end" } else { "start" }, "frames": fr })))?
         }
+        DragKind::StretchStart if st != d.start => (d.lane.cmd("stretch"), json!({ "clip": d.clip, "edge": "start", "frame": st })),
+        DragKind::StretchEnd if len != d.length => (d.lane.cmd("stretch"), json!({ "clip": d.clip, "edge": "end", "frame": st + len })),
         DragKind::TrimStart if st != d.start => (d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "start", "frame": st })),
         DragKind::TrimEnd if len != d.length => (d.lane.cmd("trim"), json!({ "clip": d.clip, "edge": "end", "frame": st + len })),
         _ => return None,
@@ -215,7 +234,7 @@ fn edge_edit(d: &Drag, st: f64, len: f64, at: &dyn Fn(f64) -> f64) -> Option<(St
 
 /// Whether a drag is trim-like (it changes what a picture clip shows at an edge, so the monitor follows it).
 fn trims(d: &Drag) -> bool {
-    d.lane == Lane::Picture && matches!(d.kind, DragKind::TrimStart | DragKind::TrimEnd | DragKind::Slip | DragKind::Slide | DragKind::RippleStart | DragKind::RippleEnd | DragKind::RollStart | DragKind::RollEnd)
+    d.lane == Lane::Picture && matches!(d.kind, DragKind::StretchStart | DragKind::StretchEnd | DragKind::TrimStart | DragKind::TrimEnd | DragKind::Slip | DragKind::Slide | DragKind::RippleStart | DragKind::RippleEnd | DragKind::RollStart | DragKind::RollEnd)
 }
 
 /// What a Trim-tool drag (or a slip) will do, shown by the pointer while dragging.
@@ -244,8 +263,11 @@ pub enum Tool {
 }
 
 /// What a drag on a picture clip does, by tool, modifiers and where it was grabbed (Timeline.tsx dragKind).
-fn picture_drag(tool: Tool, edge: Option<DragKind>, top_half: bool, alt: bool, copy: bool) -> DragKind {
+fn picture_drag(tool: Tool, edge: Option<DragKind>, top_half: bool, alt: bool, copy: bool, shift: bool) -> DragKind {
     match (tool, edge) {
+        // Shift on an edge stretches the clip in time, whatever the tool.
+        (Tool::Select | Tool::Trim, Some(DragKind::TrimStart)) if shift => DragKind::StretchStart,
+        (Tool::Select | Tool::Trim, Some(_)) if shift => DragKind::StretchEnd,
         (Tool::Trim, Some(DragKind::TrimStart)) => if alt { DragKind::RollStart } else { DragKind::RippleStart },
         (Tool::Trim, Some(_)) => if alt { DragKind::RollEnd } else { DragKind::RippleEnd },
         (Tool::Trim, None) => if top_half { DragKind::Slip } else { DragKind::Slide },
@@ -268,6 +290,10 @@ struct Drag {
     to_track: usize,
     /// A point drag works on its own copy of the curve.
     points: Vec<Value>,
+    /// A picture clip: how far its start and its end can still be dragged out before it runs past its sources
+    /// (commands::edge_room), and its speed.
+    room: (f64, f64),
+    speed: f64,
 }
 
 #[derive(Default)]
@@ -922,7 +948,7 @@ impl View {
             });
             icons::divider(ui);
             for (tool, icon, tip) in [
-                (Tool::Select, Icon::Select, "Selection (A): drag moves, edges trim, Alt-drag slips, Ctrl-drag copies, Shift/Ctrl-click selects more"),
+                (Tool::Select, Icon::Select, "Selection (A): drag moves, edges trim (they stop at the end of the media), Shift-drag an edge stretches the clip in time, Alt-drag slips, Ctrl-drag copies, Shift/Ctrl-click selects more"),
                 (Tool::Trim, Icon::Trim, "Trim (T): edges ripple (Alt rolls the edit point), the top half slips, the bottom half slides"),
                 (Tool::Blade, Icon::Blade, "Blade (B): click a clip to cut it there"),
                 (Tool::Pencil, Icon::Pencil, "Pencil (P): draw hold steps over a selected curve clip, at the grid size (snap: beats or bars; otherwise quarter beats)"),
@@ -1791,13 +1817,17 @@ impl View {
         // The ghost of a clip being moved, copied or trimmed (and of the clips moving with it); what the Trim tool's
         // drags will do, by the pointer.
         if let Some(d) = &self.drag {
-            if matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd | DragKind::Copy) {
+            let stretch = matches!(d.kind, DragKind::StretchStart | DragKind::StretchEnd);
+            if stretch || matches!(d.kind, DragKind::Move | DragKind::TrimStart | DragKind::TrimEnd | DragKind::Copy) {
                 let (st, len) = placed(d, &snap_to);
                 let r = row_rect(row_index(d.lane, d.to_track));
                 let g = Rect::from_min_max(pos2(x_of(st), r.top() + 1.0), pos2(x_of(st + len), r.bottom() - 1.0));
                 painter.rect_stroke(g, 3.0, Stroke::new(2.0, T.accent), StrokeKind::Inside);
                 let what = if d.kind == DragKind::Copy { "copy " } else { "" };
-                painter.text(g.left_top() + vec2(4.0, 2.0), egui::Align2::LEFT_TOP, format!("{what}{st:.0} · {len:.0}"), egui::FontId::proportional(10.0), T.accent);
+                // A stretch says the speed it leaves; a trim stopped at the end of its sources says so.
+                let stopped = (d.kind == DragKind::TrimEnd && d.room.1.is_finite() && len >= d.length + d.room.1 && d.now - d.grab > d.room.1 + 0.5) || (d.kind == DragKind::TrimStart && d.room.0.is_finite() && st <= d.start - d.room.0 && d.grab - d.now > d.room.0 + 0.5);
+                let more = if stretch { format!(" · {:.2}×", d.speed * d.length / len) } else if stopped { " · end of the media (Shift stretches)".to_string() } else { String::new() };
+                painter.text(g.left_top() + vec2(4.0, 2.0), egui::Align2::LEFT_TOP, format!("{what}{st:.0} · {len:.0}{more}"), egui::FontId::proportional(10.0), T.accent);
                 if d.kind == DragKind::Move {
                     for h in hits.iter().filter(|h| h.id != d.clip && h.lane == d.lane && multi.contains(&h.id)) {
                         let r = row_rect(row_index(h.lane, h.track));
@@ -1925,7 +1955,7 @@ impl View {
             if let Some(p) = ui.input(|i| i.pointer.press_origin()).or_else(|| resp.interact_pointer_pos()) {
                 let f = f_of(p.x);
                 let on_lane = p.y >= body.top() && p.x >= lane_r.left();
-                let blank = |kind, f| Drag { kind, clip: String::new(), lane: Lane::Picture, start: 0.0, length: 0.0, track: 0, grab: f, now: f, to_track: 0, points: vec![] };
+                let blank = |kind, f| Drag { kind, clip: String::new(), lane: Lane::Picture, start: 0.0, length: 0.0, track: 0, grab: f, now: f, to_track: 0, points: vec![], room: (f64::INFINITY, f64::INFINITY), speed: 1.0 };
                 self.drag = if let (Some(i), Some((k, _, _))) = (point_at(p), editor.as_ref()) {
                     let pts = curve(s, k).map(|c| c.0).unwrap_or_default();
                     Some(Drag { kind: DragKind::Point(i), clip: k["id"].as_str().unwrap_or("").into(), lane: Lane::Auto, points: pts, ..blank(DragKind::Scrub, f) })
@@ -1956,11 +1986,15 @@ impl View {
                         if h.lane == Lane::Sound && kind == DragKind::Move && mods.alt {
                             return (h, DragKind::Slip);
                         }
+                        // Shift on a sound clip's edge stretches it, as on a picture's.
+                        if h.lane == Lane::Sound && mods.shift && matches!(kind, DragKind::TrimStart | DragKind::TrimEnd) {
+                            return (h, if kind == DragKind::TrimStart { DragKind::StretchStart } else { DragKind::StretchEnd });
+                        }
                         if h.lane != Lane::Picture {
                             return (h, kind);
                         }
                         let edge = matches!(kind, DragKind::TrimStart | DragKind::TrimEnd).then_some(kind);
-                        (h, picture_drag(self.tool, edge, p.y < h.rect.center().y, mods.alt, mods.command))
+                        (h, picture_drag(self.tool, edge, p.y < h.rect.center().y, mods.alt, mods.command, mods.shift))
                     });
                     match grab {
                         Some(_) if self.tool == Tool::Blade => None,
@@ -1970,7 +2004,24 @@ impl View {
                                 self.also.clear();
                                 actions.push(Action::Select(Some(h.id.clone())));
                             }
-                            Some(Drag { kind, clip: h.id.clone(), lane: h.lane, start: h.start, length: h.length, track: h.track, grab: f, now: f, to_track: h.track, points: vec![] })
+                            let mut d = Drag { kind, clip: h.id.clone(), lane: h.lane, start: h.start, length: h.length, track: h.track, grab: f, now: f, to_track: h.track, ..blank(kind, f) };
+                            if h.lane == Lane::Picture
+                                && let Some(k) = s.comp["tracks"].as_array().and_then(|ts| ts.iter().flat_map(clips).find(|k| k["id"] == h.id.as_str()))
+                            {
+                                let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+                                let room = |start| commands::edge_room(&s.project["media"], &s.project["comps"], &k, fps, start);
+                                d.room = (room(true), room(false));
+                                d.speed = k["speed"].as_f64().unwrap_or(1.0);
+                            }
+                            // A sound clip's edges stop where its audio does.
+                            if h.lane == Lane::Sound
+                                && let Some(k) = s.comp["audio"].as_array().and_then(|ts| ts.iter().flat_map(|t| t["clips"].as_array().into_iter().flatten()).find(|k| k["id"] == h.id.as_str()))
+                            {
+                                let fps = s.comp["fps"].as_f64().unwrap_or(30.0);
+                                d.room = (commands::sound_room(&s.project, k, fps, true), commands::sound_room(&s.project, k, fps, false));
+                                d.speed = k["speed"].as_f64().unwrap_or(1.0);
+                            }
+                            Some(d)
                         }
                         None => Some(blank(DragKind::Scrub, f)),
                     }
@@ -2085,7 +2136,7 @@ impl View {
                         let inn = (k["in"].as_f64().unwrap_or(0.0) - df / fps * k["speed"].as_f64().unwrap_or(1.0)).max(0.0);
                         actions.push(Action::Run("audio.setClip".into(), json!({ "clip": d.clip, "in": (inn * 1000.0).round() / 1000.0 })));
                     }
-                    DragKind::Slip | DragKind::Slide | DragKind::RippleStart | DragKind::RippleEnd | DragKind::RollStart | DragKind::RollEnd | DragKind::TrimStart | DragKind::TrimEnd => {
+                    DragKind::Slip | DragKind::Slide | DragKind::RippleStart | DragKind::RippleEnd | DragKind::RollStart | DragKind::RollEnd | DragKind::TrimStart | DragKind::TrimEnd | DragKind::StretchStart | DragKind::StretchEnd => {
                         if let Some((name, args, _)) = edge_edit(&d, st, len, &at) {
                             actions.push(Action::Run(name, args));
                         }

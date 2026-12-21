@@ -82,8 +82,10 @@ pub(crate) fn register(r: &mut Reg) {
             let (c, t, k) = locate_clip(p, s(a, "clip"))?;
             assert_unlocked(track(p, c, t))?;
             let (media, fps) = (p["media"].clone(), f(&comps(p)[c], "fps"));
+            // An edge stops where the clip's sources do (native).
+            let room = crate::core::edge_room(&media, &p["comps"], clip(p, c, t, k), fps, is(a, "edge", "start"));
             let clip = clip_mut(p, c, t, k);
-            let d = jmax(-100000.0, jmin(f(clip, "length") - 1.0, f(a, "frames")));
+            let d = jmax(-room, jmax(-100000.0, jmin(f(clip, "length") - 1.0, f(a, "frames"))));
             let old_end = end(clip);
             if is(a, "edge", "start") {
                 // A negative trim extends the head into earlier content (in-points can't go below zero).
@@ -111,10 +113,13 @@ pub(crate) fn register(r: &mut Reg) {
             let (c, t, k) = locate_clip(p, s(a, "clip"))?;
             assert_unlocked(track(p, c, t))?;
             let (media, fps) = (p["media"].clone(), f(&comps(p)[c], "fps"));
+            let all = p["comps"].clone();
             let clips = clips_mut(p, c, t);
             let (left, right) = if is(a, "edge", "end") { (Some(k), neighbour(clips, k, true)) } else { (neighbour(clips, k, false), Some(k)) };
             let (Some(l), Some(rt)) = (left, right) else { return fail("There is no clip on the other side of that edit point to roll with.") };
-            let d = jmax(1.0 - f(&clips[l], "length"), jmin(f(&clips[rt], "length") - 1.0, f(a, "frames")));
+            // Neither clip grows past its sources (native).
+            let (grow_l, grow_r) = (crate::core::edge_room(&media, &all, &clips[l], fps, false), crate::core::edge_room(&media, &all, &clips[rt], fps, true));
+            let d = jmax(-grow_r, jmin(grow_l, jmax(1.0 - f(&clips[l], "length"), jmin(f(&clips[rt], "length") - 1.0, f(a, "frames")))));
             let v = f(&clips[l], "length") + d;
             set(&mut clips[l], "length", num(v));
             let (rs, rl) = (f(&clips[rt], "start"), f(&clips[rt], "length"));
@@ -229,6 +234,10 @@ pub(crate) fn register(r: &mut Reg) {
                 } else {
                     set(clip, "end", a["end"].clone());
                 }
+            }
+            // Faster, or holding at the end again: the clip stops where its sources now do (native).
+            if a.get("speed").is_some() || a.get("end").is_some() {
+                crate::core::keep_in_media(p, c, t, k);
             }
             Ok(None)
         },
